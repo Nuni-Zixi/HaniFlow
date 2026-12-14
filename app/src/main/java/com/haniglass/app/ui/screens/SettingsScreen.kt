@@ -6,7 +6,14 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,12 +31,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,18 +50,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import coil.compose.AsyncImage
 import com.haniglass.app.BuildConfig
 import com.haniglass.app.HaniGlassApp
 import com.haniglass.app.R
@@ -61,18 +80,24 @@ import com.haniglass.app.ui.CloudflareActivity
 import com.haniglass.app.ui.LoginActivity
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
+import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassDropdownRow
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.LocalIsDarkTheme
+import com.haniglass.app.ui.glass.MONET_SEED_PRESETS
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.ThemeMode
+import com.haniglass.app.ui.glass.hueToSeedColorLong
 import com.haniglass.app.ui.glass.jellyClickable
+import com.haniglass.app.ui.glass.seedColorToHsl
 import com.haniglass.app.util.AppLanguage
 import com.haniglass.app.util.LocaleHelper
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private const val PROJECT_GITHUB_URL = "https://github.com/Nuni-Zixi/HaniGlass"
@@ -83,10 +108,13 @@ fun SettingsScreen(
     prefs: AppPrefs,
     anime4kManager: Anime4KPluginManager,
     sharedBackdrop: Backdrop,
+    onOpenLibraryTab: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
     val pageBackdrop = rememberLayerBackdrop()
 
     val glassConfig by prefs.glassConfig.collectAsState()
@@ -99,6 +127,8 @@ fun SettingsScreen(
     var currentLang by remember { mutableStateOf(LocaleHelper.getSavedLanguage(context)) }
     var previewShaderNode by remember { mutableStateOf<ShaderPluginNode?>(null) }
     var showAboutDialog by remember { mutableStateOf(false) }
+    var showCookieDialog by remember { mutableStateOf(false) }
+    var cookieInput by remember { mutableStateOf("") }
     var cacheBytes by remember { mutableLongStateOf(app.computeCacheBytes()) }
 
     val shaderFilePicker = rememberLauncherForActivityResult(
@@ -140,6 +170,13 @@ fun SettingsScreen(
         }
     }
 
+    fun launchOfficialLogin() {
+        LoginActivity.onLoginSuccess = {
+            scope.launch { app.network.fetchHomePage() }
+        }
+        context.startActivity(Intent(context, LoginActivity::class.java))
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -149,218 +186,394 @@ fun SettingsScreen(
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 108.dp, bottom = 118.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 114.dp, bottom = 122.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-            // ============ 1. 外观与灵动动效（单条下拉选项） ============
-            item(key = "appearance_section") {
-                Column {
-                    LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_appearance))
+                // ============ 0. 专属官方账号登录中心（居中头像 + 官方个人信息快捷按钮） ============
+                item(key = "account_hub_section") {
                     LiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        shape = RoundedCornerShape(26.dp),
                         backdrop = null,
                         elevated = false,
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            val themeOptions = listOf(
-                                ThemeMode.SYSTEM to stringResource(R.string.theme_system),
-                                ThemeMode.LIGHT to stringResource(R.string.theme_light),
-                                ThemeMode.DARK to stringResource(R.string.theme_dark),
-                            )
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_theme_mode),
-                                selectedLabel = themeOptions.first { it.first == glassConfig.themeMode }.second,
-                                options = themeOptions,
-                                onSelect = { mode -> prefs.updateGlassConfig { it.copy(themeMode = mode) } },
-                            )
-
-                            val langOptions = AppLanguage.entries.map { lang ->
-                                lang to if (lang == AppLanguage.SYSTEM) stringResource(R.string.lang_system) else lang.nativeLabel
-                            }
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_language),
-                                selectedLabel = langOptions.first { it.first == currentLang }.second,
-                                options = langOptions,
-                                onSelect = { lang ->
-                                    if (currentLang != lang) {
-                                        currentLang = lang
-                                        LocaleHelper.saveLanguage(context, lang)
-                                        activity?.recreate()
-                                    }
-                                },
-                            )
-
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                SettingSwitchRow(
-                                    title = stringResource(R.string.settings_monet_title),
-                                    subtitle = stringResource(R.string.settings_monet_desc),
-                                    checked = glassConfig.dynamicColor,
-                                    onCheckedChange = { v -> prefs.updateGlassConfig { it.copy(dynamicColor = v) } },
-                                )
-                            }
-
-                            SettingSwitchRow(
-                                title = stringResource(R.string.settings_motion_title),
-                                subtitle = stringResource(R.string.settings_motion_desc),
-                                checked = glassConfig.enableFluidMotion,
-                                onCheckedChange = { v -> prefs.updateGlassConfig { it.copy(enableFluidMotion = v) } },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ============ 2. Anime4K 超分插件注入（单条下拉选项 + 外部导入） ============
-            item(key = "anime4k_section") {
-                Column {
-                    LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_anime4k))
-                    LiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        backdrop = null,
-                        elevated = false,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            val presetOptions = pluginState.presets.map { p ->
-                                p.id to "${stringResource(anime4kPresetLabelRes(p.id))} [${p.badge}]"
-                            }
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_anime4k_preset),
-                                subtitle = stringResource(anime4kPresetDescRes(pluginState.activePresetId)),
-                                selectedLabel = presetOptions.firstOrNull { it.first == pluginState.activePresetId }?.second
-                                    ?: presetOptions.first().second,
-                                options = presetOptions,
-                                onSelect = { id -> anime4kManager.selectPreset(id) },
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            // 居中大头像
+                            Box(
+                                modifier = Modifier
+                                    .size(78.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.88f),
+                                    )
+                                    .border(1.5.dp, cs.primary.copy(alpha = 0.50f), CircleShape)
+                                    .jellyClickable(isGlassExpand = true) { launchOfficialLogin() },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                LiquidGlassCapsule(
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { shaderFilePicker.launch(arrayOf("*/*")) },
-                                    backdrop = null,
-                                    tint = cs.primaryContainer.copy(alpha = 0.72f),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = GlassIcons.Add,
-                                            contentDescription = null,
-                                            tint = cs.onPrimaryContainer,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = stringResource(R.string.settings_import_glsl),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = cs.onPrimaryContainer,
-                                        )
-                                    }
-                                }
-
-                                LiquidGlassCapsule(
-                                    onClick = {
-                                        anime4kManager.resetCustomChainToLite()
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.toast_chain_reset),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    },
-                                    backdrop = null,
-                                    tint = cs.secondaryContainer.copy(alpha = 0.72f),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_reset_chain),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = cs.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                if (userProfile != null && userProfile!!.avatarUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = userProfile!!.avatarUrl,
+                                        contentDescription = userProfile!!.username,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = GlassIcons.Account,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(38.dp),
                                     )
                                 }
                             }
 
-                            if (pluginState.activePresetId == "custom" || pluginState.installedCustomFiles.isNotEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.settings_custom_chain_title, pluginState.customChain.size),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = cs.primary,
+                            Spacer(Modifier.height(10.dp))
+
+                            Text(
+                                text = userProfile?.username ?: stringResource(R.string.account_not_logged_in),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = userProfile?.let { stringResource(R.string.account_id_fmt, it.userId) }
+                                    ?: stringResource(R.string.account_sign_in_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (userProfile != null) cs.primary else cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+
+                            Spacer(Modifier.height(14.dp))
+
+                            // 登录 / Cookie / 退出登录按钮行
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (userProfile == null) {
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.account_sign_in),
+                                        selected = true,
+                                        backdrop = null,
+                                        leadingIcon = GlassIcons.Account,
+                                        onClick = { launchOfficialLogin() },
+                                    )
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.account_cookie_login),
+                                        selected = false,
+                                        backdrop = null,
+                                        onClick = { showCookieDialog = true },
+                                    )
+                                } else {
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.account_cookie_login),
+                                        selected = false,
+                                        backdrop = null,
+                                        onClick = { showCookieDialog = true },
+                                    )
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.account_logout),
+                                        selected = false,
+                                        backdrop = null,
+                                        onClick = { app.network.clearSessionCookies() },
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(18.dp))
+                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                            Spacer(Modifier.height(16.dp))
+
+                            // 5 个官方个人信息数据大气快捷按钮（两行均衡布局）
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ProfileQuickActionTile(
+                                    icon = GlassIcons.History,
+                                    label = stringResource(R.string.profile_btn_history),
+                                    onClick = { onOpenLibraryTab(LibraryTabs.HISTORY) },
+                                    modifier = Modifier.weight(1f),
                                 )
-                                pluginState.customChain.forEachIndexed { index, node ->
-                                    LiquidGlassSurface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .jellyClickable(isGlassExpand = false) { previewShaderNode = node },
-                                        shape = RoundedCornerShape(14.dp),
+                                ProfileQuickActionTile(
+                                    icon = GlassIcons.Heart,
+                                    label = stringResource(R.string.profile_btn_favorites),
+                                    onClick = {
+                                        onOpenLibraryTab(if (userProfile != null) LibraryTabs.SAVES else LibraryTabs.FAVORITES)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ProfileQuickActionTile(
+                                    icon = GlassIcons.ThumbUp,
+                                    label = stringResource(R.string.profile_btn_likes),
+                                    onClick = { onOpenLibraryTab(LibraryTabs.LIKES) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ProfileQuickActionTile(
+                                    icon = GlassIcons.Follow,
+                                    label = stringResource(R.string.profile_btn_following),
+                                    onClick = { onOpenLibraryTab(LibraryTabs.FOLLOWING) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ProfileQuickActionTile(
+                                    icon = GlassIcons.Playlist,
+                                    label = stringResource(R.string.profile_btn_playlists),
+                                    onClick = { onOpenLibraryTab(LibraryTabs.PLAYLISTS) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ============ 1. 外观与莫奈配色（已移除液态玻璃及动效开关，默认全局启用） ============
+                item(key = "appearance_section") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_appearance))
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val themeOptions = listOf(
+                                    ThemeMode.SYSTEM to stringResource(R.string.theme_system),
+                                    ThemeMode.LIGHT to stringResource(R.string.theme_light),
+                                    ThemeMode.DARK to stringResource(R.string.theme_dark),
+                                )
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_theme_mode),
+                                    selectedLabel = themeOptions.first { it.first == glassConfig.themeMode }.second,
+                                    options = themeOptions,
+                                    onSelect = { mode -> prefs.updateGlassConfig { it.copy(themeMode = mode) } },
+                                )
+
+                                val langOptions = AppLanguage.entries.map { lang ->
+                                    lang to if (lang == AppLanguage.SYSTEM) stringResource(R.string.lang_system) else lang.nativeLabel
+                                }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_language),
+                                    selectedLabel = langOptions.first { it.first == currentLang }.second,
+                                    options = langOptions,
+                                    onSelect = { lang ->
+                                        if (currentLang != lang) {
+                                            currentLang = lang
+                                            LocaleHelper.saveLanguage(context, lang)
+                                            activity?.recreate()
+                                        }
+                                    },
+                                )
+
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.settings_monet_title),
+                                        subtitle = stringResource(R.string.settings_monet_desc),
+                                        checked = glassConfig.dynamicColor,
+                                        onCheckedChange = { v -> prefs.updateGlassConfig { it.copy(dynamicColor = v) } },
+                                    )
+                                }
+
+                                // 关闭系统莫奈取色后（或 Android 12 以下），自动展开自定义莫奈取色面板
+                                val showCustomMonet = !glassConfig.dynamicColor || Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                                AnimatedVisibility(
+                                    visible = showCustomMonet,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut(),
+                                ) {
+                                    CustomMonetPalettePanel(
+                                        selectedColorLong = glassConfig.customSeedColor,
+                                        onSelectColor = { nextColor ->
+                                            prefs.updateGlassConfig { it.copy(customSeedColor = nextColor) }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ============ 2. Anime4K 超分插件注入（单条下拉选项 + 外部导入） ============
+                item(key = "anime4k_section") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_anime4k))
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                val presetOptions = pluginState.presets.map { p ->
+                                    p.id to "${stringResource(anime4kPresetLabelRes(p.id))} [${p.badge}]"
+                                }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_anime4k_preset),
+                                    subtitle = stringResource(anime4kPresetDescRes(pluginState.activePresetId)),
+                                    selectedLabel = presetOptions.firstOrNull { it.first == pluginState.activePresetId }?.second
+                                        ?: presetOptions.first().second,
+                                    options = presetOptions,
+                                    onSelect = { id -> anime4kManager.selectPreset(id) },
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    LiquidGlassCapsule(
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { shaderFilePicker.launch(arrayOf("*/*")) },
                                         backdrop = null,
                                         elevated = false,
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                .defaultMinSize(minHeight = 46.dp)
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            horizontalArrangement = Arrangement.Center,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "${index + 1}. ${node.displayName}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = if (node.enabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.55f),
-                                                )
-                                                val sourceTag = stringResource(
-                                                    if (node.isBuiltIn) R.string.settings_shader_builtin else R.string.settings_shader_external,
-                                                )
-                                                Text(
-                                                    text = "$sourceTag • HOOK: ${node.hookStage}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = cs.onSurfaceVariant,
-                                                )
-                                            }
-                                            LiquidGlassIconButton(
-                                                icon = GlassIcons.ArrowUp,
-                                                contentDescription = "Up",
-                                                onClick = { anime4kManager.moveChainNode(index, -1) },
-                                                backdrop = null,
-                                                size = 28.dp,
+                                            Icon(
+                                                imageVector = GlassIcons.Add,
+                                                contentDescription = null,
+                                                tint = cs.primary,
+                                                modifier = Modifier.size(18.dp),
                                             )
-                                            Spacer(Modifier.width(4.dp))
-                                            LiquidGlassIconButton(
-                                                icon = GlassIcons.ArrowDown,
-                                                contentDescription = "Down",
-                                                onClick = { anime4kManager.moveChainNode(index, 1) },
-                                                backdrop = null,
-                                                size = 28.dp,
+                                            Spacer(Modifier.width(7.dp))
+                                            Text(
+                                                text = stringResource(R.string.settings_import_glsl),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = cs.primary,
                                             )
-                                            Spacer(Modifier.width(4.dp))
-                                            LiquidGlassIconButton(
-                                                icon = GlassIcons.Check,
-                                                contentDescription = "Toggle",
-                                                highlighted = node.enabled,
-                                                onClick = { anime4kManager.toggleChainNode(node.id) },
-                                                backdrop = null,
-                                                size = 28.dp,
+                                        }
+                                    }
+
+                                    LiquidGlassCapsule(
+                                        onClick = {
+                                            anime4kManager.resetCustomChainToLite()
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.toast_chain_reset),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        },
+                                        backdrop = null,
+                                        elevated = false,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 46.dp)
+                                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.settings_reset_chain),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = cs.onSurface,
                                             )
-                                            if (!node.isBuiltIn) {
-                                                Spacer(Modifier.width(4.dp))
+                                        }
+                                    }
+                                }
+
+                                if (pluginState.activePresetId == "custom" || pluginState.installedCustomFiles.isNotEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.settings_custom_chain_title, pluginState.customChain.size),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = cs.primary,
+                                    )
+                                    pluginState.customChain.forEachIndexed { index, node ->
+                                        LiquidGlassSurface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .jellyClickable(isGlassExpand = false) { previewShaderNode = node },
+                                            shape = RoundedCornerShape(16.dp),
+                                            backdrop = null,
+                                            elevated = false,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "${index + 1}. ${node.displayName}",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = if (node.enabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.55f),
+                                                    )
+                                                    val sourceTag = stringResource(
+                                                        if (node.isBuiltIn) R.string.settings_shader_builtin else R.string.settings_shader_external,
+                                                    )
+                                                    Text(
+                                                        text = "$sourceTag • HOOK: ${node.hookStage}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = cs.onSurfaceVariant,
+                                                    )
+                                                }
                                                 LiquidGlassIconButton(
-                                                    icon = GlassIcons.Delete,
-                                                    contentDescription = stringResource(R.string.action_delete),
-                                                    onClick = { anime4kManager.deleteCustomShader(node) },
+                                                    icon = GlassIcons.ArrowUp,
+                                                    contentDescription = "Up",
+                                                    onClick = { anime4kManager.moveChainNode(index, -1) },
                                                     backdrop = null,
-                                                    size = 28.dp,
+                                                    size = 36.dp,
+                                                    iconSize = 18.dp,
                                                 )
+                                                Spacer(Modifier.width(5.dp))
+                                                LiquidGlassIconButton(
+                                                    icon = GlassIcons.ArrowDown,
+                                                    contentDescription = "Down",
+                                                    onClick = { anime4kManager.moveChainNode(index, 1) },
+                                                    backdrop = null,
+                                                    size = 36.dp,
+                                                    iconSize = 18.dp,
+                                                )
+                                                Spacer(Modifier.width(5.dp))
+                                                LiquidGlassIconButton(
+                                                    icon = GlassIcons.Check,
+                                                    contentDescription = "Toggle",
+                                                    highlighted = node.enabled,
+                                                    onClick = { anime4kManager.toggleChainNode(node.id) },
+                                                    backdrop = null,
+                                                    size = 36.dp,
+                                                    iconSize = 18.dp,
+                                                )
+                                                if (!node.isBuiltIn) {
+                                                    Spacer(Modifier.width(5.dp))
+                                                    LiquidGlassIconButton(
+                                                        icon = GlassIcons.Delete,
+                                                        contentDescription = stringResource(R.string.action_delete),
+                                                        onClick = { anime4kManager.deleteCustomShader(node) },
+                                                        backdrop = null,
+                                                        size = 36.dp,
+                                                        iconSize = 18.dp,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -369,247 +582,232 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
 
-            // ============ 3. MPV 多硬解与渲染设置（全部单条下拉选项） ============
-            item(key = "player_section") {
-                Column {
-                    LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_mpv))
-                    LiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        backdrop = null,
-                        elevated = false,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                // ============ 3. MPV 多硬解与渲染设置（全部单条下拉选项） ============
+                item(key = "player_section") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_mpv))
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            backdrop = null,
+                            elevated = false,
                         ) {
-                            val hwdecOptions = listOf(
-                                "mediacodec-copy" to "HW (mediacodec-copy)",
-                                "mediacodec" to "HW+ (mediacodec)",
-                                "auto-copy" to "Auto (auto-copy)",
-                                "vulkan-copy" to "Vulkan (vulkan-copy)",
-                                "vulkan" to "Vulkan+ (vulkan)",
-                                "no" to "SW (CPU)",
-                            )
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_hwdec),
-                                selectedLabel = hwdecOptions.firstOrNull { it.first == playerSettings.hwdec }?.second
-                                    ?: playerSettings.hwdec,
-                                options = hwdecOptions,
-                                onSelect = { mode -> prefs.updatePlayerSettings { it.copy(hwdec = mode) } },
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val hwdecOptions = listOf(
+                                    "mediacodec-copy" to "HW (mediacodec-copy)",
+                                    "mediacodec" to "HW+ (mediacodec)",
+                                    "auto-copy" to "Auto (auto-copy)",
+                                    "vulkan-copy" to "Vulkan (vulkan-copy)",
+                                    "vulkan" to "Vulkan+ (vulkan)",
+                                    "no" to "SW (CPU)",
+                                )
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_hwdec),
+                                    selectedLabel = hwdecOptions.firstOrNull { it.first == playerSettings.hwdec }?.second
+                                        ?: playerSettings.hwdec,
+                                    options = hwdecOptions,
+                                    onSelect = { mode -> prefs.updatePlayerSettings { it.copy(hwdec = mode) } },
+                                )
 
-                            val voOptions = listOf(
-                                "gpu" to "GPU (OpenGL ES)",
-                                "gpu-next" to "GPU-Next (libplacebo)",
-                            )
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_renderer),
-                                selectedLabel = voOptions.firstOrNull { it.first == playerSettings.renderer }?.second
-                                    ?: playerSettings.renderer,
-                                options = voOptions,
-                                onSelect = { vo -> prefs.updatePlayerSettings { it.copy(renderer = vo) } },
-                            )
+                                val voOptions = listOf(
+                                    "gpu" to "GPU (OpenGL ES)",
+                                    "gpu-next" to "GPU-Next (libplacebo)",
+                                )
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_renderer),
+                                    selectedLabel = voOptions.firstOrNull { it.first == playerSettings.renderer }?.second
+                                        ?: playerSettings.renderer,
+                                    options = voOptions,
+                                    onSelect = { vo -> prefs.updatePlayerSettings { it.copy(renderer = vo) } },
+                                )
 
-                            val profileOptions = listOf(
-                                "default" to "Default",
-                                "fast" to "Fast (Low Power)",
-                                "gpu-hq" to "GPU-HQ (High Quality)",
-                            )
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_profile),
-                                selectedLabel = profileOptions.firstOrNull { it.first == playerSettings.profile }?.second
-                                    ?: playerSettings.profile,
-                                options = profileOptions,
-                                onSelect = { p -> prefs.updatePlayerSettings { it.copy(profile = p) } },
-                            )
+                                val profileOptions = listOf(
+                                    "default" to "Default",
+                                    "fast" to "Fast (Low Power)",
+                                    "gpu-hq" to "GPU-HQ (High Quality)",
+                                )
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_profile),
+                                    selectedLabel = profileOptions.firstOrNull { it.first == playerSettings.profile }?.second
+                                        ?: playerSettings.profile,
+                                    options = profileOptions,
+                                    onSelect = { p -> prefs.updatePlayerSettings { it.copy(profile = p) } },
+                                )
 
-                            val qualityOptions = listOf("4K", "1080P", "720P", "480P").map { it to it }
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_default_quality),
-                                selectedLabel = playerSettings.defaultQuality,
-                                options = qualityOptions,
-                                onSelect = { q -> prefs.updatePlayerSettings { it.copy(defaultQuality = q) } },
-                            )
+                                val qualityOptions = listOf("4K", "1080P", "720P", "480P").map { it to it }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_default_quality),
+                                    selectedLabel = playerSettings.defaultQuality,
+                                    options = qualityOptions,
+                                    onSelect = { q -> prefs.updatePlayerSettings { it.copy(defaultQuality = q) } },
+                                )
 
-                            val speedOptions = listOf(1.5f, 2.0f, 2.5f, 3.0f).map { it to "${it}x" }
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_long_press_speed),
-                                selectedLabel = "${playerSettings.longPressSpeed}x",
-                                options = speedOptions,
-                                onSelect = { s -> prefs.updatePlayerSettings { it.copy(longPressSpeed = s) } },
-                            )
+                                val speedOptions = listOf(1.5f, 2.0f, 2.5f, 3.0f).map { it to "${it}x" }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_long_press_speed),
+                                    selectedLabel = "${playerSettings.longPressSpeed}x",
+                                    options = speedOptions,
+                                    onSelect = { s -> prefs.updatePlayerSettings { it.copy(longPressSpeed = s) } },
+                                )
 
-                            SettingSwitchRow(
-                                title = stringResource(R.string.settings_framedrop),
-                                subtitle = stringResource(R.string.settings_framedrop_desc),
-                                checked = playerSettings.framedrop,
-                                onCheckedChange = { v -> prefs.updatePlayerSettings { it.copy(framedrop = v) } },
-                            )
-                            SettingSwitchRow(
-                                title = stringResource(R.string.settings_deband),
-                                subtitle = stringResource(R.string.settings_deband_desc),
-                                checked = playerSettings.deband,
-                                onCheckedChange = { v -> prefs.updatePlayerSettings { it.copy(deband = v) } },
-                            )
+                                SettingSwitchRow(
+                                    title = stringResource(R.string.settings_framedrop),
+                                    subtitle = stringResource(R.string.settings_framedrop_desc),
+                                    checked = playerSettings.framedrop,
+                                    onCheckedChange = { v -> prefs.updatePlayerSettings { it.copy(framedrop = v) } },
+                                )
+                                SettingSwitchRow(
+                                    title = stringResource(R.string.settings_deband),
+                                    subtitle = stringResource(R.string.settings_deband_desc),
+                                    checked = playerSettings.deband,
+                                    onCheckedChange = { v -> prefs.updatePlayerSettings { it.copy(deband = v) } },
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // ============ 4. 自定义缓存与下载存储目录 ============
-            item(key = "storage_section") {
-                Column {
-                    LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_storage))
-                    LiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        backdrop = null,
-                        elevated = false,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                // ============ 4. 自定义缓存与下载存储目录 ============
+                item(key = "storage_section") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_storage))
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            backdrop = null,
+                            elevated = false,
                         ) {
-                            val imgCacheOptions = listOf(32, 64, 128, 256).map { it to "${it} MB" }
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_image_cache_limit),
-                                selectedLabel = "${storageSettings.imageCacheMb} MB",
-                                options = imgCacheOptions,
-                                onSelect = { mb -> prefs.updateStorageSettings { it.copy(imageCacheMb = mb) } },
-                            )
-
-                            val bufferOptions = listOf(15, 30, 60, 120).map { it to "${it}s" }
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_mpv_buffer),
-                                selectedLabel = "${playerSettings.cacheSecs}s",
-                                options = bufferOptions,
-                                onSelect = { sec -> prefs.updatePlayerSettings { it.copy(cacheSecs = sec) } },
-                            )
-
-                            SettingSwitchRow(
-                                title = stringResource(R.string.settings_page_cache),
-                                subtitle = stringResource(R.string.settings_page_cache_desc),
-                                checked = storageSettings.keepPageCache,
-                                onCheckedChange = { v -> prefs.updateStorageSettings { it.copy(keepPageCache = v) } },
-                            )
-
-                            // 自定义下载目录行
-                            val dirLabel = storageSettings.downloadDirLabel
-                                .ifBlank { stringResource(R.string.download_default_dir) }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { downloadDirPicker.launch(null) }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.settings_download_dir),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = cs.onSurface,
-                                    )
-                                    Text(
-                                        text = dirLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cs.primary,
+                                val imgCacheOptions = listOf(32, 64, 128, 256).map { it to "${it} MB" }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_image_cache_limit),
+                                    selectedLabel = "${storageSettings.imageCacheMb} MB",
+                                    options = imgCacheOptions,
+                                    onSelect = { mb -> prefs.updateStorageSettings { it.copy(imageCacheMb = mb) } },
+                                )
+
+                                val bufferOptions = listOf(15, 30, 60, 120).map { it to "${it}s" }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_mpv_buffer),
+                                    selectedLabel = "${playerSettings.cacheSecs}s",
+                                    options = bufferOptions,
+                                    onSelect = { sec -> prefs.updatePlayerSettings { it.copy(cacheSecs = sec) } },
+                                )
+
+                                SettingSwitchRow(
+                                    title = stringResource(R.string.settings_page_cache),
+                                    subtitle = stringResource(R.string.settings_page_cache_desc),
+                                    checked = storageSettings.keepPageCache,
+                                    onCheckedChange = { v -> prefs.updateStorageSettings { it.copy(keepPageCache = v) } },
+                                )
+
+                                val dirLabel = storageSettings.downloadDirLabel
+                                    .ifBlank { stringResource(R.string.download_default_dir) }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { downloadDirPicker.launch(null) }
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_download_dir),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = cs.onSurface,
+                                        )
+                                        Text(
+                                            text = dirLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.primary,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = GlassIcons.Folder,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
-                                Icon(
-                                    imageVector = GlassIcons.Folder,
-                                    contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
 
-                            val cacheMbText = String.format(Locale.US, "%.1f MB", cacheBytes / (1024.0 * 1024.0))
-                            LiquidGlassCapsule(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    app.clearAllCaches()
-                                    cacheBytes = app.computeCacheBytes()
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.toast_cache_cleared),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                },
-                                backdrop = null,
-                                tint = cs.secondaryContainer.copy(alpha = 0.65f),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_clear_cache, cacheMbText),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = cs.onSecondaryContainer,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(vertical = 10.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ============ 5. 网络、镜像与官方账号 ============
-            item(key = "network_section") {
-                Column {
-                    LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_network))
-                    LiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        backdrop = null,
-                        elevated = false,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val mirrorOptions = HanimeMirrors.URLS.map { url ->
-                                url to url.removePrefix("https://").removeSuffix("/")
-                            }
-                            LiquidGlassDropdownRow(
-                                title = stringResource(R.string.settings_mirror_domain),
-                                selectedLabel = mirrorOptions.firstOrNull { it.first == networkSettings.baseUrl }?.second
-                                    ?: networkSettings.baseUrl,
-                                options = mirrorOptions,
-                                onSelect = { url -> prefs.updateNetworkSettings { it.copy(baseUrl = url) } },
-                            )
-
-                            SettingSwitchRow(
-                                title = stringResource(R.string.settings_backup_cdn),
-                                subtitle = stringResource(R.string.settings_backup_cdn_desc),
-                                checked = networkSettings.useBackupCdn,
-                                onCheckedChange = { v -> prefs.updateNetworkSettings { it.copy(useBackupCdn = v) } },
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
+                                val cacheMbText = String.format(Locale.US, "%.1f MB", cacheBytes / (1024.0 * 1024.0))
                                 LiquidGlassCapsule(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                     onClick = {
-                                        context.startActivity(Intent(context, LoginActivity::class.java))
+                                        app.clearAllCaches()
+                                        cacheBytes = app.computeCacheBytes()
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.toast_cache_cleared),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
                                     },
                                     backdrop = null,
-                                    tint = cs.primaryContainer.copy(alpha = 0.72f),
+                                    elevated = false,
                                 ) {
-                                    Text(
-                                        text = userProfile?.username ?: stringResource(R.string.account_sign_in),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = cs.onPrimaryContainer,
-                                        modifier = Modifier.align(Alignment.Center).padding(vertical = 10.dp),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 46.dp)
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.settings_clear_cache, cacheMbText),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = cs.primary,
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // ============ 5. 网络与镜像节点 ============
+                item(key = "network_section") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_network))
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                val mirrorOptions = HanimeMirrors.URLS.map { url ->
+                                    url to url.removePrefix("https://").removeSuffix("/")
+                                }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_mirror_domain),
+                                    selectedLabel = mirrorOptions.firstOrNull { it.first == networkSettings.baseUrl }?.second
+                                        ?: networkSettings.baseUrl,
+                                    options = mirrorOptions,
+                                    onSelect = { url -> prefs.updateNetworkSettings { it.copy(baseUrl = url) } },
+                                )
+
+                                SettingSwitchRow(
+                                    title = stringResource(R.string.settings_backup_cdn),
+                                    subtitle = stringResource(R.string.settings_backup_cdn_desc),
+                                    checked = networkSettings.useBackupCdn,
+                                    onCheckedChange = { v -> prefs.updateNetworkSettings { it.copy(useBackupCdn = v) } },
+                                )
+
                                 LiquidGlassCapsule(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                     onClick = {
                                         context.startActivity(
                                             Intent(context, CloudflareActivity::class.java)
@@ -617,116 +815,193 @@ fun SettingsScreen(
                                         )
                                     },
                                     backdrop = null,
-                                    tint = cs.secondaryContainer.copy(alpha = 0.72f),
+                                    elevated = false,
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_open_cf),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = cs.onSecondaryContainer,
-                                        modifier = Modifier.align(Alignment.Center).padding(vertical = 10.dp),
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 46.dp)
+                                            .padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = GlassIcons.Shield,
+                                            contentDescription = null,
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = stringResource(R.string.settings_open_cf),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = cs.primary,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // ============ 6. 关于界面入口 ============
-            item(key = "about_section") {
-                Column {
-                    LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_about))
-                    LiquidGlassSurface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .jellyClickable(isGlassExpand = false) { showAboutDialog = true },
-                        shape = RoundedCornerShape(22.dp),
-                        backdrop = null,
-                        elevated = false,
-                    ) {
-                        Row(
+                // ============ 6. 关于界面入口 ============
+                item(key = "about_section") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_about))
+                        LiquidGlassSurface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .padding(horizontal = 16.dp)
+                                .jellyClickable(isGlassExpand = false) { showAboutDialog = true },
+                            shape = RoundedCornerShape(24.dp),
+                            backdrop = null,
+                            elevated = false,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = GlassIcons.Info,
-                                    contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.settings_about_entry),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = cs.onSurface,
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = GlassIcons.Info,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(23.dp),
                                     )
-                                    Text(
-                                        text = "v${BuildConfig.VERSION_NAME}  •  Apache-2.0",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cs.onSurfaceVariant,
-                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.settings_about_entry),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface,
+                                        )
+                                        Text(
+                                            text = "v${BuildConfig.VERSION_NAME}  •  Apache-2.0",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.onSurfaceVariant,
+                                        )
+                                    }
                                 }
+                                Icon(
+                                    imageVector = GlassIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = cs.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
-                            Icon(
-                                imageVector = GlassIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = cs.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
                         }
                     }
                 }
             }
         }
-        }
 
-        // 顶部悬浮真液态玻璃标题胶囊
-        LiquidGlassCapsule(
+        // 分离式无色真液态玻璃顶栏：独立标题胶囊 + 独立版本/关于胶囊
+        Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            backdrop = pageBackdrop,
-            elevated = true,
-            refractionHeight = 16.dp,
-            refractionAmount = 24.dp,
-            blurRadius = 8.dp,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            LiquidGlassCapsule(
+                backdrop = pageBackdrop,
+                elevated = true,
+                refractionHeight = 15.dp,
+                refractionAmount = 24.dp,
+                blurRadius = 8.dp,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(
                         imageVector = GlassIcons.Settings,
                         contentDescription = null,
                         tint = cs.primary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(21.dp),
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(9.dp))
                     Text(
                         text = stringResource(R.string.settings_title),
                         style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                         color = cs.onSurface,
                     )
                 }
-                Text(
-                    text = "v${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = cs.onSurfaceVariant,
-                )
+            }
+
+            LiquidGlassCapsule(
+                backdrop = pageBackdrop,
+                elevated = true,
+                refractionHeight = 14.dp,
+                refractionAmount = 22.dp,
+                blurRadius = 7.dp,
+                onClick = { showAboutDialog = true },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = GlassIcons.Info,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.onSurface,
+                    )
+                }
             }
         }
+    }
+
+    // Cookie 导入弹窗
+    if (showCookieDialog) {
+        AlertDialog(
+            onDismissRequest = { showCookieDialog = false },
+            title = { Text(stringResource(R.string.cookie_dialog_title)) },
+            text = {
+                OutlinedTextField(
+                    value = cookieInput,
+                    onValueChange = { cookieInput = it },
+                    placeholder = { Text(stringResource(R.string.cookie_dialog_hint)) },
+                    minLines = 3,
+                    maxLines = 5,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (cookieInput.isNotBlank()) {
+                            prefs.updateNetworkSettings { it.copy(loginCookie = cookieInput.trim()) }
+                            scope.launch { app.network.fetchHomePage() }
+                        }
+                        showCookieDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCookieDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     // GLSL 着色器源码预览弹窗
@@ -751,7 +1026,7 @@ fun SettingsScreen(
         )
     }
 
-    // 关于 HaniFlow 完整弹窗（项目地址、借鉴致敬、开源协议、免责声明）
+    // 关于 HaniFlow 完整弹窗
     if (showAboutDialog) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
@@ -761,8 +1036,8 @@ fun SettingsScreen(
                         painter = painterResource(R.drawable.ic_launcher_fg),
                         contentDescription = null,
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp)),
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp)),
                     )
                     Spacer(Modifier.width(10.dp))
                     Column {
@@ -793,7 +1068,7 @@ fun SettingsScreen(
                     LiquidGlassCapsule(
                         modifier = Modifier.fillMaxWidth(),
                         backdrop = null,
-                        tint = cs.primaryContainer.copy(alpha = 0.78f),
+                        elevated = false,
                         onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, PROJECT_GITHUB_URL.toUri()))
@@ -803,13 +1078,13 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
                                 text = stringResource(R.string.about_repo),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = cs.onPrimaryContainer,
+                                color = cs.onSurface,
                             )
                             Text(
                                 text = PROJECT_GITHUB_URL,
@@ -871,6 +1146,172 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * 账号中心 5 大官方个人数据快捷大气按钮（历史、收藏、点赞、关注、播放列表）。
+ */
+@Composable
+private fun ProfileQuickActionTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    LiquidGlassSurface(
+        modifier = modifier
+            .defaultMinSize(minHeight = 68.dp)
+            .jellyClickable(isGlassExpand = true, onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        backdrop = null,
+        elevated = false,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = cs.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 自定义莫奈取色面板：关闭系统壁纸莫奈取色后显示，支持 10 组精选莫奈种子色 + 连续色相滑块微调。
+ */
+@Composable
+private fun CustomMonetPalettePanel(
+    selectedColorLong: Long,
+    onSelectColor: (Long) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val currentHsl = remember(selectedColorLong) { seedColorToHsl(Color(selectedColorLong.toInt())) }
+    val rainbowColors = remember {
+        listOf(
+            Color(0xFFE53935),
+            Color(0xFFFB8C00),
+            Color(0xFFFDD835),
+            Color(0xFF43A047),
+            Color(0xFF00ACC1),
+            Color(0xFF1E88E5),
+            Color(0xFF8E24AA),
+            Color(0xFFE53935),
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Text(
+                    text = stringResource(R.string.settings_custom_monet_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_custom_monet_desc),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color(selectedColorLong.toInt()))
+                    .border(1.5.dp, cs.onSurface.copy(alpha = 0.25f), CircleShape),
+            )
+        }
+
+        // 两行 10 颗莫奈预设种子色球
+        val rows = MONET_SEED_PRESETS.chunked(5)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            rows.forEach { rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    rowPresets.forEach { preset ->
+                        val isSelected = preset.colorLong == selectedColorLong
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(Color(preset.colorLong.toInt()))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(2.5.dp, cs.onSurface, CircleShape)
+                                    } else {
+                                        Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                    },
+                                )
+                                .jellyClickable(isGlassExpand = true) {
+                                    onSelectColor(preset.colorLong)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = GlassIcons.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 连续色相微调滑块
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(rainbowColors)),
+            )
+            Slider(
+                value = currentHsl[0],
+                onValueChange = { hue -> onSelectColor(hueToSeedColorLong(hue)) },
+                valueRange = 0f..360f,
+                colors = SliderDefaults.colors(
+                    thumbColor = cs.primary,
+                    activeTrackColor = cs.primary,
+                ),
+            )
+        }
+    }
+}
+
 @Composable
 private fun SettingSwitchRow(
     title: String,
@@ -882,7 +1323,7 @@ private fun SettingSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -890,6 +1331,7 @@ private fun SettingSwitchRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
                 color = cs.onSurface,
             )
             Text(

@@ -1165,13 +1165,13 @@ fun VideoScreen(
                                                         LiquidGlassCapsule(
                                                             onClick = { loadCommentsPage(commentsNextOffset) },
                                                             backdrop = null,
-                                                            tint = cs.primaryContainer.copy(alpha = 0.72f),
+                                                            elevated = false,
                                                         ) {
                                                             Text(
                                                                 text = stringResource(R.string.video_comments_load_more),
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = cs.onPrimaryContainer,
-                                                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = cs.primary,
+                                                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                                                             )
                                                         }
                                                     }

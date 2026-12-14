@@ -3,6 +3,8 @@ package com.haniglass.app.ui.screens
 import android.content.Intent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +15,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,12 +37,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -45,10 +52,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PageCacheStore
+import com.haniglass.app.data.UserProfile
 import com.haniglass.app.ui.CloudflareActivity
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
@@ -59,7 +68,9 @@ import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
+import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -84,6 +95,8 @@ fun HomeScreen(
     pageCache: PageCacheStore,
     sharedBackdrop: Backdrop,
     activeAnime4KBadge: String,
+    userProfile: UserProfile?,
+    onOpenDrawer: () -> Unit,
     onOpenVideo: (String) -> Unit,
     onOpenGenreSearch: (String) -> Unit,
     onOpenSearch: () -> Unit,
@@ -195,7 +208,7 @@ fun HomeScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 158.dp, bottom = 114.dp),
+                    contentPadding = PaddingValues(top = 166.dp, bottom = 118.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     data?.banner?.let { banner ->
@@ -249,7 +262,9 @@ fun HomeScreen(
         ) {
             HomeFloatingGlassTopBar(
                 backdrop = pageBackdrop,
+                userProfile = userProfile,
                 activeAnime4KBadge = activeAnime4KBadge,
+                onOpenDrawer = onOpenDrawer,
                 onRefresh = { loadHome(force = true) },
                 onSearchClick = onOpenSearch,
                 onPluginClick = onOpenPlugins,
@@ -260,12 +275,12 @@ fun HomeScreen(
 
             val clampedAlpha = splitProgress.coerceIn(0f, 1f)
             if (clampedAlpha > 0.02f) {
-                val mergeOffsetPx = with(density) { (-54.dp).toPx() }
+                val mergeOffsetPx = with(density) { (-58.dp).toPx() }
                 LazyRow(
                     modifier = Modifier
                         .zIndex(1f)
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
+                        .padding(top = 10.dp)
                         .graphicsLayer {
                             translationY = lerp(mergeOffsetPx, 0f, splitProgress)
                             scaleX = lerp(0.86f, 1f, splitProgress)
@@ -274,7 +289,7 @@ fun HomeScreen(
                             alpha = clampedAlpha
                         },
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     items(QUICK_GENRE_RES, key = { it.first }) { (genreParam, labelRes) ->
                         LiquidGlassChip(
@@ -290,70 +305,125 @@ fun HomeScreen(
     }
 }
 
+/**
+ * 分离式无色真液态玻璃顶栏：
+ * 左上角圆形头像（点击打开侧边栏） | 独立软件名胶囊 | 独立 A4K 状态胶囊 | 右侧独立圆形搜索与刷新按钮
+ */
 @Composable
 private fun HomeFloatingGlassTopBar(
     backdrop: Backdrop,
+    userProfile: UserProfile?,
     activeAnime4KBadge: String,
+    onOpenDrawer: () -> Unit,
     onRefresh: () -> Unit,
     onSearchClick: () -> Unit,
     onPluginClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
-    LiquidGlassCapsule(
+    Row(
         modifier = modifier.fillMaxWidth(),
-        backdrop = backdrop,
-        elevated = true,
-        refractionHeight = 16.dp,
-        refractionAmount = 24.dp,
-        blurRadius = 8.dp,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = cs.onSurface,
-                )
-                Spacer(Modifier.width(8.dp))
-                LiquidGlassCapsule(
-                    onClick = onPluginClick,
-                    backdrop = null,
-                    elevated = false,
-                    tint = cs.primaryContainer.copy(alpha = 0.65f),
-                ) {
-                    Text(
-                        text = "A4K:$activeAnime4KBadge",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            // 1. 左上角独立圆形头像玻璃岛（点击打开侧边栏）
+            LiquidGlassSurface(
+                modifier = Modifier
+                    .size(48.dp)
+                    .jellyClickable(isGlassExpand = true, onClick = onOpenDrawer),
+                shape = CircleShape,
+                backdrop = backdrop,
+                elevated = true,
+                refractionHeight = 12.dp,
+                refractionAmount = 20.dp,
+                blurRadius = 6.dp,
+            ) {
+                if (userProfile != null && userProfile.avatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = userProfile.avatarUrl,
+                        contentDescription = userProfile.username,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, cs.primary.copy(alpha = 0.45f), CircleShape),
+                    )
+                } else {
+                    Icon(
+                        imageVector = GlassIcons.Account,
+                        contentDescription = stringResource(R.string.action_open_drawer),
+                        tint = cs.primary,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(23.dp),
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LiquidGlassIconButton(
-                    icon = GlassIcons.Search,
-                    contentDescription = stringResource(R.string.action_search),
-                    onClick = onSearchClick,
-                    backdrop = null,
-                    size = 38.dp,
-                )
-                LiquidGlassIconButton(
-                    icon = GlassIcons.Refresh,
-                    contentDescription = stringResource(R.string.action_refresh),
-                    onClick = onRefresh,
-                    backdrop = null,
-                    size = 38.dp,
-                )
+            // 2. 独立分离式软件名胶囊
+            LiquidGlassCapsule(
+                backdrop = backdrop,
+                elevated = true,
+                refractionHeight = 14.dp,
+                refractionAmount = 22.dp,
+                blurRadius = 7.dp,
+                onClick = onPluginClick,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                    )
+                    if (activeAnime4KBadge != "OFF") {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(cs.primary.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = "A4K:$activeAnime4KBadge",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary,
+                            )
+                        }
+                    }
+                }
             }
+        }
+
+        // 3. 右侧独立分离圆形搜索与刷新按钮
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LiquidGlassIconButton(
+                icon = GlassIcons.Search,
+                contentDescription = stringResource(R.string.action_search),
+                onClick = onSearchClick,
+                backdrop = backdrop,
+                size = 48.dp,
+                iconSize = 22.dp,
+            )
+            LiquidGlassIconButton(
+                icon = GlassIcons.Refresh,
+                contentDescription = stringResource(R.string.action_refresh),
+                onClick = onRefresh,
+                backdrop = backdrop,
+                size = 48.dp,
+                iconSize = 22.dp,
+            )
         }
     }
 }

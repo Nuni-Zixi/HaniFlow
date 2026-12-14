@@ -138,17 +138,26 @@
     <string name="toast_shader_import_failed">匯入失敗：%1$s</string>
     <string name="toast_chain_reset">已重設為官方 A+A 管線</string>
 
-    <string name="settings_sec_appearance">外觀與靈動動效</string>
+    <string name="settings_sec_appearance">外觀與莫內配色</string>
     <string name="settings_theme_mode">深淺色模式</string>
     <string name="theme_system">跟隨系統</string>
     <string name="theme_light">淺色</string>
     <string name="theme_dark">深色</string>
     <string name="settings_monet_title">莫內動態取色 (Material You)</string>
     <string name="settings_monet_desc">自動擷取系統桌布主題色（Android 12+）</string>
+    <string name="settings_custom_monet_title">自訂莫內取色面板</string>
+    <string name="settings_custom_monet_desc">選擇預設種子色或拖動色相條自訂全域強調色</string>
     <string name="settings_language">應用程式語言</string>
     <string name="lang_system">跟隨系統</string>
-    <string name="settings_motion_title">全域果凍按壓與靈動動效</string>
-    <string name="settings_motion_desc">按壓果凍回彈、觸控鏡面光斑與絲滑頁面過渡</string>
+    <string name="action_open_drawer">開啟個人側邊欄</string>
+    <string name="action_toggle_theme">切換淺色/暗色主題</string>
+    <string name="library_online_following">關注列表</string>
+    <string name="profile_btn_history">歷史記錄</string>
+    <string name="profile_btn_favorites">收藏列表</string>
+    <string name="profile_btn_likes">按讚列表</string>
+    <string name="profile_btn_following">關注列表</string>
+    <string name="profile_btn_playlists">播放清單</string>
+    <string name="profile_btn_downloads">本地下載</string>
 
     <string name="settings_sec_mpv">MPV 解碼與渲染</string>
     <string name="settings_hwdec">硬體解碼方式</string>

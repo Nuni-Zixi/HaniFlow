@@ -495,4 +495,96 @@ object GlassIcons {
             }
         }
     }
+
+    val Sun: ImageVector by lazy {
+        icon("Sun") {
+            strokePath {
+                moveTo(12f, 8f)
+                arcTo(4f, 4f, 0f, true, false, 12f, 16f)
+                arcTo(4f, 4f, 0f, true, false, 12f, 8f)
+                moveTo(12f, 3f)
+                verticalLineTo(5f)
+                moveTo(12f, 19f)
+                verticalLineTo(21f)
+                moveTo(3f, 12f)
+                horizontalLineTo(5f)
+                moveTo(19f, 12f)
+                horizontalLineTo(21f)
+                moveTo(5.6f, 5.6f)
+                lineTo(7.1f, 7.1f)
+                moveTo(16.9f, 16.9f)
+                lineTo(18.4f, 18.4f)
+                moveTo(18.4f, 5.6f)
+                lineTo(16.9f, 7.1f)
+                moveTo(7.1f, 16.9f)
+                lineTo(5.6f, 18.4f)
+            }
+        }
+    }
+
+    val Moon: ImageVector by lazy {
+        icon("Moon") {
+            strokePath {
+                moveTo(19.5f, 14.5f)
+                arcTo(7.5f, 7.5f, 0f, true, true, 9.5f, 4.5f)
+                arcTo(6f, 6f, 0f, false, false, 19.5f, 14.5f)
+                close()
+            }
+        }
+    }
+
+    val ThumbUp: ImageVector by lazy {
+        icon("ThumbUp") {
+            strokePath {
+                moveTo(7f, 11f)
+                verticalLineTo(20f)
+                horizontalLineTo(4f)
+                verticalLineTo(11f)
+                close()
+                moveTo(7f, 11f)
+                lineTo(11.2f, 4.5f)
+                curveTo(12.2f, 3.8f, 13.8f, 4.5f, 13.5f, 6.2f)
+                lineTo(12.8f, 10f)
+                horizontalLineTo(18.5f)
+                curveTo(19.8f, 10f, 20.6f, 11.2f, 20.2f, 12.5f)
+                lineTo(18.6f, 18.4f)
+                curveTo(18.3f, 19.4f, 17.4f, 20f, 16.3f, 20f)
+                horizontalLineTo(7f)
+            }
+        }
+    }
+
+    val Follow: ImageVector by lazy {
+        icon("Follow") {
+            strokePath {
+                moveTo(9.5f, 5f)
+                arcTo(3.5f, 3.5f, 0f, true, false, 9.5f, 12f)
+                arcTo(3.5f, 3.5f, 0f, true, false, 9.5f, 5f)
+                moveTo(3.5f, 19.5f)
+                curveTo(4.2f, 16f, 6.6f, 14.5f, 9.5f, 14.5f)
+                curveTo(12.4f, 14.5f, 14.8f, 16f, 15.5f, 19.5f)
+                moveTo(18f, 8.5f)
+                verticalLineTo(14.5f)
+                moveTo(15f, 11.5f)
+                horizontalLineTo(21f)
+            }
+        }
+    }
+
+    val Playlist: ImageVector by lazy {
+        icon("Playlist") {
+            strokePath {
+                moveTo(4f, 6.5f)
+                horizontalLineTo(16f)
+                moveTo(4f, 11.5f)
+                horizontalLineTo(16f)
+                moveTo(4f, 16.5f)
+                horizontalLineTo(11f)
+                moveTo(15f, 14.5f)
+                lineTo(20f, 17.5f)
+                lineTo(15f, 20.5f)
+                close()
+            }
+        }
+    }
 }

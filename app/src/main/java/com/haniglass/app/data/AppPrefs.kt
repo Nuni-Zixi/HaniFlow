@@ -96,17 +96,18 @@ class AppPrefs(context: Context) {
         return GlassConfig(
             themeMode = ThemeMode.entries.firstOrNull { it.name == tmName } ?: ThemeMode.SYSTEM,
             dynamicColor = sp.getBoolean("dynamic_color", true),
-            enableFluidMotion = sp.getBoolean("fluid_motion", true),
+            customSeedColor = sp.getLong("custom_seed_color", 0xFF2B6CB0L),
+            enableFluidMotion = true,
         )
     }
 
     fun updateGlassConfig(transform: (GlassConfig) -> GlassConfig) {
-        val next = transform(_glassConfig.value)
+        val next = transform(_glassConfig.value).copy(enableFluidMotion = true)
         _glassConfig.value = next
         sp.edit()
             .putString("theme_mode", next.themeMode.name)
             .putBoolean("dynamic_color", next.dynamicColor)
-            .putBoolean("fluid_motion", next.enableFluidMotion)
+            .putLong("custom_seed_color", next.customSeedColor)
             .apply()
     }
 

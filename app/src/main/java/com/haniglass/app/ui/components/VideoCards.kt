@@ -326,30 +326,30 @@ fun GlassErrorPanel(
                     color = cs.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LiquidGlassCapsule(
                         onClick = onRetry,
                         backdrop = null,
-                        tint = cs.primaryContainer.copy(alpha = 0.85f),
+                        elevated = false,
                     ) {
                         Text(
                             text = stringResource(R.string.action_retry),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = cs.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.primary,
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
                         )
                     }
                     if (onOpenCf != null) {
                         LiquidGlassCapsule(
                             onClick = onOpenCf,
                             backdrop = null,
-                            tint = cs.secondaryContainer.copy(alpha = 0.85f),
+                            elevated = false,
                         ) {
                             Text(
                                 text = stringResource(R.string.action_cf_verify),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = cs.onSurface,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                             )
                         }
                     }

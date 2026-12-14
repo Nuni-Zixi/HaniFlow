@@ -138,17 +138,26 @@
     <string name="toast_shader_import_failed">インポート失敗：%1$s</string>
     <string name="toast_chain_reset">公式 A+A チェーンにリセットしました</string>
 
-    <string name="settings_sec_appearance">外観・モーション</string>
+    <string name="settings_sec_appearance">外観・モネ配色</string>
     <string name="settings_theme_mode">テーマモード</string>
     <string name="theme_system">システムに従う</string>
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="settings_monet_title">モネ ダイナミックカラー (Material You)</string>
     <string name="settings_monet_desc">Android 壁紙から配色を自動抽出（Android 12+）</string>
+    <string name="settings_custom_monet_title">カスタム モネ カラーパレット</string>
+    <string name="settings_custom_monet_desc">プリセット色または色相スライダーでアクセントカラーを設定</string>
     <string name="settings_language">表示言語</string>
     <string name="lang_system">システムに従う</string>
-    <string name="settings_motion_title">グローバル ゼリー＆流体モーション</string>
-    <string name="settings_motion_desc">押下時のゼリー弾性、タッチ鏡面グロウ＆滑らかな画面遷移</string>
+    <string name="action_open_drawer">サイドバーを開く</string>
+    <string name="action_toggle_theme">ライト/ダーク切替</string>
+    <string name="library_online_following">フォロー中</string>
+    <string name="profile_btn_history">視聴履歴</string>
+    <string name="profile_btn_favorites">お気に入り</string>
+    <string name="profile_btn_likes">いいね</string>
+    <string name="profile_btn_following">フォロー中</string>
+    <string name="profile_btn_playlists">プレイリスト</string>
+    <string name="profile_btn_downloads">ダウンロード</string>
 
     <string name="settings_sec_mpv">MPV デコード・レンダリング</string>
     <string name="settings_hwdec">ハードウェアデコード</string>

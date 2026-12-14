@@ -1,6 +1,7 @@
 package com.haniglass.app
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,12 +19,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -37,16 +38,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,23 +75,36 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
+import coil.compose.AsyncImage
 import com.haniglass.app.data.SearchFilter
+import com.haniglass.app.data.UserProfile
+import com.haniglass.app.ui.LoginActivity
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.HaniGlassTheme
+import com.haniglass.app.ui.glass.LiquidGlassCapsule
+import com.haniglass.app.ui.glass.LiquidGlassChip
+import com.haniglass.app.ui.glass.LiquidGlassIconButton
+import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LiquidSprings
-import com.haniglass.app.ui.glass.LocalGlassConfig
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.ThemeMode
+import com.haniglass.app.ui.glass.jellyClickable
 import com.haniglass.app.ui.glass.rememberJellyPulseScale
 import com.haniglass.app.ui.screens.HomeScreen
 import com.haniglass.app.ui.screens.LibraryScreen
+import com.haniglass.app.ui.screens.LibraryTabs
 import com.haniglass.app.ui.screens.SearchScreen
 import com.haniglass.app.ui.screens.SettingsScreen
 import com.haniglass.app.ui.screens.VideoLaunchTarget
@@ -131,10 +158,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val glassConfig by app.prefs.glassConfig.collectAsState()
             val pluginState by app.anime4kManager.state.collectAsState()
+            val userProfile by app.prefs.userProfile.collectAsState()
 
             HaniGlassTheme(config = glassConfig) {
                 val isDark = LocalIsDarkTheme.current
-                val motionEnabled = glassConfig.enableFluidMotion
+                val scope = rememberCoroutineScope()
+                val context = LocalContext.current
 
                 SideEffect {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -142,156 +171,198 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightNavigationBars = !isDark
                 }
 
-                var currentTab by remember { mutableStateOf(MainTab.HOME) }
+                val pagerState = rememberPagerState(initialPage = 0, pageCount = { MainTab.entries.size })
+                val drawerState = rememberDrawerState(DrawerValue.Closed)
+
                 var searchFilter by remember { mutableStateOf(SearchFilter()) }
+                var requestedLibraryTab by remember { mutableIntStateOf(LibraryTabs.FAVORITES) }
+                var libraryTabNonce by remember { mutableIntStateOf(0) }
+
                 val videoBackStack = remember { mutableStateListOf<VideoLaunchTarget>() }
                 val activeVideo = videoBackStack.lastOrNull()
 
-                if (activeVideo == null && currentTab != MainTab.HOME) {
-                    BackHandler { currentTab = MainTab.HOME }
+                fun navigateToTab(tab: MainTab) {
+                    scope.launch {
+                        if (drawerState.isOpen) drawerState.close()
+                        pagerState.animateScrollToPage(tab.ordinal)
+                    }
                 }
 
-                // 单一共享内容 Backdrop：每帧仅录制一次（彻底消除三层嵌套离屏渲染卡顿与功耗异常）
+                fun openLibrarySection(tabIdx: Int) {
+                    requestedLibraryTab = tabIdx
+                    libraryTabNonce++
+                    navigateToTab(MainTab.LIBRARY)
+                }
+
+                if (activeVideo == null && drawerState.isOpen) {
+                    BackHandler { scope.launch { drawerState.close() } }
+                } else if (activeVideo == null && pagerState.currentPage != 0) {
+                    BackHandler { navigateToTab(MainTab.HOME) }
+                }
+
+                // 单一共享内容 Backdrop：每帧仅采集一次供底部放大导航栏实时折射
                 val sharedContentBackdrop = rememberLayerBackdrop()
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AnimatedContent(
-                        targetState = activeVideo,
-                        transitionSpec = {
-                            if (!motionEnabled) {
-                                fadeIn(tween(80)) togetherWith fadeOut(tween(80))
-                            } else if (targetState != null) {
-                                (fadeIn(tween(220)) + scaleIn(initialScale = 0.95f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
-                                    fadeOut(tween(160))
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    gesturesEnabled = activeVideo == null && pagerState.currentPage == 0,
+                    drawerContent = {
+                        SideProfileDrawerSheet(
+                            userProfile = userProfile,
+                            isDark = isDark,
+                            onLoginClick = {
+                                scope.launch { drawerState.close() }
+                                LoginActivity.onLoginSuccess = {
+                                    scope.launch { app.network.fetchHomePage() }
+                                }
+                                context.startActivity(Intent(context, LoginActivity::class.java))
+                            },
+                            onLogoutClick = {
+                                app.network.clearSessionCookies()
+                            },
+                            onOpenHistory = { openLibrarySection(LibraryTabs.HISTORY) },
+                            onOpenFavorites = {
+                                openLibrarySection(if (userProfile != null) LibraryTabs.SAVES else LibraryTabs.FAVORITES)
+                            },
+                            onOpenLikes = { openLibrarySection(LibraryTabs.LIKES) },
+                            onOpenFollowing = { openLibrarySection(LibraryTabs.FOLLOWING) },
+                            onOpenPlaylists = { openLibrarySection(LibraryTabs.PLAYLISTS) },
+                            onOpenDownloads = { openLibrarySection(LibraryTabs.DOWNLOADS) },
+                            onOpenSettings = { navigateToTab(MainTab.SETTINGS) },
+                            onToggleTheme = {
+                                val nextMode = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
+                                app.prefs.updateGlassConfig { it.copy(themeMode = nextMode) }
+                            },
+                        )
+                    },
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AnimatedContent(
+                            targetState = activeVideo,
+                            transitionSpec = {
+                                if (targetState != null) {
+                                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.95f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
+                                        fadeOut(tween(150))
+                                } else {
+                                    fadeIn(tween(180)) togetherWith
+                                        (fadeOut(tween(150)) + scaleOut(targetScale = 0.95f, animationSpec = tween(150)))
+                                }
+                            },
+                            label = "root_video_transition",
+                        ) { target ->
+                            if (target != null) {
+                                VideoScreen(
+                                    launchTarget = target,
+                                    network = app.network,
+                                    prefs = app.prefs,
+                                    anime4kManager = app.anime4kManager,
+                                    downloader = app.downloader,
+                                    onBack = {
+                                        if (videoBackStack.isNotEmpty()) {
+                                            videoBackStack.removeAt(videoBackStack.lastIndex)
+                                        }
+                                    },
+                                    onOpenVideo = { nextCode ->
+                                        if (nextCode != target.videoCode) {
+                                            videoBackStack.add(VideoLaunchTarget(videoCode = nextCode))
+                                        }
+                                    },
+                                    onSearchTag = { tag ->
+                                        videoBackStack.clear()
+                                        searchFilter = SearchFilter(tag = tag)
+                                        navigateToTab(MainTab.SEARCH)
+                                    },
+                                    onOpenPluginSettings = {
+                                        videoBackStack.clear()
+                                        navigateToTab(MainTab.SETTINGS)
+                                    },
+                                )
                             } else {
-                                fadeIn(tween(180)) togetherWith
-                                    (fadeOut(tween(160)) + scaleOut(targetScale = 0.95f, animationSpec = tween(160)))
-                            }
-                        },
-                        label = "root_video_transition",
-                    ) { target ->
-                        if (target != null) {
-                            VideoScreen(
-                                launchTarget = target,
-                                network = app.network,
-                                prefs = app.prefs,
-                                anime4kManager = app.anime4kManager,
-                                downloader = app.downloader,
-                                onBack = {
-                                    if (videoBackStack.isNotEmpty()) {
-                                        videoBackStack.removeAt(videoBackStack.lastIndex)
-                                    }
-                                },
-                                onOpenVideo = { nextCode ->
-                                    if (nextCode != target.videoCode) {
-                                        videoBackStack.add(VideoLaunchTarget(videoCode = nextCode))
-                                    }
-                                },
-                                onSearchTag = { tag ->
-                                    videoBackStack.clear()
-                                    searchFilter = SearchFilter(tag = tag)
-                                    currentTab = MainTab.SEARCH
-                                },
-                                onOpenPluginSettings = {
-                                    videoBackStack.clear()
-                                    currentTab = MainTab.SETTINGS
-                                },
-                            )
-                        } else {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                // 单次 Backdrop 采集层：捕获底布 + 滚动页面，同时供顶栏、分类分裂栏与底部放大导航栏实时折射
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .layerBackdrop(sharedContentBackdrop),
-                                ) {
-                                    MonetGlassCanvas(modifier = Modifier.fillMaxSize())
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .layerBackdrop(sharedContentBackdrop),
+                                    ) {
+                                        MonetGlassCanvas(modifier = Modifier.fillMaxSize())
 
-                                    AnimatedContent(
-                                        targetState = currentTab,
-                                        transitionSpec = {
-                                            if (!motionEnabled) {
-                                                fadeIn(tween(80)) togetherWith fadeOut(tween(80))
-                                            } else {
-                                                val forward = targetState.ordinal >= initialState.ordinal
-                                                val enterSlide = slideInHorizontally(
-                                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
-                                                ) { w -> if (forward) w / 10 else -w / 10 }
-                                                val exitSlide = slideOutHorizontally(
-                                                    animationSpec = tween(150),
-                                                ) { w -> if (forward) -w / 14 else w / 14 }
-                                                (enterSlide + fadeIn(tween(200)))
-                                                    .togetherWith(exitSlide + fadeOut(tween(130)))
-                                                    .using(SizeTransform(clip = false))
+                                        // LSPosed 风格支持左右滑动切换的 4 页 HorizontalPager，并与底栏液滴 1:1 联动
+                                        HorizontalPager(
+                                            state = pagerState,
+                                            beyondViewportPageCount = 1,
+                                            modifier = Modifier.fillMaxSize(),
+                                        ) { page ->
+                                            when (MainTab.entries[page]) {
+                                                MainTab.HOME -> HomeScreen(
+                                                    network = app.network,
+                                                    prefs = app.prefs,
+                                                    pageCache = app.pageCache,
+                                                    sharedBackdrop = sharedContentBackdrop,
+                                                    activeAnime4KBadge = pluginState.activePreset.badge,
+                                                    userProfile = userProfile,
+                                                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                                                    onOpenVideo = { code ->
+                                                        videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                    },
+                                                    onOpenGenreSearch = { genre ->
+                                                        searchFilter = SearchFilter(genre = genre)
+                                                        navigateToTab(MainTab.SEARCH)
+                                                    },
+                                                    onOpenSearch = { navigateToTab(MainTab.SEARCH) },
+                                                    onOpenPlugins = { navigateToTab(MainTab.SETTINGS) },
+                                                )
+                                                MainTab.SEARCH -> SearchScreen(
+                                                    network = app.network,
+                                                    prefs = app.prefs,
+                                                    pageCache = app.pageCache,
+                                                    sharedBackdrop = sharedContentBackdrop,
+                                                    initialFilter = searchFilter,
+                                                    onOpenVideo = { code ->
+                                                        videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                    },
+                                                )
+                                                MainTab.LIBRARY -> LibraryScreen(
+                                                    prefs = app.prefs,
+                                                    network = app.network,
+                                                    downloader = app.downloader,
+                                                    sharedBackdrop = sharedContentBackdrop,
+                                                    requestedTabIndex = requestedLibraryTab,
+                                                    tabNavNonce = libraryTabNonce,
+                                                    onOpenVideo = { code ->
+                                                        videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                    },
+                                                    onPlayLocalDownload = { rec ->
+                                                        videoBackStack.add(
+                                                            VideoLaunchTarget(
+                                                                videoCode = rec.videoCode,
+                                                                localUri = rec.savedUri,
+                                                                localTitle = rec.title,
+                                                            ),
+                                                        )
+                                                    },
+                                                )
+                                                MainTab.SETTINGS -> SettingsScreen(
+                                                    app = app,
+                                                    prefs = app.prefs,
+                                                    anime4kManager = app.anime4kManager,
+                                                    sharedBackdrop = sharedContentBackdrop,
+                                                    onOpenLibraryTab = { tabIdx -> openLibrarySection(tabIdx) },
+                                                )
                                             }
-                                        },
-                                        label = "main_tab_transition",
-                                    ) { tab ->
-                                        when (tab) {
-                                            MainTab.HOME -> HomeScreen(
-                                                network = app.network,
-                                                prefs = app.prefs,
-                                                pageCache = app.pageCache,
-                                                sharedBackdrop = sharedContentBackdrop,
-                                                activeAnime4KBadge = pluginState.activePreset.badge,
-                                                onOpenVideo = { code ->
-                                                    videoBackStack.add(VideoLaunchTarget(videoCode = code))
-                                                },
-                                                onOpenGenreSearch = { genre ->
-                                                    searchFilter = SearchFilter(genre = genre)
-                                                    currentTab = MainTab.SEARCH
-                                                },
-                                                onOpenSearch = { currentTab = MainTab.SEARCH },
-                                                onOpenPlugins = { currentTab = MainTab.SETTINGS },
-                                            )
-                                            MainTab.SEARCH -> SearchScreen(
-                                                network = app.network,
-                                                prefs = app.prefs,
-                                                pageCache = app.pageCache,
-                                                sharedBackdrop = sharedContentBackdrop,
-                                                initialFilter = searchFilter,
-                                                onOpenVideo = { code ->
-                                                    videoBackStack.add(VideoLaunchTarget(videoCode = code))
-                                                },
-                                            )
-                                            MainTab.LIBRARY -> LibraryScreen(
-                                                prefs = app.prefs,
-                                                network = app.network,
-                                                downloader = app.downloader,
-                                                sharedBackdrop = sharedContentBackdrop,
-                                                onOpenVideo = { code ->
-                                                    videoBackStack.add(VideoLaunchTarget(videoCode = code))
-                                                },
-                                                onPlayLocalDownload = { rec ->
-                                                    videoBackStack.add(
-                                                        VideoLaunchTarget(
-                                                            videoCode = rec.videoCode,
-                                                            localUri = rec.savedUri,
-                                                            localTitle = rec.title,
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                            MainTab.SETTINGS -> SettingsScreen(
-                                                app = app,
-                                                prefs = app.prefs,
-                                                anime4kManager = app.anime4kManager,
-                                                sharedBackdrop = sharedContentBackdrop,
-                                            )
                                         }
                                     }
-                                }
 
-                                // 底部真液态玻璃悬浮导航胶囊 + 实时光学折射放大液滴指示器
-                                FloatingLiquidGlassNavBar(
-                                    backdrop = sharedContentBackdrop,
-                                    currentTab = currentTab,
-                                    onSelectTab = { currentTab = it },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .navigationBarsPadding()
-                                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                                )
+                                    // 底部无色真液态玻璃悬浮导航胶囊 + 随页面滑动实时跟手折射液滴（LSPosed 风格）
+                                    FloatingLiquidGlassNavBar(
+                                        backdrop = sharedContentBackdrop,
+                                        pagerState = pagerState,
+                                        onSelectTab = { navigateToTab(it) },
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .navigationBarsPadding()
+                                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -301,7 +372,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 主动请求当前屏幕物理分辨率下的最高刷新率（90/120/144Hz），避免系统将视频/Compose 页面降频至 60Hz。
+     * 主动请求当前屏幕物理分辨率下的最高刷新率（90/120/144Hz）。
      */
     private fun requestMaxDisplayRefreshRate() {
         runCatching {
@@ -319,16 +390,265 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * 主页左上角头像点击 / 左侧边栏滑出：个人资料、官方列表快捷入口、设置入口与圆形浅色/暗色主题切换按钮。
+ */
+@Composable
+private fun SideProfileDrawerSheet(
+    userProfile: UserProfile?,
+    isDark: Boolean,
+    onLoginClick: () -> Unit,
+    onLogoutClick: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenLikes: () -> Unit,
+    onOpenFollowing: () -> Unit,
+    onOpenPlaylists: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onToggleTheme: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val sheetBg = if (isDark) Color(0xF0111318) else Color(0xF5F6F7FA)
+
+    ModalDrawerSheet(
+        modifier = Modifier.width(304.dp),
+        drawerContainerColor = sheetBg,
+        drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
+            // 居中官方头像与账号信息
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.85f))
+                        .border(1.5.dp, cs.primary.copy(alpha = 0.45f), CircleShape)
+                        .jellyClickable(isGlassExpand = true, onClick = onLoginClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (userProfile != null && userProfile.avatarUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = userProfile.avatarUrl,
+                            contentDescription = userProfile.username,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = GlassIcons.Account,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Text(
+                    text = userProfile?.username ?: stringResource(R.string.account_not_logged_in),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = userProfile?.let { stringResource(R.string.account_id_fmt, it.userId) }
+                        ?: stringResource(R.string.account_sign_in_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (userProfile != null) cs.primary else cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                if (userProfile == null) {
+                    LiquidGlassChip(
+                        text = stringResource(R.string.account_sign_in),
+                        selected = true,
+                        backdrop = null,
+                        leadingIcon = GlassIcons.Account,
+                        onClick = onLoginClick,
+                    )
+                } else {
+                    LiquidGlassChip(
+                        text = stringResource(R.string.account_logout),
+                        selected = false,
+                        backdrop = null,
+                        onClick = onLogoutClick,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+            Spacer(Modifier.height(12.dp))
+
+            // 官方个人信息数据快捷列表
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DrawerShortcutItem(
+                    icon = GlassIcons.History,
+                    label = stringResource(R.string.profile_btn_history),
+                    onClick = onOpenHistory,
+                )
+                DrawerShortcutItem(
+                    icon = GlassIcons.Heart,
+                    label = stringResource(R.string.profile_btn_favorites),
+                    onClick = onOpenFavorites,
+                )
+                DrawerShortcutItem(
+                    icon = GlassIcons.ThumbUp,
+                    label = stringResource(R.string.profile_btn_likes),
+                    onClick = onOpenLikes,
+                )
+                DrawerShortcutItem(
+                    icon = GlassIcons.Follow,
+                    label = stringResource(R.string.profile_btn_following),
+                    onClick = onOpenFollowing,
+                )
+                DrawerShortcutItem(
+                    icon = GlassIcons.Playlist,
+                    label = stringResource(R.string.profile_btn_playlists),
+                    onClick = onOpenPlaylists,
+                )
+                DrawerShortcutItem(
+                    icon = GlassIcons.Download,
+                    label = stringResource(R.string.profile_btn_downloads),
+                    onClick = onOpenDownloads,
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+            Spacer(Modifier.height(12.dp))
+
+            // 底部栏：设置入口 + 小的圆形浅色/暗色主题切换按钮
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LiquidGlassCapsule(
+                    modifier = Modifier.weight(1f),
+                    backdrop = null,
+                    elevated = false,
+                    onClick = onOpenSettings,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = GlassIcons.Settings,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(21.dp),
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            text = stringResource(R.string.tab_settings),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                    }
+                }
+
+                // 圆形浅色/暗色主题快捷切换按钮
+                LiquidGlassIconButton(
+                    icon = if (isDark) GlassIcons.Sun else GlassIcons.Moon,
+                    contentDescription = stringResource(R.string.action_toggle_theme),
+                    onClick = onToggleTheme,
+                    backdrop = null,
+                    size = 48.dp,
+                    iconSize = 22.dp,
+                    highlighted = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerShortcutItem(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    LiquidGlassSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .jellyClickable(isGlassExpand = false, onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        backdrop = null,
+        elevated = false,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(21.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurface,
+                )
+            }
+            Icon(
+                imageVector = GlassIcons.ChevronRight,
+                contentDescription = null,
+                tint = cs.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun FloatingLiquidGlassNavBar(
     backdrop: Backdrop,
-    currentTab: MainTab,
+    pagerState: PagerState,
     onSelectTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
-    val motionEnabled = LocalGlassConfig.current.enableFluidMotion
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -337,31 +657,32 @@ private fun FloatingLiquidGlassNavBar(
     val tabsBackdrop = rememberLayerBackdrop()
     val combinedLensBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
+    // 纯净无色液态玻璃底座
     val containerColor = if (isDark) {
-        Color(0xFF141822).copy(alpha = 0.42f)
+        Color(0xFF101216).copy(alpha = 0.36f)
     } else {
-        Color(0xFFFAFAFA).copy(alpha = 0.44f)
+        Color.White.copy(alpha = 0.30f)
     }
 
-    val indicatorPos = remember { Animatable(currentTab.ordinal.toFloat()) }
+    val dragIndicatorPos = remember { Animatable(0f) }
     val dragPanelOffset = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
 
     val pressProgress by animateFloatAsState(
-        targetValue = if (motionEnabled && isDragging) 1f else 0f,
+        targetValue = if (isDragging) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f),
         label = "nav_lens_press",
     )
 
-    LaunchedEffect(currentTab, motionEnabled) {
-        if (!isDragging) {
-            if (motionEnabled) {
-                indicatorPos.animateTo(currentTab.ordinal.toFloat(), LiquidSprings.TabSlide)
-            } else {
-                indicatorPos.snapTo(currentTab.ordinal.toFloat())
-            }
+    // LSPosed 风格核心：未拖拽底栏时 1:1 实时同步 HorizontalPager 的连续浮点位置
+    val livePagePosition by remember(pagerState) {
+        derivedStateOf {
+            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                .fastCoerceIn(0f, (tabCount - 1).toFloat())
         }
     }
+    val activeIndicatorPos = if (isDragging) dragIndicatorPos.value else livePagePosition
+    val activeTabIndex = activeIndicatorPos.roundToInt().coerceIn(0, tabCount - 1)
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -378,10 +699,10 @@ private fun FloatingLiquidGlassNavBar(
             }
         }
 
-        val distToRest = abs(indicatorPos.value - indicatorPos.value.roundToInt())
-        val activeMotion = (pressProgress + (distToRest * 1.4f)).fastCoerceIn(0f, 1f)
+        val distToRest = abs(activeIndicatorPos - activeIndicatorPos.roundToInt())
+        val activeMotion = (pressProgress + (distToRest * 1.45f)).fastCoerceIn(0f, 1f)
 
-        // 1. 外层晶透液态玻璃底座
+        // 1. 外层纯净无色液态玻璃底座
         Row(
             modifier = Modifier
                 .graphicsLayer { translationX = panelOffset }
@@ -393,7 +714,7 @@ private fun FloatingLiquidGlassNavBar(
                         blur(8.dp.toPx())
                         lens(
                             refractionHeight = 20.dp.toPx(),
-                            refractionAmount = 22.dp.toPx(),
+                            refractionAmount = 24.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true,
                         )
@@ -402,7 +723,7 @@ private fun FloatingLiquidGlassNavBar(
                     shadow = {
                         Shadow(
                             radius = 20.dp,
-                            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.11f),
+                            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.10f),
                         )
                     },
                     layerBlock = {
@@ -412,14 +733,14 @@ private fun FloatingLiquidGlassNavBar(
                     },
                     onDrawSurface = { drawRect(containerColor) },
                 )
-                .height(64.dp)
+                .height(68.dp)
                 .fillMaxWidth()
                 .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            tabs.forEach { tab ->
-                val selected = tab == currentTab
-                val pulse = rememberJellyPulseScale(if (selected) currentTab else Unit)
+            tabs.forEachIndexed { idx, tab ->
+                val selected = idx == activeTabIndex
+                val pulse = rememberJellyPulseScale(if (selected) activeTabIndex else -1)
                 val interaction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
@@ -434,7 +755,7 @@ private fun FloatingLiquidGlassNavBar(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.graphicsLayer {
-                            if (selected && motionEnabled) {
+                            if (selected) {
                                 scaleX = pulse
                                 scaleY = pulse
                             }
@@ -444,12 +765,13 @@ private fun FloatingLiquidGlassNavBar(
                             imageVector = tab.icon,
                             contentDescription = stringResource(tab.labelRes),
                             tint = if (selected) cs.primary else cs.onSurface.copy(alpha = 0.78f),
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(23.dp),
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = stringResource(tab.labelRes),
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (selected) cs.primary else cs.onSurface.copy(alpha = 0.76f),
                         )
                     }
@@ -472,7 +794,7 @@ private fun FloatingLiquidGlassNavBar(
                         blur(8.dp.toPx())
                         lens(
                             refractionHeight = 18.dp.toPx(),
-                            refractionAmount = 20.dp.toPx(),
+                            refractionAmount = 22.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true,
                         )
@@ -480,7 +802,7 @@ private fun FloatingLiquidGlassNavBar(
                     highlight = { Highlight.Default },
                     onDrawSurface = { drawRect(containerColor) },
                 )
-                .height(56.dp)
+                .height(60.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp)
                 .graphicsLayer(colorFilter = ColorFilter.tint(cs.primary)),
@@ -505,12 +827,13 @@ private fun FloatingLiquidGlassNavBar(
                             imageVector = tab.icon,
                             contentDescription = null,
                             tint = cs.primary,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(23.dp),
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = stringResource(tab.labelRes),
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
                             color = cs.primary,
                         )
                     }
@@ -518,38 +841,38 @@ private fun FloatingLiquidGlassNavBar(
             }
         }
 
-        // 3. 悬浮滑动真液态玻璃放大透镜液滴
+        // 3. 悬浮滑动纯净无色真液态玻璃放大透镜液滴
         Box(
             modifier = Modifier
                 .padding(horizontal = 4.dp)
                 .graphicsLayer {
-                    translationX = indicatorPos.value * tabWidthPx + panelOffset
+                    translationX = activeIndicatorPos * tabWidthPx + panelOffset
                 }
-                .pointerInput(motionEnabled, tabWidthPx) {
-                    if (!motionEnabled) return@pointerInput
+                .pointerInput(tabWidthPx) {
                     detectHorizontalDragGestures(
-                        onDragStart = { isDragging = true },
+                        onDragStart = {
+                            isDragging = true
+                            scope.launch { dragIndicatorPos.snapTo(livePagePosition) }
+                        },
                         onDragCancel = {
                             isDragging = false
                             scope.launch {
-                                launch { indicatorPos.animateTo(currentTab.ordinal.toFloat(), LiquidSprings.TabSlide) }
                                 launch { dragPanelOffset.animateTo(0f, spring(1f, 300f)) }
                             }
                         },
                         onDragEnd = {
+                            val targetIdx = dragIndicatorPos.value.roundToInt().coerceIn(0, tabCount - 1)
                             isDragging = false
-                            val targetIdx = indicatorPos.value.roundToInt().coerceIn(0, tabCount - 1)
                             onSelectTab(tabs[targetIdx])
                             scope.launch {
-                                launch { indicatorPos.animateTo(targetIdx.toFloat(), LiquidSprings.TabSlide) }
-                                launch { dragPanelOffset.animateTo(0f, spring(1f, 300f)) }
+                                dragPanelOffset.animateTo(0f, spring(1f, 300f))
                             }
                         },
                         onHorizontalDrag = { _, dragAmount ->
-                            val next = (indicatorPos.value + dragAmount / tabWidthPx)
+                            val next = (dragIndicatorPos.value + dragAmount / tabWidthPx)
                                 .coerceIn(0f, (tabCount - 1).toFloat())
                             scope.launch {
-                                indicatorPos.snapTo(next)
+                                dragIndicatorPos.snapTo(next)
                                 dragPanelOffset.snapTo(dragPanelOffset.value + dragAmount)
                             }
                         },
@@ -561,17 +884,17 @@ private fun FloatingLiquidGlassNavBar(
                     effects = {
                         val lensStrength = lerp(0.55f, 1.0f, activeMotion)
                         lens(
-                            refractionHeight = 11.dp.toPx() * lensStrength,
-                            refractionAmount = 16.dp.toPx() * lensStrength,
+                            refractionHeight = 12.dp.toPx() * lensStrength,
+                            refractionAmount = 18.dp.toPx() * lensStrength,
                             depthEffect = true,
                             chromaticAberration = true,
                         )
                     },
-                    highlight = { Highlight.Default.copy(alpha = lerp(0.75f, 1.0f, activeMotion)) },
+                    highlight = { Highlight.Default.copy(alpha = lerp(0.78f, 1.0f, activeMotion)) },
                     shadow = {
                         Shadow(
                             radius = lerp(10f, 20f, activeMotion).dp,
-                            color = Color.Black.copy(alpha = if (isDark) 0.30f else 0.12f),
+                            color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.11f),
                             alpha = lerp(0.45f, 1.0f, activeMotion),
                         )
                     },
@@ -580,22 +903,18 @@ private fun FloatingLiquidGlassNavBar(
                     },
                     layerBlock = {
                         val popScale = lerp(1f, 1.24f, pressProgress)
-                        val velocityStretch = if (motionEnabled) {
-                            (distToRest * 0.28f).fastCoerceIn(0f, 0.20f)
-                        } else {
-                            0f
-                        }
+                        val velocityStretch = (distToRest * 0.28f).fastCoerceIn(0f, 0.22f)
                         scaleX = popScale * (1f + velocityStretch)
                         scaleY = popScale * (1f - velocityStretch * 0.35f)
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (isDark) Color.White.copy(alpha = lerp(0.10f, 0.04f, activeMotion))
-                            else Color.Black.copy(alpha = lerp(0.06f, 0.02f, activeMotion)),
+                            if (isDark) Color.White.copy(alpha = lerp(0.09f, 0.03f, activeMotion))
+                            else Color.White.copy(alpha = lerp(0.24f, 0.08f, activeMotion)),
                         )
                     },
                 )
-                .height(56.dp)
+                .height(60.dp)
                 .fillMaxWidth(1f / tabCount),
         )
     }

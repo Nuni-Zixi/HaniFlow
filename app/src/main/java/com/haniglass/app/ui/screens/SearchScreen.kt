@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -238,8 +239,8 @@ fun SearchScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = if (selectedTag.isNotBlank()) 238.dp else 198.dp,
-                        bottom = 114.dp,
+                        top = if (selectedTag.isNotBlank()) 252.dp else 210.dp,
+                        bottom = 118.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -271,13 +272,13 @@ fun SearchScreen(
                                             executeSearch(currentPage + 1, append = true)
                                         },
                                         backdrop = null,
-                                        tint = cs.primaryContainer.copy(alpha = 0.72f),
+                                        elevated = false,
                                     ) {
                                         Text(
                                             text = stringResource(R.string.search_load_more, currentPage, maxPage),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = cs.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = cs.primary,
+                                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                                         )
                                     }
                                 }
@@ -296,85 +297,90 @@ fun SearchScreen(
                 .statusBarsPadding()
                 .padding(top = 8.dp),
         ) {
-            LiquidGlassCapsule(
+            // 分离式搜索顶栏：独立输入胶囊 + 独立圆形搜索按钮
+            Row(
                 modifier = Modifier
                     .zIndex(2f)
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                backdrop = pageBackdrop,
-                elevated = true,
-                refractionHeight = 16.dp,
-                refractionAmount = 24.dp,
-                blurRadius = 8.dp,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                LiquidGlassCapsule(
+                    modifier = Modifier.weight(1f),
+                    backdrop = pageBackdrop,
+                    elevated = true,
+                    refractionHeight = 15.dp,
+                    refractionAmount = 24.dp,
+                    blurRadius = 8.dp,
                 ) {
-                    Icon(
-                        imageVector = GlassIcons.Search,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (queryText.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.search_placeholder),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = cs.onSurfaceVariant,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = GlassIcons.Search,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(21.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (queryText.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.search_placeholder),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                            BasicTextField(
+                                value = queryText,
+                                onValueChange = { queryText = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = cs.onSurface, fontSize = 15.5.sp),
+                                cursorBrush = SolidColor(cs.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        keyboard?.hide()
+                                        executeSearch(1, append = false)
+                                    },
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        BasicTextField(
-                            value = queryText,
-                            onValueChange = { queryText = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = cs.onSurface, fontSize = 15.sp),
-                            cursorBrush = SolidColor(cs.primary),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    keyboard?.hide()
+                        if (queryText.isNotEmpty() || selectedTag.isNotEmpty()) {
+                            LiquidGlassIconButton(
+                                icon = GlassIcons.Close,
+                                contentDescription = stringResource(R.string.action_clear),
+                                onClick = {
+                                    queryText = ""
+                                    selectedTag = ""
                                     executeSearch(1, append = false)
                                 },
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (queryText.isNotEmpty() || selectedTag.isNotEmpty()) {
-                        LiquidGlassIconButton(
-                            icon = GlassIcons.Close,
-                            contentDescription = stringResource(R.string.action_clear),
-                            onClick = {
-                                queryText = ""
-                                selectedTag = ""
-                                executeSearch(1, append = false)
-                            },
-                            backdrop = null,
-                            size = 32.dp,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    LiquidGlassCapsule(
-                        onClick = {
-                            keyboard?.hide()
-                            executeSearch(1, append = false)
-                        },
-                        backdrop = null,
-                        elevated = false,
-                        tint = cs.primaryContainer.copy(alpha = 0.72f),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_search),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = cs.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
+                                backdrop = null,
+                                size = 34.dp,
+                                iconSize = 18.dp,
+                            )
+                        }
                     }
                 }
+
+                LiquidGlassIconButton(
+                    icon = GlassIcons.Search,
+                    contentDescription = stringResource(R.string.action_search),
+                    onClick = {
+                        keyboard?.hide()
+                        executeSearch(1, append = false)
+                    },
+                    backdrop = pageBackdrop,
+                    size = 50.dp,
+                    iconSize = 23.dp,
+                    highlighted = true,
+                )
             }
 
             val clampedAlpha = splitProgress.coerceIn(0f, 1f)

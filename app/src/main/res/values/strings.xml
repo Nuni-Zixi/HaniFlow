@@ -138,17 +138,26 @@
     <string name="toast_shader_import_failed">Import failed: %1$s</string>
     <string name="toast_chain_reset">Reset to official Mode A+A chain</string>
 
-    <string name="settings_sec_appearance">Appearance &amp; Motion</string>
+    <string name="settings_sec_appearance">Appearance &amp; Monet</string>
     <string name="settings_theme_mode">Theme Mode</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="settings_monet_title">Monet Dynamic Color</string>
     <string name="settings_monet_desc">Extract accent palette from Android wallpaper (Android 12+)</string>
+    <string name="settings_custom_monet_title">Custom Monet Palette</string>
+    <string name="settings_custom_monet_desc">Pick a seed color or fine-tune hue for accent styling</string>
     <string name="settings_language">Language</string>
     <string name="lang_system">Follow System</string>
-    <string name="settings_motion_title">Global Jelly &amp; Fluid Motion</string>
-    <string name="settings_motion_desc">Jelly press physics, touch specular glow &amp; fluid transitions</string>
+    <string name="action_open_drawer">Open Profile Drawer</string>
+    <string name="action_toggle_theme">Toggle Light/Dark Theme</string>
+    <string name="library_online_following">Following</string>
+    <string name="profile_btn_history">History</string>
+    <string name="profile_btn_favorites">Favorites</string>
+    <string name="profile_btn_likes">Likes</string>
+    <string name="profile_btn_following">Following</string>
+    <string name="profile_btn_playlists">Playlists</string>
+    <string name="profile_btn_downloads">Downloads</string>
 
     <string name="settings_sec_mpv">MPV Decoding &amp; Rendering</string>
     <string name="settings_hwdec">Hardware Decoder</string>

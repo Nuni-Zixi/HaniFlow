@@ -224,6 +224,21 @@ class HanimeNetwork(
         }
     }
 
+    suspend fun fetchUserSubscriptions(
+        userId: String,
+        page: Int = 1,
+    ): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = currentBaseUrl()
+            val html = runCatching {
+                executeGet("${baseUrl}subscriptions?page=$page")
+            }.getOrElse {
+                executeGet("${baseUrl}user/$userId/subscriptions?page=$page")
+            }
+            HanimeParser.parseUserVideoList(html, baseUrl, ::rewriteMediaCdn)
+        }
+    }
+
     suspend fun fetchUserPlaylists(
         userId: String,
         page: Int = 1,

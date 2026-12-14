@@ -51,31 +51,31 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 
 /**
- * 真实光学液态玻璃容器（Kyant0/AndroidLiquidGlass）：
- * - 当传入真实 [backdrop] 时（悬浮顶栏、固定分类分裂胶囊、底部折射放大导航栏、播放器 HUD 等），
- *   运行完整 `vibrancy + blur + lens(depthEffect, chromaticAberration) + Highlight.Default + Shadow`；
- * - 当在滚动列表内部使用（[backdrop] == null）时，使用零离屏 Pass 的硬件合成晶透玻璃层，
- *   兼顾视觉统一与 120/144Hz 满帧低功耗运行。
+ * 纯净无着色真实光学液态玻璃容器（Kyant0/AndroidLiquidGlass）：
+ * - 玻璃本体始终为纯净中性晶透材质，不叠加重度莫奈底色；
+ * - 传入真实 [backdrop] 时（悬浮分离式顶栏、滚动分裂分类胶囊、底部折射放大导航栏、播放器 HUD）运行完整光学折射与高光；
+ * - 滚动列表内部（[backdrop] == null）使用零离屏 Pass 的硬件合成中性晶透玻璃，保持 120/144Hz 满帧低功耗。
  */
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     backdrop: Backdrop? = LocalBackdrop.current,
     elevated: Boolean = true,
     tint: Color? = null,
-    refractionHeight: Dp = 14.dp,
+    refractionHeight: Dp = 15.dp,
     refractionAmount: Dp = 24.dp,
-    blurRadius: Dp = 6.dp,
+    blurRadius: Dp = 7.dp,
     innerGlow: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val isDark = LocalIsDarkTheme.current
 
+    // 纯净无色晶透玻璃表面层（仅微弱中性透光，绝不染色）
     val defaultWash = if (isDark) {
-        Color(0xFF151923).copy(alpha = if (elevated) 0.42f else 0.30f)
+        Color(0xFF121418).copy(alpha = if (elevated) 0.34f else 0.26f)
     } else {
-        Color(0xFFFAFAFA).copy(alpha = if (elevated) 0.48f else 0.36f)
+        Color.White.copy(alpha = if (elevated) 0.34f else 0.28f)
     }
     val surfaceWash = tint ?: defaultWash
 
@@ -83,7 +83,7 @@ fun LiquidGlassSurface(
         val shadow = if (elevated) {
             Shadow(
                 radius = 16.dp,
-                color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.09f),
+                color = Color.Black.copy(alpha = if (isDark) 0.30f else 0.09f),
             )
         } else {
             Shadow(
@@ -94,7 +94,7 @@ fun LiquidGlassSurface(
         val inner = if (innerGlow) {
             InnerShadow(
                 radius = 8.dp,
-                color = Color.Black.copy(alpha = if (isDark) 0.22f else 0.08f),
+                color = Color.Black.copy(alpha = if (isDark) 0.20f else 0.06f),
             )
         } else {
             null
@@ -126,20 +126,20 @@ fun LiquidGlassSurface(
             content = content,
         )
     } else {
-        // 零离屏 Pass 的高性能晶透玻璃（用于滚动列表内部面板与卡片，避免 60+ 嵌套离屏渲染掉帧耗电）
+        // 零离屏 Pass 的高性能无色晶透玻璃（用于滚动列表内部卡片与设置面板）
         val glassGrad = remember(isDark, surfaceWash) {
             Brush.verticalGradient(
                 colors = if (isDark) {
                     listOf(
-                        Color.White.copy(alpha = 0.09f),
+                        Color.White.copy(alpha = 0.08f),
                         surfaceWash,
-                        Color(0xFF0E121B).copy(alpha = 0.56f),
+                        Color(0xFF0E1014).copy(alpha = 0.50f),
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.72f),
-                        surfaceWash,
-                        Color.White.copy(alpha = 0.46f),
+                        Color.White.copy(alpha = 0.78f),
+                        Color.White.copy(alpha = 0.56f),
+                        Color.White.copy(alpha = 0.44f),
                     )
                 },
             )
@@ -148,15 +148,15 @@ fun LiquidGlassSurface(
             Brush.linearGradient(
                 colors = if (isDark) {
                     listOf(
-                        Color.White.copy(alpha = 0.26f),
-                        Color.White.copy(alpha = 0.06f),
+                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.05f),
                         Color.White.copy(alpha = 0.14f),
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.92f),
+                        Color.White.copy(alpha = 0.96f),
                         Color.Black.copy(alpha = 0.06f),
-                        Color.White.copy(alpha = 0.75f),
+                        Color.White.copy(alpha = 0.80f),
                     )
                 },
             )
@@ -166,8 +166,8 @@ fun LiquidGlassSurface(
                 .shadow(
                     elevation = if (elevated) 6.dp else 2.dp,
                     shape = shape,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.10f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.10f),
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.08f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.08f),
                 )
                 .clip(shape)
                 .background(glassGrad)
@@ -177,14 +177,10 @@ fun LiquidGlassSurface(
     }
 }
 
-/**
- * 面向 120/144Hz 满帧滚动优化的晶透玻璃卡片：
- * 无逐卡片离屏 Backdrop 渲染，彻底根治滑动掉帧与发热，同时保持高光边缘、通透感与果冻按压回弹。
- */
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 22.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -204,7 +200,7 @@ fun LiquidGlassCard(
 }
 
 /**
- * 悬浮真实液态玻璃胶囊（顶栏、底部导航、播放器 HUD、操作胶囊按钮），带按压果冻弹性。
+ * 悬浮无色真液态玻璃胶囊，大气圆润，带果冻按压回弹。
  */
 @Composable
 fun LiquidGlassCapsule(
@@ -212,7 +208,7 @@ fun LiquidGlassCapsule(
     backdrop: Backdrop? = LocalBackdrop.current,
     elevated: Boolean = true,
     tint: Color? = null,
-    refractionHeight: Dp = 14.dp,
+    refractionHeight: Dp = 15.dp,
     refractionAmount: Dp = 24.dp,
     blurRadius: Dp = 7.dp,
     onClick: (() -> Unit)? = null,
@@ -236,6 +232,9 @@ fun LiquidGlassCapsule(
     )
 }
 
+/**
+ * 大气圆形液态玻璃图标按钮（默认 46.dp），玻璃本体保持纯净无色。
+ */
 @Composable
 fun LiquidGlassIconButton(
     icon: ImageVector,
@@ -243,13 +242,13 @@ fun LiquidGlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = LocalBackdrop.current,
-    size: Dp = 40.dp,
+    size: Dp = 46.dp,
+    iconSize: Dp = 22.dp,
     tint: Color? = null,
     highlighted: Boolean = false,
     forceDarkSurface: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
-    val isDark = LocalIsDarkTheme.current
     val pulseScale = rememberJellyPulseScale(highlighted)
 
     val iconTint by animateColorAsState(
@@ -261,11 +260,7 @@ fun LiquidGlassIconButton(
         animationSpec = spring(stiffness = 400f),
         label = "icon_tint",
     )
-    val washTint = when {
-        highlighted -> cs.primaryContainer.copy(alpha = if (isDark) 0.44f else 0.56f)
-        forceDarkSurface -> Color(0x520D111A)
-        else -> null
-    }
+    val washTint = if (forceDarkSurface) Color(0x520D1016) else null
 
     LiquidGlassSurface(
         modifier = modifier
@@ -273,11 +268,11 @@ fun LiquidGlassIconButton(
             .jellyClickable(isGlassExpand = true, onClick = onClick),
         shape = CircleShape,
         backdrop = backdrop,
-        elevated = highlighted,
+        elevated = true,
         tint = washTint,
-        refractionHeight = 10.dp,
-        refractionAmount = 18.dp,
-        blurRadius = 5.dp,
+        refractionHeight = 12.dp,
+        refractionAmount = 20.dp,
+        blurRadius = 6.dp,
     ) {
         Icon(
             imageVector = icon,
@@ -285,7 +280,7 @@ fun LiquidGlassIconButton(
             tint = iconTint,
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(20.dp)
+                .size(iconSize)
                 .graphicsLayer {
                     scaleX = pulseScale
                     scaleY = pulseScale
@@ -294,6 +289,9 @@ fun LiquidGlassIconButton(
     }
 }
 
+/**
+ * 大气无色液态玻璃胶囊标签/按钮（默认最小高度 42.dp），选中时仅点亮文字/图标与细腻高光描边，不对玻璃染色。
+ */
 @Composable
 fun LiquidGlassChip(
     text: String,
@@ -307,40 +305,41 @@ fun LiquidGlassChip(
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
 
-    val targetTint = when {
-        selected -> cs.primaryContainer.copy(alpha = if (isDark) 0.52f else 0.64f)
-        forceDarkSurface -> Color(0x520D111A)
-        else -> if (isDark) Color(0xFF161B26).copy(alpha = 0.36f) else Color(0xFFFAFAFA).copy(alpha = 0.42f)
+    val washTint = when {
+        forceDarkSurface -> Color(0x520D1016)
+        selected -> if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.56f)
+        else -> null
     }
-    val animatedTint by animateColorAsState(
-        targetValue = targetTint,
-        animationSpec = spring(stiffness = 400f),
-        label = "chip_tint",
-    )
     val contentColor by animateColorAsState(
         targetValue = when {
-            selected -> cs.onPrimaryContainer
+            selected -> cs.primary
             forceDarkSurface -> Color.White
             else -> cs.onSurface
         },
         animationSpec = spring(stiffness = 400f),
         label = "chip_text",
     )
+    val selectedBorder = if (selected) {
+        Modifier.border(1.2.dp, cs.primary.copy(alpha = 0.52f), CircleShape)
+    } else {
+        Modifier
+    }
 
     LiquidGlassSurface(
         modifier = modifier
-            .defaultMinSize(minHeight = 36.dp)
+            .defaultMinSize(minHeight = 42.dp)
+            .then(selectedBorder)
             .jellyClickable(isGlassExpand = true, onClick = onClick),
         shape = CircleShape,
         backdrop = backdrop,
-        elevated = selected,
-        tint = animatedTint,
-        refractionHeight = 10.dp,
-        refractionAmount = 18.dp,
-        blurRadius = 5.dp,
+        elevated = true,
+        tint = washTint,
+        refractionHeight = 12.dp,
+        refractionAmount = 20.dp,
+        blurRadius = 6.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -349,13 +348,13 @@ fun LiquidGlassChip(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = if (selected) cs.primary else contentColor.copy(alpha = 0.85f),
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(17.dp),
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(7.dp))
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
             )
@@ -364,7 +363,7 @@ fun LiquidGlassChip(
 }
 
 /**
- * 设置页单条下拉选项行：点击后直接在当前项下方弹出精致小选项卡菜单。
+ * 设置页单条下拉选项行：大气无色玻璃触发胶囊，点击后直接在下方弹出紧凑选项卡菜单。
  */
 @Composable
 fun <T> LiquidGlassDropdownRow(
@@ -376,15 +375,16 @@ fun <T> LiquidGlassDropdownRow(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
     var expanded by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable { expanded = true }
-                .padding(vertical = 8.dp, horizontal = 4.dp),
+                .padding(vertical = 10.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -392,6 +392,7 @@ fun <T> LiquidGlassDropdownRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
                     color = cs.onSurface,
                 )
                 if (!subtitle.isNullOrBlank()) {
@@ -406,24 +407,32 @@ fun <T> LiquidGlassDropdownRow(
             Box {
                 Row(
                     modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
                         .clip(CircleShape)
-                        .background(cs.primaryContainer.copy(alpha = 0.55f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(
+                            if (isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.72f),
+                        )
+                        .border(
+                            0.85.dp,
+                            if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
+                            CircleShape,
+                        )
+                        .padding(horizontal = 15.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = selectedLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = cs.onPrimaryContainer,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(6.dp))
                     Icon(
                         imageVector = GlassIcons.ChevronDown,
                         contentDescription = null,
-                        tint = cs.onPrimaryContainer,
-                        modifier = Modifier.size(15.dp),
+                        tint = cs.primary,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
 
@@ -473,11 +482,11 @@ fun LiquidGlassSectionHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(width = 4.dp, height = 16.dp)
+                    .size(width = 4.dp, height = 18.dp)
                     .clip(CircleShape)
                     .background(cs.primary),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(9.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -492,20 +501,20 @@ fun LiquidGlassSectionHeader(
                 elevated = false,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = actionText,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = cs.primary,
                     )
-                    Spacer(Modifier.width(2.dp))
+                    Spacer(Modifier.width(3.dp))
                     Icon(
                         imageVector = GlassIcons.ChevronRight,
                         contentDescription = null,
                         tint = cs.primary,
-                        modifier = Modifier.size(13.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                 }
             }
