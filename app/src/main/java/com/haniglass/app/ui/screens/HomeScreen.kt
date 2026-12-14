@@ -229,7 +229,7 @@ private fun HomeFloatingGlassTopBar(
                 )
                 Spacer(Modifier.width(8.dp))
                 LiquidGlassCapsule(
-                    modifier = Modifier.clickable(onClick = onPluginClick),
+                    onClick = onPluginClick,
                     backdrop = null,
                     elevated = false,
                     tint = cs.primaryContainer.copy(alpha = 0.85f),

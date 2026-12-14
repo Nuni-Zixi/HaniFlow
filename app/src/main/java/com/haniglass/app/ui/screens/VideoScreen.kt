@@ -3,8 +3,13 @@ package com.haniglass.app.ui.screens
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -82,6 +87,8 @@ import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.LiquidSprings
+import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -143,6 +150,8 @@ fun VideoScreen(
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var activeDrawer by remember { mutableStateOf(PlayerDrawer.NONE) }
+    var seekFeedbackText by remember { mutableStateOf<String?>(null) }
+    var seekFeedbackSeq by remember { mutableIntStateOf(0) }
     var selectedInfoTab by remember(videoCode) { mutableIntStateOf(0) }
     var comments by remember(videoCode) { mutableStateOf<List<VideoComment>>(emptyList()) }
     var commentsLoaded by remember(videoCode) { mutableStateOf(false) }
@@ -196,6 +205,13 @@ fun VideoScreen(
         if (showControls && playerState.isPlaying && activeDrawer == PlayerDrawer.NONE) {
             delay(4000)
             showControls = false
+        }
+    }
+
+    LaunchedEffect(seekFeedbackSeq) {
+        if (seekFeedbackText != null) {
+            delay(750)
+            seekFeedbackText = null
         }
     }
 
@@ -303,8 +319,16 @@ fun VideoScreen(
                             if (isLocked) return@detectTapGestures
                             val w = size.width
                             when {
-                                offset.x < w * 0.33f -> engine.seekRelative(-10_000L)
-                                offset.x > w * 0.67f -> engine.seekRelative(10_000L)
+                                offset.x < w * 0.33f -> {
+                                    engine.seekRelative(-10_000L)
+                                    seekFeedbackText = "-10s"
+                                    seekFeedbackSeq++
+                                }
+                                offset.x > w * 0.67f -> {
+                                    engine.seekRelative(10_000L)
+                                    seekFeedbackText = "+10s"
+                                    seekFeedbackSeq++
+                                }
                                 else -> engine.togglePlayPause()
                             }
                         },
@@ -376,9 +400,29 @@ fun VideoScreen(
                 }
             }
 
+            // 双击快进/快退液态玻璃果冻反馈胶囊
+            androidx.compose.animation.AnimatedVisibility(
+                visible = seekFeedbackText != null,
+                enter = fadeIn() + scaleIn(initialScale = 0.72f, animationSpec = LiquidSprings.JellyBounce),
+                exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                LiquidGlassCapsule(
+                    backdrop = playerBackdrop,
+                    tint = cs.primaryContainer.copy(alpha = 0.55f),
+                ) {
+                    Text(
+                        text = seekFeedbackText.orEmpty(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
             androidx.compose.animation.AnimatedVisibility(
                 visible = showControls,
-                enter = fadeIn(),
+                enter = fadeIn() + scaleIn(initialScale = 0.98f, animationSpec = LiquidSprings.SoftJelly),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -407,8 +451,12 @@ fun VideoScreen(
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = activeDrawer != PlayerDrawer.NONE,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = slideInHorizontally(
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                ) { it } + fadeIn(),
+                exit = slideOutHorizontally(
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+                ) { it } + fadeOut(),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
@@ -460,7 +508,7 @@ fun VideoScreen(
                                     LiquidGlassSurface(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
+                                            .jellyClickable(isGlassExpand = true) {
                                                 anime4kManager.selectPreset(preset.id)
                                                 engine.injectCurrentAnime4KShaders()
                                             },
@@ -983,7 +1031,7 @@ private fun PlayerLiquidGlassHud(
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LiquidGlassCapsule(
-                    modifier = Modifier.clickable(onClick = onOpenAnime4K),
+                    onClick = onOpenAnime4K,
                     backdrop = backdrop,
                     elevated = injectedCount > 0,
                     tint = if (injectedCount > 0) cs.primary.copy(alpha = 0.32f) else Color(0x660C1018),
@@ -1010,7 +1058,7 @@ private fun PlayerLiquidGlassHud(
                 }
 
                 LiquidGlassCapsule(
-                    modifier = Modifier.clickable(onClick = onOpenQuality),
+                    onClick = onOpenQuality,
                     backdrop = backdrop,
                     tint = Color(0x660C1018),
                     refractionHeight = 8.dp,
@@ -1025,7 +1073,7 @@ private fun PlayerLiquidGlassHud(
                 }
 
                 LiquidGlassCapsule(
-                    modifier = Modifier.clickable(onClick = onOpenSpeed),
+                    onClick = onOpenSpeed,
                     backdrop = backdrop,
                     tint = Color(0x660C1018),
                     refractionHeight = 8.dp,

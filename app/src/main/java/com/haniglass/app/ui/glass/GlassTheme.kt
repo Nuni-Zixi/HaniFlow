@@ -42,6 +42,7 @@ data class GlassConfig(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val quality: LiquidGlassQuality = LiquidGlassQuality.FULL,
+    val enableFluidMotion: Boolean = true,
 )
 
 val LocalGlassConfig = staticCompositionLocalOf { GlassConfig() }

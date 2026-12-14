@@ -38,6 +38,7 @@ import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
 import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
@@ -55,8 +56,8 @@ fun HeroGlassBanner(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .aspectRatio(16f / 9.2f)
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(enabled = banner.videoCode != null, onClick = onClick),
+            .jellyClickable(enabled = banner.videoCode != null, isGlassExpand = false, onClick = onClick)
+            .clip(RoundedCornerShape(26.dp)),
     ) {
         // 被液态玻璃角标实时折射的背景图
         Box(
@@ -319,7 +320,7 @@ fun GlassErrorPanel(
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LiquidGlassCapsule(
-                        modifier = Modifier.clickable(onClick = onRetry),
+                        onClick = onRetry,
                         tint = cs.primaryContainer.copy(alpha = 0.85f),
                     ) {
                         Text(
@@ -331,7 +332,7 @@ fun GlassErrorPanel(
                     }
                     if (onOpenCf != null) {
                         LiquidGlassCapsule(
-                            modifier = Modifier.clickable(onClick = onOpenCf),
+                            onClick = onOpenCf,
                             tint = cs.secondaryContainer.copy(alpha = 0.85f),
                         ) {
                             Text(

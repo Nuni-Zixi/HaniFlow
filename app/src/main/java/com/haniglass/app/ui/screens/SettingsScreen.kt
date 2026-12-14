@@ -158,6 +158,13 @@ fun SettingsScreen(
                                 )
                             }
 
+                            SettingSwitchRow(
+                                title = stringResource(R.string.settings_motion_title),
+                                subtitle = stringResource(R.string.settings_motion_desc),
+                                checked = glassConfig.enableFluidMotion,
+                                onCheckedChange = { v -> prefs.updateGlassConfig { it.copy(enableFluidMotion = v) } },
+                            )
+
                             Text(
                                 text = stringResource(R.string.settings_glass_quality),
                                 style = MaterialTheme.typography.labelMedium,
@@ -266,9 +273,8 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 LiquidGlassCapsule(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { shaderFilePicker.launch(arrayOf("*/*")) },
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { shaderFilePicker.launch(arrayOf("*/*")) },
                                     backdrop = null,
                                     tint = cs.primaryContainer,
                                 ) {
@@ -295,7 +301,7 @@ fun SettingsScreen(
                                 }
 
                                 LiquidGlassCapsule(
-                                    modifier = Modifier.clickable {
+                                    onClick = {
                                         anime4kManager.resetCustomChainToLite()
                                         Toast.makeText(
                                             context,
@@ -511,14 +517,13 @@ fun SettingsScreen(
                             )
 
                             LiquidGlassCapsule(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        context.startActivity(
-                                            Intent(context, CloudflareActivity::class.java)
-                                                .putExtra(CloudflareActivity.EXTRA_URL, networkSettings.baseUrl),
-                                        )
-                                    },
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(context, CloudflareActivity::class.java)
+                                            .putExtra(CloudflareActivity.EXTRA_URL, networkSettings.baseUrl),
+                                    )
+                                },
                                 backdrop = null,
                                 tint = cs.secondaryContainer,
                             ) {

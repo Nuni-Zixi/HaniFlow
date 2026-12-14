@@ -114,6 +114,8 @@
     <string name="glass_quality_eco_desc">リアルタイム背景ブラーと縁ハイライトのみ（最小負荷）</string>
     <string name="settings_language">表示言語</string>
     <string name="lang_system">システムに従う</string>
+    <string name="settings_motion_title">グローバル ゼリー＆流体モーション</string>
+    <string name="settings_motion_desc">押下時のゼリー弾性、タッチ鏡面グロウ、スライドレンズ＆滑らかな画面遷移</string>
 
     <string name="settings_sec_mpv">MPV ハードウェア再生</string>
     <string name="settings_hwdec">ハードウェアデコード（Anime4K は mediacodec-copy 推奨）</string>

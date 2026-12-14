@@ -114,6 +114,8 @@
     <string name="glass_quality_eco_desc">仅实时背景模糊与高光描边，关闭透镜形变，最低功耗</string>
     <string name="settings_language">应用语言</string>
     <string name="lang_system">跟随系统</string>
+    <string name="settings_motion_title">全局果冻按压与灵动动效</string>
+    <string name="settings_motion_desc">按压果冻形变回弹、触控镜面光斑、滑动液态胶囊与丝滑页面过渡</string>
 
     <string name="settings_sec_mpv">MPV 硬件解码与画质</string>
     <string name="settings_hwdec">硬件解码模式（启用 Anime4K 推荐 mediacodec-copy）</string>

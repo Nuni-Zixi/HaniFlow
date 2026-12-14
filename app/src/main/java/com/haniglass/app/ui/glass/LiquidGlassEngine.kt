@@ -1,12 +1,9 @@
 package com.haniglass.app.ui.glass
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -24,12 +21,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -133,7 +130,7 @@ fun LiquidGlassSurface(
 }
 
 /**
- * 列表/网格内的高性能莫奈卡片（位于 layerBackdrop 内部被悬浮玻璃折射采样）。
+ * 列表/网格内的高性能莫奈卡片，内置全局按压果冻弹性与触控高光。
  */
 @Composable
 fun LiquidGlassCard(
@@ -145,12 +142,16 @@ fun LiquidGlassCard(
     val shape = RoundedCornerShape(cornerRadius)
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    val clickMod = if (onClick != null) {
+        Modifier.jellyClickable(isGlassExpand = false, onClick = onClick)
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
-            .clip(shape)
             .then(clickMod)
+            .clip(shape)
             .background(if (isDark) cs.surfaceContainerLow else cs.surfaceContainerLowest)
             .border(
                 width = 0.8.dp,
@@ -162,7 +163,7 @@ fun LiquidGlassCard(
 }
 
 /**
- * 悬浮真实液态玻璃胶囊（顶栏、底部导航、播放器 HUD 控件），带真实折射、色散、光影与按压弹性。
+ * 悬浮真实液态玻璃胶囊（顶栏、底部导航、播放器 HUD 控件），支持可选果冻按压。
  */
 @Composable
 fun LiquidGlassCapsule(
@@ -172,10 +173,16 @@ fun LiquidGlassCapsule(
     tint: Color? = null,
     refractionHeight: Dp = 12.dp,
     refractionAmount: Dp = 24.dp,
+    onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val clickMod = if (onClick != null) {
+        Modifier.jellyClickable(isGlassExpand = true, onClick = onClick)
+    } else {
+        Modifier
+    }
     LiquidGlassSurface(
-        modifier = modifier,
+        modifier = modifier.then(clickMod),
         shape = CircleShape,
         backdrop = backdrop,
         elevated = elevated,
@@ -200,19 +207,17 @@ fun LiquidGlassIconButton(
     forceDarkSurface: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
-        animationSpec = spring(stiffness = 500f),
-        label = "glass_btn_scale",
-    )
+    val pulseScale = rememberJellyPulseScale(highlighted)
 
-    val iconTint = tint ?: when {
-        highlighted -> cs.primary
-        forceDarkSurface -> Color.White
-        else -> cs.onSurface
-    }
+    val iconTint by animateColorAsState(
+        targetValue = tint ?: when {
+            highlighted -> cs.primary
+            forceDarkSurface -> Color.White
+            else -> cs.onSurface
+        },
+        animationSpec = spring(stiffness = 400f),
+        label = "icon_tint",
+    )
     val washTint = when {
         highlighted -> cs.primaryContainer.copy(alpha = 0.55f)
         forceDarkSurface -> Color(0x6610141C)
@@ -221,9 +226,8 @@ fun LiquidGlassIconButton(
 
     LiquidGlassSurface(
         modifier = modifier
-            .size(size * scale)
-            .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .size(size)
+            .jellyClickable(isGlassExpand = true, onClick = onClick),
         shape = CircleShape,
         backdrop = backdrop,
         elevated = highlighted,
@@ -238,7 +242,11 @@ fun LiquidGlassIconButton(
             tint = iconTint,
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(20.dp),
+                .size(20.dp)
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                },
         )
     }
 }
@@ -254,27 +262,37 @@ fun LiquidGlassChip(
     forceDarkSurface: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val chipTint = when {
-        selected -> cs.primaryContainer.copy(alpha = if (backdrop != null) 0.65f else 0.92f)
+    val isDark = LocalIsDarkTheme.current
+
+    val targetTint = when {
+        selected -> cs.primaryContainer.copy(alpha = if (backdrop != null) 0.68f else 0.94f)
         forceDarkSurface -> Color(0x55121620)
-        else -> null
+        backdrop != null -> if (isDark) cs.surface.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.44f)
+        else -> cs.surfaceContainer
     }
-    val contentColor = when {
-        selected -> cs.onPrimaryContainer
-        forceDarkSurface -> Color.White
-        else -> cs.onSurface
-    }
+    val animatedTint by animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = spring(stiffness = 400f),
+        label = "chip_tint",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            selected -> cs.onPrimaryContainer
+            forceDarkSurface -> Color.White
+            else -> cs.onSurface
+        },
+        animationSpec = spring(stiffness = 400f),
+        label = "chip_text",
+    )
 
     LiquidGlassSurface(
         modifier = modifier
             .defaultMinSize(minHeight = 34.dp)
-            .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .jellyClickable(isGlassExpand = true, onClick = onClick),
         shape = CircleShape,
         backdrop = backdrop,
         elevated = selected,
-        tint = chipTint,
+        tint = animatedTint,
         refractionHeight = 8.dp,
         refractionAmount = 16.dp,
         blurRadius = 2.5.dp,
@@ -337,7 +355,7 @@ fun LiquidGlassSectionHeader(
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable(onClick = onActionClick)
+                    .jellyClickable(isGlassExpand = true, onClick = onActionClick)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

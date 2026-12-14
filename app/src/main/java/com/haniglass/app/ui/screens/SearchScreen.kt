@@ -199,7 +199,7 @@ fun SearchScreen(
                                         )
                                     } else {
                                         LiquidGlassCapsule(
-                                            modifier = Modifier.clickable {
+                                            onClick = {
                                                 executeSearch(currentPage + 1, append = true)
                                             },
                                             backdrop = null,
@@ -287,7 +287,7 @@ fun SearchScreen(
                         Spacer(Modifier.width(6.dp))
                     }
                     LiquidGlassCapsule(
-                        modifier = Modifier.clickable {
+                        onClick = {
                             keyboard?.hide()
                             executeSearch(1, append = false)
                         },

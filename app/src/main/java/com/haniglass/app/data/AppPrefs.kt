@@ -79,6 +79,7 @@ class AppPrefs(context: Context) {
             dynamicColor = sp.getBoolean("dynamic_color", true),
             quality = LiquidGlassQuality.entries.firstOrNull { it.name == qName }
                 ?: LiquidGlassQuality.FULL,
+            enableFluidMotion = sp.getBoolean("fluid_motion", true),
         )
     }
 
@@ -89,6 +90,7 @@ class AppPrefs(context: Context) {
             .putString("theme_mode", next.themeMode.name)
             .putBoolean("dynamic_color", next.dynamicColor)
             .putString("glass_quality", next.quality.name)
+            .putBoolean("fluid_motion", next.enableFluidMotion)
             .apply()
     }
 

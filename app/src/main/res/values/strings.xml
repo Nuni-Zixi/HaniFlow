@@ -114,6 +114,8 @@
     <string name="glass_quality_eco_desc">Frosted backdrop blur &amp; specular edge without lens distortion, lowest power</string>
     <string name="settings_language">Language</string>
     <string name="lang_system">Follow System</string>
+    <string name="settings_motion_title">Global Jelly &amp; Fluid Motion</string>
+    <string name="settings_motion_desc">Squishy jelly press physics, touch specular glow, sliding lens pill &amp; fluid transitions</string>
 
     <string name="settings_sec_mpv">MPV Hardware Player</string>
     <string name="settings_hwdec">Hardware Decoder (mediacodec-copy recommended for Anime4K)</string>
