@@ -429,4 +429,40 @@
 
     <string name="settings_download_manager">ダウンロード管理</string>
     <string name="settings_download_manager_desc">全 %1$d 件 · 内蔵再生・共有・一括管理</string>
+
+    <!-- v3.4.0 ジェスチャー設定・独立ダウンロード画面・再生修正・HaniFlowアニメアイコン -->
+    <string name="gesture_settings_title">プレイヤージェスチャー設定</string>
+    <string name="gesture_card_title">すべての操作ジェスチャーをカスタマイズ</string>
+    <string name="gesture_card_desc">タップ・左右中央ダブルタップ・長押し倍速・シーク感度・縦スワイプを個別設定</string>
+    <string name="gesture_reset_default">ジェスチャーを初期化</string>
+    <string name="gesture_reset_toast">ジェスチャー設定を初期値に戻しました</string>
+    <string name="gesture_sec_tap">タップ・ダブルタップ</string>
+    <string name="gesture_sec_long_press">長押し倍速再生</string>
+    <string name="gesture_sec_swipe">スワイプ・シーク操作</string>
+    <string name="gesture_single_tap_hud">シングルタップで UI 表示切替</string>
+    <string name="gesture_single_tap_hud_desc">画面タップでコントロールバーを表示・非表示</string>
+    <string name="gesture_dt_center">中央ダブルタップ</string>
+    <string name="gesture_dt_left">左側ダブルタップ</string>
+    <string name="gesture_dt_right">右側ダブルタップ</string>
+    <string name="gesture_long_press_enable">長押し倍速を有効化</string>
+    <string name="gesture_long_press_enable_desc">長押し中のみ倍速再生し、離すと通常速度に戻ります</string>
+    <string name="gesture_h_seek_enable">横スワイプでシーク</string>
+    <string name="gesture_h_seek_enable_desc">左右ドラッグで再生位置を自由に移動</string>
+    <string name="gesture_seek_sensitivity">横シーク感度</string>
+    <string name="gesture_left_vertical">左側の上下スワイプ</string>
+    <string name="gesture_right_vertical">右側の上下スワイプ</string>
+    <string name="gesture_act_toggle_play">再生 / 一時停止</string>
+    <string name="gesture_act_fullscreen">全画面切替</string>
+    <string name="gesture_act_back_5">5 秒戻す</string>
+    <string name="gesture_act_back_10">10 秒戻す</string>
+    <string name="gesture_act_back_30">30 秒戻す</string>
+    <string name="gesture_act_fwd_5">5 秒進める</string>
+    <string name="gesture_act_fwd_10">10 秒進める</string>
+    <string name="gesture_act_fwd_30">30 秒進める</string>
+    <string name="gesture_act_brightness">画面の明るさを調整</string>
+    <string name="gesture_act_volume">音量を調整</string>
+    <string name="gesture_act_none">無効</string>
+    <string name="gesture_sens_low">低（45秒/画面）</string>
+    <string name="gesture_sens_medium">中（90秒/画面）</string>
+    <string name="gesture_sens_high">高（160秒/画面）</string>
 </resources>

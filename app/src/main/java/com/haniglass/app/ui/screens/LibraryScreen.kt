@@ -116,6 +116,7 @@ fun LibraryScreen(
     onPlayLocalDownload: (DownloadRecord) -> Unit,
     onOpenExternalDownload: (DownloadRecord) -> Unit = {},
     onShareDownload: (DownloadRecord) -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -245,7 +246,7 @@ fun LibraryScreen(
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 168.dp, bottom = 118.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 148.dp, bottom = 118.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -261,7 +262,7 @@ fun LibraryScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 168.dp, bottom = 118.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 148.dp, bottom = 118.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(history, key = { "his_${activeSite.id}_${it.videoCode}" }) { entry ->
@@ -345,7 +346,7 @@ fun LibraryScreen(
 
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 168.dp, bottom = 118.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 148.dp, bottom = 118.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             // 批量管理栏：全选按钮 + 紧邻其旁的删除记录按钮
@@ -551,7 +552,7 @@ fun LibraryScreen(
                         else -> LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 168.dp, bottom = 118.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 148.dp, bottom = 118.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -581,7 +582,7 @@ fun LibraryScreen(
                         followedCreators.isEmpty() -> EmptyHintBox(stringResource(R.string.library_online_empty))
                         else -> LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 168.dp, bottom = 118.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 148.dp, bottom = 118.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(followedCreators, key = { "cr_${activeSite.id}_${it.name}" }) { creator ->
@@ -654,7 +655,7 @@ fun LibraryScreen(
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(2),
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 168.dp, bottom = 118.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 148.dp, bottom = 118.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -666,7 +667,7 @@ fun LibraryScreen(
                         onlinePlaylists.isEmpty() -> EmptyHintBox(stringResource(R.string.library_online_empty))
                         else -> LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 168.dp, bottom = 118.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 148.dp, bottom = 118.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(onlinePlaylists, key = { it.listCode }) { pl ->
@@ -797,6 +798,13 @@ fun LibraryScreen(
                             onClick = { loadOnlineTab(tabIndex) },
                         )
                     }
+                    LiquidGlassIconButton(
+                        icon = GlassIcons.Download,
+                        contentDescription = stringResource(R.string.settings_download_manager),
+                        backdrop = pageBackdrop,
+                        size = 48.dp,
+                        onClick = onOpenDownloads,
+                    )
                     CrispUserAvatar(
                         avatarUrl = if (activeSite.supportsLogin) userProfile?.avatarUrl else null,
                         contentDescription = userProfile?.username ?: stringResource(R.string.account_sign_in),
@@ -807,10 +815,11 @@ fun LibraryScreen(
                 }
             }
 
-            // 随页面滑动收起/分裂弹出的片库分类胶囊行
+            // 随页面滑动收起/拉丝分裂弹出的片库分类胶囊行（与主页统一下拉拉丝弹性动效）
             val clampedAlpha = splitProgress.coerceIn(0f, 1f)
             if (clampedAlpha > 0.02f) {
-                val mergeOffsetPx = with(density) { (-56.dp).toPx() }
+                val mergeOffsetPx = with(density) { (-54.dp).toPx() }
+                val stretchPulse = kotlin.math.sin(clampedAlpha * Math.PI).toFloat()
                 LazyRow(
                     modifier = Modifier
                         .zIndex(1f)
@@ -818,8 +827,8 @@ fun LibraryScreen(
                         .padding(top = 10.dp)
                         .graphicsLayer {
                             translationY = lerp(mergeOffsetPx, 0f, splitProgress)
-                            scaleX = lerp(0.86f, 1f, splitProgress)
-                            scaleY = lerp(0.45f, 1f, splitProgress)
+                            scaleX = lerp(0.84f, 1f, clampedAlpha)
+                            scaleY = lerp(0.42f, 1f, clampedAlpha) + stretchPulse * 0.14f
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             alpha = clampedAlpha
                         },
@@ -848,10 +857,10 @@ fun LibraryScreen(
                     item {
                         LiquidGlassChip(
                             text = stringResource(R.string.library_downloads, downloads.size),
-                            selected = tabIndex == LibraryTabs.DOWNLOADS,
+                            selected = false,
                             backdrop = pageBackdrop,
                             leadingIcon = GlassIcons.Download,
-                            onClick = { tabIndex = LibraryTabs.DOWNLOADS },
+                            onClick = onOpenDownloads,
                         )
                     }
                     if (activeSite.supportsCloudLists) {

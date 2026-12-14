@@ -44,6 +44,7 @@ class HanimeNetwork(
 ) {
     private val serverCookies = ConcurrentHashMap<String, Cookie>()
     val directDns = DirectConnectDns(prefs)
+    val localMediaProxy by lazy { LocalMediaProxy(this) }
 
     // 读取本机原生 System WebView UA：确保 OkHttp / Coil / MPV / WebView 四端 UA 100% 统一
     val browserUserAgent: String by lazy {
@@ -245,6 +246,7 @@ class HanimeNetwork(
             synchronized(this) {
                 if (key != cachedNetKey) {
                     directDns.clearCache()
+                    localMediaProxy.invalidateClient()
                     client = buildClient(net.httpProxyHost, net.httpProxyPort, enableChallengeUi = true)
                     imageClient = buildClient(net.httpProxyHost, net.httpProxyPort, enableChallengeUi = false)
                     cachedNetKey = key
@@ -305,10 +307,46 @@ class HanimeNetwork(
         )
     }
 
-    fun mediaHeaders(): Map<String, String> = mapOf(
-        "Referer" to currentBaseUrl(),
-        "User-Agent" to browserUserAgent,
-    )
+    fun mediaHeaders(): Map<String, String> = mediaHeadersForUrl(currentBaseUrl())
+
+    /**
+     * 按视频源域名智能匹配合法 Referer：
+     * - vdownload.hembed.com / cdn77 必须携带 hanime1.me（修复 DaraDara 借用 Hanime1 流时发送 daradara.me 报 403 的问题）；
+     * - t33.cdn2020.com（JavChu Quantum CDN）不强制发送异常 Referer 避免拒流。
+     */
+    fun mediaHeadersForUrl(streamUrl: String): Map<String, String> {
+        val lower = streamUrl.lowercase(Locale.US)
+        val referer = when {
+            lower.contains("hembed.com") || lower.contains("cdn77.org") || lower.contains("hanime") ->
+                prefs.getSiteBaseUrl(SiteSource.HANIME1)
+            lower.contains("cdn2020.com") || lower.contains("quantum-cdn") -> ""
+            else -> currentBaseUrl()
+        }
+        return buildMap {
+            if (referer.isNotBlank()) put("Referer", referer)
+            put("User-Agent", browserUserAgent)
+        }
+    }
+
+    /**
+     * 生成 libmpv 可稳定拉流的 URL：对 HLS (.m3u8)、JavChu/DaraDara/PornBest 或直连 DoH/Hosts 场景自动经本地环回代理中继。
+     */
+    fun preparePlayableStreamUrl(streamUrl: String): Pair<String, Map<String, String>> {
+        val hdrs = mediaHeadersForUrl(streamUrl)
+        val lower = streamUrl.lowercase(Locale.US)
+        val needsProxy = lower.contains(".m3u8") ||
+            lower.contains("cdn2020.com") ||
+            activeSite() == SiteSource.JAVCHU ||
+            activeSite() == SiteSource.DARADARA ||
+            activeSite() == SiteSource.PORNBEST ||
+            DirectConnectMode.fromId(prefs.networkSettings.value.directConnectMode) != DirectConnectMode.SYSTEM
+        return if (needsProxy && (streamUrl.startsWith("http://") || streamUrl.startsWith("https://"))) {
+            val relayed = localMediaProxy.proxyUrl(streamUrl, hdrs["Referer"])
+            relayed to mapOf("User-Agent" to browserUserAgent)
+        } else {
+            streamUrl to hdrs
+        }
+    }
 
     /**
      * 识别当前实际生效的播放网络线路（HTTP 代理 / VPN 隧道 / 内置优选 Host / 内置 DoH / 系统直连）。
@@ -391,20 +429,42 @@ class HanimeNetwork(
                     MultiSiteParser.parsePornbestSearch(html, baseUrl, safePage)
                 }
                 SiteSource.HENTAICLUB -> {
-                    val targetUrl = when {
-                        filter.query.isNotBlank() ->
-                            "${baseUrl}search/?q=${android.net.Uri.encode(filter.query)}&page=$safePage"
-                        filter.genre == "r15rand" -> "${baseUrl}r15rand"
-                        filter.genre == "r18rand" -> "${baseUrl}r18rand"
-                        filter.genre == "r18" ->
-                            if (safePage <= 1) "${baseUrl}sort/r18.html" else "${baseUrl}sort/r18/$safePage.html"
-                        filter.genre == "r15" ->
-                            if (safePage <= 1) "${baseUrl}sort/r15.html" else "${baseUrl}sort/r15/$safePage.html"
-                        else ->
-                            if (safePage <= 1) baseUrl else "${baseUrl}page/$safePage.html"
+                    if (filter.genre == "r15rand" || filter.genre == "r18rand") {
+                        // /r15rand 和 /r18rand 会 302 跳转至单个随机图集详情页，解析该图集 + 关联推荐形成随机列表
+                        val randUrl = "${baseUrl}${filter.genre}"
+                        val (finalUrl, html) = executeGetWithFinalUrl(randUrl)
+                        val itemPath = finalUrl.removePrefix(baseUrl).trimStart('/')
+                            .ifBlank { filter.genre }
+                        val detail = MultiSiteParser.parseHentaiClubDetail(html, itemPath, baseUrl)
+                        val pickedCard = if (detail.coverUrl.isNotBlank()) {
+                            listOf(
+                                VideoItem(
+                                    videoCode = detail.videoCode,
+                                    title = detail.title,
+                                    coverUrl = detail.coverUrl,
+                                    duration = "${detail.galleryImages.size}P",
+                                    artist = if (filter.genre == "r18rand") "R-18" else "R-15",
+                                ),
+                            )
+                        } else {
+                            emptyList()
+                        }
+                        val merged = (pickedCard + detail.relatedVideos).distinctBy { it.videoCode }
+                        SearchResult(items = merged, maxPage = 1, currentPage = 1)
+                    } else {
+                        val targetUrl = when {
+                            filter.query.isNotBlank() ->
+                                "${baseUrl}search/?q=${android.net.Uri.encode(filter.query)}&page=$safePage"
+                            filter.genre == "r18" ->
+                                if (safePage <= 1) "${baseUrl}sort/r18.html" else "${baseUrl}sort/r18/$safePage.html"
+                            filter.genre == "r15" ->
+                                if (safePage <= 1) "${baseUrl}sort/r15.html" else "${baseUrl}sort/r15/$safePage.html"
+                            else ->
+                                if (safePage <= 1) baseUrl else "${baseUrl}page/$safePage.html"
+                        }
+                        val html = executeGet(targetUrl)
+                        MultiSiteParser.parseHentaiClubSearch(html, baseUrl, safePage)
                     }
-                    val html = executeGet(targetUrl)
-                    MultiSiteParser.parseHentaiClubSearch(html, baseUrl, safePage)
                 }
                 SiteSource.DARADARA -> {
                     val urlBuilder = "${baseUrl}anime/search".toHttpUrl().newBuilder()
@@ -719,6 +779,17 @@ class HanimeNetwork(
                 playlistVideos = matchedEpisodes,
             )
         }.getOrDefault(detail)
+    }
+
+    private fun executeGetWithFinalUrl(url: String): Pair<String, String> {
+        val request = Request.Builder().url(url).get().build()
+        okHttpClient().newCall(request).execute().use { resp: Response ->
+            if (!resp.isSuccessful) {
+                throw IOException("HTTP ${resp.code}: ${resp.message}")
+            }
+            val body = resp.body?.string() ?: throw IOException("Empty response body")
+            return resp.request.url.toString() to body
+        }
     }
 
     private fun executeGet(url: String): String {

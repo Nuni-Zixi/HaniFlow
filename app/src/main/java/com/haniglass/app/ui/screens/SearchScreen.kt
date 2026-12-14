@@ -249,6 +249,13 @@ fun SearchScreen(
                 )
             }
             else -> {
+                val hasSortRow = activeSite == SiteSource.HANIME1 || activeSite == SiteSource.JAVCHU
+                val topPad = when {
+                    hasSortRow && selectedTag.isNotBlank() -> 236.dp
+                    hasSortRow -> 192.dp
+                    selectedTag.isNotBlank() -> 188.dp
+                    else -> 146.dp
+                }
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(2),
@@ -256,7 +263,7 @@ fun SearchScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = if (selectedTag.isNotBlank()) 252.dp else 210.dp,
+                        top = topPad,
                         bottom = 118.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -402,7 +409,8 @@ fun SearchScreen(
 
             val clampedAlpha = splitProgress.coerceIn(0f, 1f)
             if (clampedAlpha > 0.02f) {
-                val mergeOffsetPx = with(density) { (-68.dp).toPx() }
+                val mergeOffsetPx = with(density) { (-60.dp).toPx() }
+                val stretchPulse = kotlin.math.sin(clampedAlpha * Math.PI).toFloat()
                 Column(
                     modifier = Modifier
                         .zIndex(1f)
@@ -410,8 +418,8 @@ fun SearchScreen(
                         .padding(top = 6.dp)
                         .graphicsLayer {
                             translationY = lerp(mergeOffsetPx, 0f, splitProgress)
-                            scaleX = lerp(0.88f, 1f, splitProgress)
-                            scaleY = lerp(0.45f, 1f, splitProgress)
+                            scaleX = lerp(0.84f, 1f, clampedAlpha)
+                            scaleY = lerp(0.42f, 1f, clampedAlpha) + stretchPulse * 0.14f
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             alpha = clampedAlpha
                         },

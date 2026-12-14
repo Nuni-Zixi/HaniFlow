@@ -62,6 +62,18 @@ data class DisplaySettings(
     val preferredRefreshHz: Int = 0,
 )
 
+data class GestureSettings(
+    val doubleTapCenterAction: String = "toggle_play",
+    val doubleTapLeftAction: String = "seek_back_10",
+    val doubleTapRightAction: String = "seek_fwd_10",
+    val longPressEnabled: Boolean = true,
+    val horizontalSeekEnabled: Boolean = true,
+    val seekSensitivity: String = "medium",
+    val leftVerticalAction: String = "brightness",
+    val rightVerticalAction: String = "volume",
+    val singleTapToggleHud: Boolean = true,
+)
+
 data class NetworkSettings(
     val baseUrl: String = HanimeMirrors.HANIME1_URLS.first(),
     val hanimeMirrorUrl: String = HanimeMirrors.HANIME1_URLS.first(),
@@ -103,6 +115,9 @@ class AppPrefs(context: Context) {
 
     private val _displaySettings = MutableStateFlow(loadDisplaySettings())
     val displaySettings: StateFlow<DisplaySettings> = _displaySettings.asStateFlow()
+
+    private val _gestureSettings = MutableStateFlow(loadGestureSettings())
+    val gestureSettings: StateFlow<GestureSettings> = _gestureSettings.asStateFlow()
 
     private val _userProfile = MutableStateFlow(loadUserProfile(_activeSite.value))
     val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
@@ -312,6 +327,34 @@ class AppPrefs(context: Context) {
             .putInt("display_pref_w", next.preferredWidth)
             .putInt("display_pref_h", next.preferredHeight)
             .putInt("display_pref_hz", next.preferredRefreshHz)
+            .apply()
+    }
+
+    private fun loadGestureSettings(): GestureSettings = GestureSettings(
+        doubleTapCenterAction = sp.getString("gesture_dt_center", "toggle_play") ?: "toggle_play",
+        doubleTapLeftAction = sp.getString("gesture_dt_left", "seek_back_10") ?: "seek_back_10",
+        doubleTapRightAction = sp.getString("gesture_dt_right", "seek_fwd_10") ?: "seek_fwd_10",
+        longPressEnabled = sp.getBoolean("gesture_long_press_en", true),
+        horizontalSeekEnabled = sp.getBoolean("gesture_h_seek_en", true),
+        seekSensitivity = sp.getString("gesture_seek_sens", "medium") ?: "medium",
+        leftVerticalAction = sp.getString("gesture_left_v", "brightness") ?: "brightness",
+        rightVerticalAction = sp.getString("gesture_right_v", "volume") ?: "volume",
+        singleTapToggleHud = sp.getBoolean("gesture_single_tap_hud", true),
+    )
+
+    fun updateGestureSettings(transform: (GestureSettings) -> GestureSettings) {
+        val next = transform(_gestureSettings.value)
+        _gestureSettings.value = next
+        sp.edit()
+            .putString("gesture_dt_center", next.doubleTapCenterAction)
+            .putString("gesture_dt_left", next.doubleTapLeftAction)
+            .putString("gesture_dt_right", next.doubleTapRightAction)
+            .putBoolean("gesture_long_press_en", next.longPressEnabled)
+            .putBoolean("gesture_h_seek_en", next.horizontalSeekEnabled)
+            .putString("gesture_seek_sens", next.seekSensitivity)
+            .putString("gesture_left_v", next.leftVerticalAction)
+            .putString("gesture_right_v", next.rightVerticalAction)
+            .putBoolean("gesture_single_tap_hud", next.singleTapToggleHud)
             .apply()
     }
 

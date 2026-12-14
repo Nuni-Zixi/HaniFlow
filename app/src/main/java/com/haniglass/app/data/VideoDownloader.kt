@@ -85,11 +85,12 @@ class VideoDownloader(
                 )
                 updateRecord(id) { it.copy(savedUri = savedUri) }
 
-                val req = Request.Builder()
+                val hdrs = network.mediaHeadersForUrl(stream.url)
+                val reqBuilder = Request.Builder()
                     .url(stream.url)
-                    .header("Referer", network.currentBaseUrl())
-                    .header("User-Agent", network.browserUserAgent)
-                    .build()
+                    .header("User-Agent", hdrs["User-Agent"] ?: network.browserUserAgent)
+                hdrs["Referer"]?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("Referer", it) }
+                val req = reqBuilder.build()
 
                 network.imageOkHttpClient().newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")

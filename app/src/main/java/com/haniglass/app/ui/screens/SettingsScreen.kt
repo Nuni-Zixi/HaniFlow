@@ -127,6 +127,8 @@ fun SettingsScreen(
     anime4kManager: Anime4KPluginManager,
     sharedBackdrop: Backdrop,
     onOpenLibraryTab: (Int) -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+    onOpenGestureSettings: () -> Unit = {},
     onSwitchSite: (SiteSource) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -960,6 +962,65 @@ fun SettingsScreen(
                     }
                 }
 
+                // ============ 3.5 播放器手势控制独立入口卡片 ============
+                item(key = "gesture_settings_card") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.gesture_settings_title))
+                        val gestureCardShape = RoundedCornerShape(24.dp)
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .jellyClickable(isGlassExpand = false, clipShape = gestureCardShape) {
+                                    onOpenGestureSettings()
+                                },
+                            shape = gestureCardShape,
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = GlassIcons.Tune,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.gesture_card_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.gesture_card_desc),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = GlassIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = cs.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // ============ 4. 自定义缓存与下载存储目录 ============
                 item(key = "storage_section") {
                     Column {
@@ -1084,7 +1145,7 @@ fun SettingsScreen(
                                             isGlassExpand = false,
                                             clipShape = RoundedCornerShape(16.dp),
                                         ) {
-                                            onOpenLibraryTab(LibraryTabs.DOWNLOADS)
+                                            onOpenDownloads()
                                         }
                                         .padding(vertical = 10.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,

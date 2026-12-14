@@ -250,6 +250,24 @@ class LoginActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     val current = url.orEmpty()
+                    // 修复 DaraDara 登录/注册页移动端底部黑色页脚遮挡输入框与“创建账户”按钮的布局 Bug
+                    if (targetSite == SiteSource.DARADARA && view != null) {
+                        view.evaluateJavascript(
+                            """
+                            (function(){
+                              if(document.getElementById('hf-dd-fix')) return;
+                              var st = document.createElement('style');
+                              st.id = 'hf-dd-fix';
+                              st.textContent = 'html,body{height:auto!important;min-height:100%!important;overflow-y:auto!important;} ' +
+                                'footer,.footer,.site-footer,[class*="footer"]{position:relative!important;top:auto!important;bottom:auto!important;margin-top:48px!important;z-index:1!important;} ' +
+                                'form,.login-form,.register-form,.auth-card,.card,main{position:relative!important;z-index:20!important;margin-bottom:32px!important;} ' +
+                                'a[href*="register"],a[href*="login"],button[type="submit"]{position:relative!important;z-index:30!important;pointer-events:auto!important;}';
+                              document.head.appendChild(st);
+                            })();
+                            """.trimIndent(),
+                            null,
+                        )
+                    }
                     val host = targetSite.displayHost
                     val onTargetHost = current.contains(host, ignoreCase = true) || current.startsWith(baseUrl)
                     val leftAuthPage = !current.contains("/login") && !current.contains("/register") && !current.contains("/password")

@@ -430,4 +430,40 @@
 
     <string name="settings_download_manager">Download Manager</string>
     <string name="settings_download_manager_desc">%1$d item(s) · Open built-in, share, or batch manage</string>
+
+    <!-- v3.4.0 Gesture Settings Page, Standalone Downloads, Playback Relay & HaniFlow Anime Icon -->
+    <string name="gesture_settings_title">Player Gesture Controls</string>
+    <string name="gesture_card_title">Customize Player Gestures</string>
+    <string name="gesture_card_desc">Configure tap, double-tap (L/C/R), long-press boost, seek sensitivity &amp; swipe actions</string>
+    <string name="gesture_reset_default">Reset gestures to default</string>
+    <string name="gesture_reset_toast">Gesture settings reset to defaults</string>
+    <string name="gesture_sec_tap">Tap &amp; Double-Tap</string>
+    <string name="gesture_sec_long_press">Long-Press Speed Boost</string>
+    <string name="gesture_sec_swipe">Swipe &amp; Scrub</string>
+    <string name="gesture_single_tap_hud">Single-Tap to Toggle HUD</string>
+    <string name="gesture_single_tap_hud_desc">Show or hide player controls on single tap</string>
+    <string name="gesture_dt_center">Double-Tap Center</string>
+    <string name="gesture_dt_left">Double-Tap Left Area</string>
+    <string name="gesture_dt_right">Double-Tap Right Area</string>
+    <string name="gesture_long_press_enable">Enable Long-Press Speed Boost</string>
+    <string name="gesture_long_press_enable_desc">Hold screen to speed up playback, release to restore</string>
+    <string name="gesture_h_seek_enable">Horizontal Swipe to Seek</string>
+    <string name="gesture_h_seek_enable_desc">Drag left or right anywhere on video to scrub timeline</string>
+    <string name="gesture_seek_sensitivity">Horizontal Seek Sensitivity</string>
+    <string name="gesture_left_vertical">Left Vertical Swipe</string>
+    <string name="gesture_right_vertical">Right Vertical Swipe</string>
+    <string name="gesture_act_toggle_play">Play / Pause</string>
+    <string name="gesture_act_fullscreen">Toggle Fullscreen</string>
+    <string name="gesture_act_back_5">Rewind 5s</string>
+    <string name="gesture_act_back_10">Rewind 10s</string>
+    <string name="gesture_act_back_30">Rewind 30s</string>
+    <string name="gesture_act_fwd_5">Forward 5s</string>
+    <string name="gesture_act_fwd_10">Forward 10s</string>
+    <string name="gesture_act_fwd_30">Forward 30s</string>
+    <string name="gesture_act_brightness">Adjust Brightness</string>
+    <string name="gesture_act_volume">Adjust Volume</string>
+    <string name="gesture_act_none">Disabled</string>
+    <string name="gesture_sens_low">Low (45s / screen)</string>
+    <string name="gesture_sens_medium">Medium (90s / screen)</string>
+    <string name="gesture_sens_high">High (160s / screen)</string>
 </resources>

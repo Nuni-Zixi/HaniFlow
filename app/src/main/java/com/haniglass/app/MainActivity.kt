@@ -117,6 +117,8 @@ import com.haniglass.app.ui.glass.jellyClickable
 import com.haniglass.app.ui.glass.rememberJellyPulseScale
 import com.haniglass.app.ui.screens.ArtistScreen
 import com.haniglass.app.ui.screens.ComicReaderScreen
+import com.haniglass.app.ui.screens.DownloadsScreen
+import com.haniglass.app.ui.screens.GestureSettingsScreen
 import com.haniglass.app.ui.screens.HomeScreen
 import com.haniglass.app.ui.screens.LibraryScreen
 import com.haniglass.app.ui.screens.LibraryTabs
@@ -207,6 +209,8 @@ class MainActivity : ComponentActivity() {
                 val activeVideo = videoBackStack.lastOrNull()
                 var activeArtist by remember { mutableStateOf<Pair<VideoArtist, String>?>(null) }
                 var activeLocalMedia by remember { mutableStateOf<DownloadRecord?>(null) }
+                var activeDownloadsPage by remember { mutableStateOf(false) }
+                var activeGestureSettings by remember { mutableStateOf(false) }
 
                 fun mimeForDownload(fileName: String): String {
                     val lower = fileName.lowercase(Locale.US)
@@ -300,6 +304,10 @@ class MainActivity : ComponentActivity() {
 
                 if (activeLocalMedia != null) {
                     BackHandler { activeLocalMedia = null }
+                } else if (activeGestureSettings) {
+                    BackHandler { activeGestureSettings = false }
+                } else if (activeDownloadsPage && activeVideo == null) {
+                    BackHandler { activeDownloadsPage = false }
                 } else if (activeArtist != null) {
                     BackHandler { activeArtist = null }
                 } else if (activeVideo == null && drawerState.isOpen) {
@@ -313,7 +321,8 @@ class MainActivity : ComponentActivity() {
 
                 ModalNavigationDrawer(
                     drawerState = drawerState,
-                    gesturesEnabled = activeLocalMedia == null && activeArtist == null && activeVideo == null && pagerState.currentPage == 0,
+                    gesturesEnabled = activeLocalMedia == null && !activeDownloadsPage && !activeGestureSettings &&
+                        activeArtist == null && activeVideo == null && pagerState.currentPage == 0,
                     drawerContent = {
                         SideProfileDrawerSheet(
                             activeSite = activeSite,
@@ -356,7 +365,10 @@ class MainActivity : ComponentActivity() {
                             onOpenFollowing = { openLibrarySection(LibraryTabs.FOLLOWING) },
                             onOpenCreators = { openLibrarySection(LibraryTabs.CREATORS) },
                             onOpenPlaylists = { openLibrarySection(LibraryTabs.PLAYLISTS) },
-                            onOpenDownloads = { openLibrarySection(LibraryTabs.DOWNLOADS) },
+                            onOpenDownloads = {
+                                scope.launch { drawerState.close() }
+                                activeDownloadsPage = true
+                            },
                             onOpenSettings = { navigateToTab(MainTab.SETTINGS) },
                             onToggleTheme = {
                                 val nextMode = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
@@ -366,18 +378,54 @@ class MainActivity : ComponentActivity() {
                     },
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
+                        val rootKey = listOf(
+                            activeLocalMedia?.id,
+                            if (activeGestureSettings) "gestures" else null,
+                            if (activeDownloadsPage && activeVideo == null) "downloads" else null,
+                            activeArtist?.first?.name,
+                            activeVideo?.videoCode,
+                            activeVideo?.localUri,
+                        )
                         AnimatedContent(
-                            targetState = Triple(activeLocalMedia, activeArtist, activeVideo),
+                            targetState = rootKey,
                             transitionSpec = {
                                 (fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
                                     fadeOut(tween(140))
                             },
                             label = "root_screen_transition",
-                        ) { (localMedia, artistEntry, target) ->
+                        ) { _ ->
+                            val localMedia = activeLocalMedia
+                            val artistEntry = activeArtist
+                            val target = activeVideo
                             if (localMedia != null) {
                                 LocalMediaViewerScreen(
                                     record = localMedia,
                                     onBack = { activeLocalMedia = null },
+                                    onOpenExternal = { openDownloadExternally(it) },
+                                    onShare = { shareDownloadFile(it) },
+                                )
+                            } else if (activeGestureSettings) {
+                                GestureSettingsScreen(
+                                    prefs = app.prefs,
+                                    onBack = { activeGestureSettings = false },
+                                )
+                            } else if (activeDownloadsPage && target == null) {
+                                DownloadsScreen(
+                                    downloader = app.downloader,
+                                    onBack = { activeDownloadsPage = false },
+                                    onOpenBuiltin = { rec ->
+                                        if (isBuiltinMediaViewerFile(rec.fileName)) {
+                                            activeLocalMedia = rec
+                                        } else {
+                                            videoBackStack.add(
+                                                VideoLaunchTarget(
+                                                    videoCode = rec.videoCode,
+                                                    localUri = rec.savedUri,
+                                                    localTitle = rec.title,
+                                                ),
+                                            )
+                                        }
+                                    },
                                     onOpenExternal = { openDownloadExternally(it) },
                                     onShare = { shareDownloadFile(it) },
                                 )
@@ -520,6 +568,7 @@ class MainActivity : ComponentActivity() {
                                                     },
                                                     onOpenExternalDownload = { rec -> openDownloadExternally(rec) },
                                                     onShareDownload = { rec -> shareDownloadFile(rec) },
+                                                    onOpenDownloads = { activeDownloadsPage = true },
                                                 )
                                                 MainTab.SETTINGS -> SettingsScreen(
                                                     app = app,
@@ -527,6 +576,8 @@ class MainActivity : ComponentActivity() {
                                                     anime4kManager = app.anime4kManager,
                                                     sharedBackdrop = sharedContentBackdrop,
                                                     onOpenLibraryTab = { tabIdx -> openLibrarySection(tabIdx) },
+                                                    onOpenDownloads = { activeDownloadsPage = true },
+                                                    onOpenGestureSettings = { activeGestureSettings = true },
                                                     onSwitchSite = { site -> switchSite(site) },
                                                 )
                                             }

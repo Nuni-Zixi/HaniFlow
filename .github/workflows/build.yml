@@ -1,4 +1,4 @@
-name: Build HaniGlass APK
+name: Build HaniFlow APK
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: HaniGlass-APKs
+          name: HaniFlow-APKs
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk

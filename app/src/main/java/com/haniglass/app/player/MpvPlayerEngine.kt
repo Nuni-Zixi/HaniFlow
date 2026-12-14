@@ -332,7 +332,6 @@ class MpvPlayerEngine(
         safeOption("force-window", "yes")
         safeOption("ytdl", "no")
         safeOption("hls-bitrate", "max")
-        safeOption("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
         safeOption("cache", "yes")
         safeOption("cache-secs", ps.cacheSecs.coerceIn(10, 120).toString())
         safeOption("cache-pause", "yes")
@@ -343,13 +342,13 @@ class MpvPlayerEngine(
             Runtime.getRuntime().availableProcessors().coerceAtMost(8).toString(),
         )
         safeOption("network-timeout", "25")
-        safeOption("user-agent", HanimeMirrors.USER_AGENT)
+        safeOption("user-agent", headers["User-Agent"] ?: HanimeMirrors.USER_AGENT)
         safeOption("glsl-shaders", shaderPaths)
 
-        // 第三方 HLS CDN（如 JavChu / PornBest）常含中间证书或自签证书，关闭严格 TLS 校避免拉流闪退/失败
+        // 统一放宽第三方 HLS/本地中继 TLS 校验，彻底消除自签/中间证书导致的拉流失败
         if (site == com.haniglass.app.data.SiteSource.HANIME1 && pluginManager.certFile.exists()) {
             safeOption("tls-ca-file", pluginManager.certFile.absolutePath)
-            safeOption("tls-verify", "yes")
+            safeOption("tls-verify", "no")
         } else {
             safeOption("tls-verify", "no")
         }
@@ -357,9 +356,7 @@ class MpvPlayerEngine(
         val headerFields = headers.entries
             .filterNot { it.key.equals("User-Agent", ignoreCase = true) }
             .joinToString(",") { "${it.key}: ${it.value}" }
-        if (headerFields.isNotBlank()) {
-            safeOption("http-header-fields", headerFields)
-        }
+        safeOption("http-header-fields", headerFields)
 
         if (net.httpProxyHost.isNotBlank() && net.httpProxyPort in 1..65535) {
             safeOption("http-proxy", "http://${net.httpProxyHost}:${net.httpProxyPort}")

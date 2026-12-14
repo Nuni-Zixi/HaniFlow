@@ -249,8 +249,8 @@ fun HomeScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 168.dp, bottom = 118.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(top = 148.dp, bottom = 118.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         data?.banner?.let { banner ->
                             item(key = "hero_banner") {
@@ -423,7 +423,8 @@ fun HomeScreen(
 
             val clampedAlpha = (splitProgress * (1f - siteSplitProgress.coerceIn(0f, 1f) * 0.88f)).coerceIn(0f, 1f)
             if (clampedAlpha > 0.02f) {
-                val mergeOffsetPx = with(density) { (-58.dp).toPx() }
+                val mergeOffsetPx = with(density) { (-54.dp).toPx() }
+                val stretchPulse = kotlin.math.sin(clampedAlpha * Math.PI).toFloat()
                 LazyRow(
                     modifier = Modifier
                         .zIndex(1f)
@@ -431,8 +432,8 @@ fun HomeScreen(
                         .padding(top = 10.dp)
                         .graphicsLayer {
                             translationY = lerp(mergeOffsetPx, 0f, splitProgress)
-                            scaleX = lerp(0.86f, 1f, splitProgress)
-                            scaleY = lerp(0.45f, 1f, splitProgress)
+                            scaleX = lerp(0.84f, 1f, clampedAlpha)
+                            scaleY = lerp(0.42f, 1f, clampedAlpha) + stretchPulse * 0.14f
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             alpha = clampedAlpha
                         },

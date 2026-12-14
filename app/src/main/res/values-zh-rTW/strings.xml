@@ -429,4 +429,40 @@
 
     <string name="settings_download_manager">下載管理</string>
     <string name="settings_download_manager_desc">目前共 %1$d 項 · 支援內建開啟、第三方播放與批次管理</string>
+
+    <!-- v3.4.0 手勢控制專頁、獨立下載頁、多站播控修復與 HaniFlow 二次元圖示 -->
+    <string name="gesture_settings_title">播放器手勢控制</string>
+    <string name="gesture_card_title">自訂全部播放手勢</string>
+    <string name="gesture_card_desc">獨立設定單擊、左/中/右雙擊、長按倍速、橫向拖曳靈敏度與左右直滑操作</string>
+    <string name="gesture_reset_default">恢復預設手勢</string>
+    <string name="gesture_reset_toast">已恢復預設播放器手勢設定</string>
+    <string name="gesture_sec_tap">點按與雙擊動作</string>
+    <string name="gesture_sec_long_press">長按倍速播放</string>
+    <string name="gesture_sec_swipe">滑動進度 / 亮度 / 音量</string>
+    <string name="gesture_single_tap_hud">單擊螢幕顯隱控制列</string>
+    <string name="gesture_single_tap_hud_desc">輕點影片畫面快速呼出或隱藏播控介面</string>
+    <string name="gesture_dt_center">雙擊螢幕中央</string>
+    <string name="gesture_dt_left">雙擊螢幕左側</string>
+    <string name="gesture_dt_right">雙擊螢幕右側</string>
+    <string name="gesture_long_press_enable">開啟長按倍速加速</string>
+    <string name="gesture_long_press_enable_desc">長按畫面暫時倍速播放，放開自動恢復原速</string>
+    <string name="gesture_h_seek_enable">開啟左右滑動調整進度</string>
+    <string name="gesture_h_seek_enable_desc">於影片區域橫向滑動精準快轉或倒轉</string>
+    <string name="gesture_seek_sensitivity">橫向拖曳靈敏度</string>
+    <string name="gesture_left_vertical">左側上下滑動</string>
+    <string name="gesture_right_vertical">右側上下滑動</string>
+    <string name="gesture_act_toggle_play">播放 / 暫停</string>
+    <string name="gesture_act_fullscreen">切換全螢幕</string>
+    <string name="gesture_act_back_5">倒轉 5 秒</string>
+    <string name="gesture_act_back_10">倒轉 10 秒</string>
+    <string name="gesture_act_back_30">倒轉 30 秒</string>
+    <string name="gesture_act_fwd_5">快轉 5 秒</string>
+    <string name="gesture_act_fwd_10">快轉 10 秒</string>
+    <string name="gesture_act_fwd_30">快轉 30 秒</string>
+    <string name="gesture_act_brightness">調整螢幕亮度</string>
+    <string name="gesture_act_volume">調整媒體音量</string>
+    <string name="gesture_act_none">無動作（停用）</string>
+    <string name="gesture_sens_low">低（45秒/屏）</string>
+    <string name="gesture_sens_medium">中（90秒/屏）</string>
+    <string name="gesture_sens_high">高（160秒/屏）</string>
 </resources>

@@ -72,7 +72,7 @@ enum class SiteSource(
         supportsAnime4K = true,
         supportsCloudLists = true,
         supportsComments = true,
-        supportsDownload = false,
+        supportsDownload = true,
     );
 
     fun quickGenres(): List<Pair<String, Int>> = when (this) {
