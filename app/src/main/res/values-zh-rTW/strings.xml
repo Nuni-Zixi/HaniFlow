@@ -1,0 +1,137 @@
+<resources>
+    <string name="app_name">HaniGlass</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">首頁</string>
+    <string name="tab_search">探索</string>
+    <string name="tab_library">片庫</string>
+    <string name="tab_settings">設定</string>
+
+    <!-- Common -->
+    <string name="action_back">返回</string>
+    <string name="action_close">關閉</string>
+    <string name="action_search">搜尋</string>
+    <string name="action_refresh">重新整理</string>
+    <string name="action_more">更多</string>
+    <string name="action_retry">重新載入</string>
+    <string name="action_clear">清除</string>
+    <string name="action_delete">刪除</string>
+    <string name="featured_badge">精選推薦</string>
+    <string name="loading_default">載入中…</string>
+    <string name="loading_home">正在連線至 hanime1.me…</string>
+    <string name="loading_search">搜尋中…</string>
+    <string name="loading_video">解析影片資訊與串流…</string>
+    <string name="error_title">內容取得受阻</string>
+    <string name="error_network_default">網路連線失敗，請切換鏡像站或完成 Cloudflare 驗證</string>
+    <string name="action_cf_verify">CF 驗證</string>
+
+    <!-- Home / Search Filters -->
+    <string name="search_placeholder">搜尋番劇、作者、標籤…</string>
+    <string name="search_empty">找不到符合的影片</string>
+    <string name="search_load_more">載入更多（第 %1$d / %2$d 頁）</string>
+    <string name="genre_all">全部</string>
+    <string name="genre_hentai">裏番</string>
+    <string name="genre_short">泡麵番</string>
+    <string name="genre_motion">Motion</string>
+    <string name="genre_3dcg">3DCG</string>
+    <string name="genre_25d">2.5D</string>
+    <string name="genre_2d">2D動畫</string>
+    <string name="genre_ai">AI生成</string>
+    <string name="genre_mmd">MMD</string>
+    <string name="genre_cosplay">Cosplay</string>
+
+    <string name="sort_default">預設排序</string>
+    <string name="sort_latest_release">最新上市</string>
+    <string name="sort_latest_upload">最新上傳</string>
+    <string name="sort_daily_rank">本日排行</string>
+    <string name="sort_weekly_rank">本週排行</string>
+    <string name="sort_monthly_rank">本月排行</string>
+    <string name="sort_most_views">觀看次數</string>
+
+    <!-- Library -->
+    <string name="library_favorites">收藏 (%1$d)</string>
+    <string name="library_history">紀錄 (%1$d)</string>
+    <string name="library_favorites_empty">尚未收藏任何影片</string>
+    <string name="library_history_empty">尚無觀看紀錄，播放影片後將自動記錄進度</string>
+    <string name="library_resume_at">續播進度 %1$s</string>
+
+    <!-- Video & Player -->
+    <string name="player_preparing">MPV 硬體解碼準備中…</string>
+    <string name="player_buffering">緩衝中…</string>
+    <string name="player_retry">重試播放</string>
+    <string name="player_quality">選擇畫質</string>
+    <string name="player_speed">播放倍速</string>
+    <string name="player_anime4k_live">Anime4K 即時注入</string>
+    <string name="player_anime4k_live_desc">即時切換 GLSL 管線，無需重載影片</string>
+    <string name="player_manage_plugins">管理外部 .glsl 外掛 →</string>
+    <string name="video_views_fmt">觀看 %1$s</string>
+    <string name="video_tab_details">系列與推薦</string>
+    <string name="video_tab_comments">評論</string>
+    <string name="video_tab_comments_count">評論 (%1$d)</string>
+    <string name="video_series_default">系列影片</string>
+    <string name="video_related">相關推薦</string>
+    <string name="video_comments_empty">暫無評論</string>
+    <string name="video_comments_loading">載入評論中…</string>
+
+    <!-- Anime4K Presets -->
+    <string name="a4k_preset_off_name">關閉超分</string>
+    <string name="a4k_preset_off_desc">原生畫面直出，零額外 GPU 負載</string>
+    <string name="a4k_preset_eco_name">極速輕量 (低功耗)</string>
+    <string name="a4k_preset_eco_desc">高光保護 + CNN-S 修復，低發熱高幀率</string>
+    <string name="a4k_preset_lite_name">效率均衡 (Mode A+A)</string>
+    <string name="a4k_preset_lite_desc">官方推薦行動均衡管線，銳利線條與 2x 超分兼顧</string>
+    <string name="a4k_preset_hq_name">旗艦畫質 (Mode A)</string>
+    <string name="a4k_preset_hq_desc">VL 大模型修復與 2x 超分，適合旗艦 GPU</string>
+    <string name="a4k_preset_custom_name">自訂外掛鏈</string>
+    <string name="a4k_preset_custom_desc">自由組合內建與外部匯入的 .glsl 外掛</string>
+
+    <!-- Settings -->
+    <string name="settings_title">外掛與設定</string>
+    <string name="settings_sec_anime4k">Anime4K 著色器外掛注入中心</string>
+    <string name="settings_anime4k_desc">基於 libmpv GLSL 管線即時注入 Anime4K v4 超分與修復著色器，支援匯入任意外部 .glsl 外掛。</string>
+    <string name="settings_import_glsl">匯入外部 .glsl 外掛</string>
+    <string name="settings_reset_chain">重設管線</string>
+    <string name="settings_custom_chain_title">自訂外掛鏈（共 %1$d 個節點，依序執行）</string>
+    <string name="settings_shader_builtin">內建</string>
+    <string name="settings_shader_external">外部外掛</string>
+    <string name="toast_shader_imported">已注入外部外掛：%1$s</string>
+    <string name="toast_shader_import_failed">匯入失敗：%1$s</string>
+    <string name="toast_chain_reset">已重設為官方 A+A 管線</string>
+
+    <string name="settings_sec_appearance">外觀、莫內取色與液態玻璃</string>
+    <string name="settings_theme_mode">深淺色模式</string>
+    <string name="theme_system">跟隨系統</string>
+    <string name="theme_light">淺色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_monet_title">莫內動態取色 (Material You)</string>
+    <string name="settings_monet_desc">自動擷取系統桌布主題色（Android 12+）</string>
+    <string name="settings_glass_quality">液態玻璃光學折射檔位</string>
+    <string name="glass_quality_full">完整折射光影</string>
+    <string name="glass_quality_full_desc">即時背景採集 + 透鏡折射 + 色散 + 磨砂模糊 + 動態高光與投影</string>
+    <string name="glass_quality_balanced">輕量光學折射</string>
+    <string name="glass_quality_balanced_desc">保留真實邊緣透鏡折射與光影，關閉色散降低 GPU 負載</string>
+    <string name="glass_quality_eco">省電磨砂</string>
+    <string name="glass_quality_eco_desc">僅即時背景模糊與高光描邊，關閉透鏡變形，最低功耗</string>
+    <string name="settings_language">應用程式語言</string>
+    <string name="lang_system">跟隨系統</string>
+
+    <string name="settings_sec_mpv">MPV 硬體解碼與畫質</string>
+    <string name="settings_hwdec">硬體解碼模式（啟用 Anime4K 建議 mediacodec-copy）</string>
+    <string name="settings_default_quality">預設畫質</string>
+    <string name="settings_framedrop">GPU 繁忙時自動掉幀 (framedrop=vo)</string>
+    <string name="settings_framedrop_desc">開啟 Anime4K 時保持影音同步不卡頓</string>
+    <string name="settings_gpu_next">啟用 gpu-next 渲染器</string>
+    <string name="settings_gpu_next_desc">實驗性 libplacebo 後端</string>
+    <string name="settings_deband">去色帶濾鏡 (Deband)</string>
+    <string name="settings_deband_desc">減少暗場色塊斷層（略增 GPU 負載）</string>
+
+    <string name="settings_sec_network">網路與鏡像站點</string>
+    <string name="settings_mirror_domain">站點網域</string>
+    <string name="settings_backup_cdn">啟用備用媒體 CDN</string>
+    <string name="settings_backup_cdn_desc">將 vdownload.hembed.com 切換為 cdn77 備用節點</string>
+    <string name="settings_open_cf">手動開啟 Cloudflare 驗證頁</string>
+
+    <!-- Cloudflare -->
+    <string name="cf_title">Cloudflare 安全驗證</string>
+    <string name="cf_subtitle">請在下方完成人機驗證，通過後自動同步 Cookie 返回</string>
+</resources>

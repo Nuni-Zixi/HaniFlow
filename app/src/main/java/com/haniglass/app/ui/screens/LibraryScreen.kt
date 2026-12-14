@@ -1,7 +1,6 @@
 package com.haniglass.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,10 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.ui.components.GlassVideoCard
 import com.haniglass.app.ui.glass.GlassIcons
@@ -46,7 +47,8 @@ import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
-import com.haniglass.app.ui.glass.LocalGlassConfig
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.util.Locale
 
 @Composable
@@ -56,19 +58,138 @@ fun LibraryScreen(
 ) {
     val favorites by prefs.favorites.collectAsState()
     val history by prefs.history.collectAsState()
-    val accent = LocalGlassConfig.current.accent.primary
-    var tabIndex by remember { mutableIntStateOf(0) } // 0=本地收藏, 1=观看历史
+    val cs = MaterialTheme.colorScheme
+    val pageBackdrop = rememberLayerBackdrop()
+    var tabIndex by remember { mutableIntStateOf(0) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-    ) {
-        // 顶部分段液态胶囊
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(pageBackdrop),
+        ) {
+            if (tabIndex == 0) {
+                if (favorites.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.library_favorites_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 112.dp, bottom = 112.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(favorites, key = { "fav_${it.videoCode}" }) { item ->
+                            GlassVideoCard(
+                                item = item,
+                                onClick = { onOpenVideo(item.videoCode) },
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (history.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.library_history_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 112.dp, bottom = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(history, key = { "his_${it.videoCode}" }) { entry ->
+                            val progress = if (entry.durationMs > 0L) {
+                                (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            LiquidGlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { onOpenVideo(entry.videoCode) },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(126.dp)
+                                            .aspectRatio(16f / 10f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(cs.surfaceVariant),
+                                    ) {
+                                        AsyncImage(
+                                            model = entry.coverUrl,
+                                            contentDescription = entry.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { progress },
+                                            color = cs.primary,
+                                            trackColor = Color.White.copy(alpha = 0.25f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                                .align(Alignment.BottomCenter),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = cs.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (entry.artist.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = entry.artist,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        val sec = (entry.positionMs / 1000L).coerceAtLeast(0L)
+                                        val timeStr = String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
+                                        Text(
+                                            text = stringResource(R.string.library_resume_at, timeStr),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 顶部悬浮真液态玻璃分段胶囊
         LiquidGlassCapsule(
             modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
+            backdrop = pageBackdrop,
             elevated = true,
         ) {
             Row(
@@ -80,14 +201,16 @@ fun LibraryScreen(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LiquidGlassChip(
-                        text = "收藏 (${favorites.size})",
+                        text = stringResource(R.string.library_favorites, favorites.size),
                         selected = tabIndex == 0,
+                        backdrop = null,
                         leadingIcon = GlassIcons.Heart,
                         onClick = { tabIndex = 0 },
                     )
                     LiquidGlassChip(
-                        text = "历史 (${history.size})",
+                        text = stringResource(R.string.library_history, history.size),
                         selected = tabIndex == 1,
+                        backdrop = null,
                         leadingIcon = GlassIcons.History,
                         onClick = { tabIndex = 1 },
                     )
@@ -95,122 +218,11 @@ fun LibraryScreen(
                 if (tabIndex == 1 && history.isNotEmpty()) {
                     LiquidGlassIconButton(
                         icon = GlassIcons.Delete,
-                        contentDescription = "清空历史",
+                        contentDescription = stringResource(R.string.action_delete),
                         onClick = { prefs.clearHistory() },
+                        backdrop = null,
                         size = 34.dp,
                     )
-                }
-            }
-        }
-
-        if (tabIndex == 0) {
-            if (favorites.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "还没有收藏任何影片",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.6f),
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(favorites, key = { "fav_${it.videoCode}" }) { item ->
-                        GlassVideoCard(
-                            item = item,
-                            onClick = { onOpenVideo(item.videoCode) },
-                        )
-                    }
-                }
-            }
-        } else {
-            if (history.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "暂无观看历史，播放影片后自动记录断点",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.6f),
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(history, key = { "his_${it.videoCode}" }) { entry ->
-                        val progress = if (entry.durationMs > 0L) {
-                            (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        LiquidGlassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { onOpenVideo(entry.videoCode) },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(126.dp)
-                                        .aspectRatio(16f / 10f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF101828)),
-                                ) {
-                                    AsyncImage(
-                                        model = entry.coverUrl,
-                                        contentDescription = entry.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                    LinearProgressIndicator(
-                                        progress = { progress },
-                                        color = accent,
-                                        trackColor = Color.White.copy(alpha = 0.25f),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(3.dp)
-                                            .align(Alignment.BottomCenter),
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color.White,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (entry.artist.isNotBlank()) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = entry.artist,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.64f),
-                                        )
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    val sec = (entry.positionMs / 1000L).coerceAtLeast(0L)
-                                    Text(
-                                        text = String.format(Locale.US, "续播进度 %02d:%02d", sec / 60, sec % 60),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = accent,
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }

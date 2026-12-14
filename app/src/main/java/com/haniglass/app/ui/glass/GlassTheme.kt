@@ -1,85 +1,86 @@
 package com.haniglass.app.ui.glass
 
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.Backdrop
 
-/**
- * 液态玻璃渲染性能档位：
- * - [ECO]：零实时模糊，纯多层高光边框 + 半透明折射渐变（极低 GPU 占用，120fps 无压力）
- * - [BALANCED]：浮动导航/顶栏/弹层启用轻量毛玻璃，滚动列表卡片保持零模糊晶透玻璃
- * - [ULTRA_AGSL]：Android 13+ 启用 AGSL RuntimeShader 液态折射高光 + 浮动层实时柔光
- */
-enum class LiquidGlassQuality(val label: String, val desc: String) {
-    ECO("省电晶体", "零模糊高光玻璃，最低 GPU/电量开销"),
-    BALANCED("轻量液态", "浮动栏柔光 + 列表零模糊，流畅均衡"),
-    ULTRA_AGSL("极致液态 (AGSL)", "Android 13+ 硬件着色器折射高光"),
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
 }
 
-enum class GlassAccent(
-    val label: String,
-    val primary: Color,
-    val secondary: Color,
-    val orbA: Color,
-    val orbB: Color,
-    val orbC: Color,
-    val baseBg: Color,
-) {
-    SAKURA(
-        label = "樱雾粉晶",
-        primary = Color(0xFFFF7EB6),
-        secondary = Color(0xFF7DD3FC),
-        orbA = Color(0xFF831843),
-        orbB = Color(0xFF1E3A8A),
-        orbC = Color(0xFF4C1D95),
-        baseBg = Color(0xFF070812),
-    ),
-    AURORA(
-        label = "极光冰蓝",
-        primary = Color(0xFF60A5FA),
-        secondary = Color(0xFF34D399),
-        orbA = Color(0xFF0C4A6E),
-        orbB = Color(0xFF312E81),
-        orbC = Color(0xFF064E3B),
-        baseBg = Color(0xFF050A14),
-    ),
-    AMETHYST(
-        label = "紫晶霓光",
-        primary = Color(0xFFC084FC),
-        secondary = Color(0xFFF472B6),
-        orbA = Color(0xFF581C87),
-        orbB = Color(0xFF1E1B4B),
-        orbC = Color(0xFF701A75),
-        baseBg = Color(0xFF080614),
-    ),
-    OBSIDIAN(
-        label = "曜石清透",
-        primary = Color(0xFFE2E8F0),
-        secondary = Color(0xFF94A3B8),
-        orbA = Color(0xFF1E293B),
-        orbB = Color(0xFF0F172A),
-        orbC = Color(0xFF334155),
-        baseBg = Color(0xFF05070B),
-    ),
+/**
+ * 真实液态玻璃（Kyant0 Backdrop）光学渲染档位：
+ * - [FULL]：实时背景采样 + 透镜折射 + 色散 + 深度折射 + 磨砂模糊 + 动态高光与投影
+ * - [BALANCED]：实时背景采样 + 透镜折射 + 磨砂模糊 + 动态高光与投影（关闭色散降低开销）
+ * - [ECO]：实时背景磨砂模糊 + 轻高光描边（关闭透镜形变，最低 GPU 负载）
+ */
+enum class LiquidGlassQuality {
+    FULL,
+    BALANCED,
+    ECO,
 }
 
 @Immutable
 data class GlassConfig(
-    val quality: LiquidGlassQuality = LiquidGlassQuality.BALANCED,
-    val accent: GlassAccent = GlassAccent.SAKURA,
-    val glassAlpha: Float = 0.14f,
-    val animateBackdrop: Boolean = false, // 默认静态环境光，减少空闲帧 GPU 唤醒
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val quality: LiquidGlassQuality = LiquidGlassQuality.FULL,
 )
 
 val LocalGlassConfig = staticCompositionLocalOf { GlassConfig() }
+val LocalIsDarkTheme = staticCompositionLocalOf { true }
+val LocalBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+private val FallbackLightColors = lightColorScheme(
+    primary = Color(0xFF3F5F90),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD6E3FF),
+    onPrimaryContainer = Color(0xFF001B3E),
+    secondary = Color(0xFF555F71),
+    onSecondary = Color(0xFFFFFFFF),
+    background = Color(0xFFF6F8FC),
+    onBackground = Color(0xFF191C20),
+    surface = Color(0xFFF6F8FC),
+    onSurface = Color(0xFF191C20),
+    surfaceVariant = Color(0xFFE0E2EC),
+    onSurfaceVariant = Color(0xFF44474E),
+    outline = Color(0xFF74777F),
+    outlineVariant = Color(0xFFC4C6D0),
+)
+
+private val FallbackDarkColors = darkColorScheme(
+    primary = Color(0xFFA9C7FF),
+    onPrimary = Color(0xFF0A305F),
+    primaryContainer = Color(0xFF264777),
+    onPrimaryContainer = Color(0xFFD6E3FF),
+    secondary = Color(0xFFBDC7DC),
+    onSecondary = Color(0xFF283141),
+    background = Color(0xFF0F1218),
+    onBackground = Color(0xFFE2E2E9),
+    surface = Color(0xFF0F1218),
+    onSurface = Color(0xFFE2E2E9),
+    surfaceVariant = Color(0xFF222630),
+    onSurfaceVariant = Color(0xFFC4C6D0),
+    outline = Color(0xFF8E9099),
+    outlineVariant = Color(0xFF3E424C),
+)
 
 private val GlassTypography = Typography(
     headlineSmall = TextStyle(
@@ -125,24 +126,27 @@ fun HaniGlassTheme(
     config: GlassConfig,
     content: @Composable () -> Unit,
 ) {
-    val scheme = darkColorScheme(
-        primary = config.accent.primary,
-        onPrimary = Color(0xFF0A0D16),
-        secondary = config.accent.secondary,
-        onSecondary = Color(0xFF0A0D16),
-        background = config.accent.baseBg,
-        onBackground = Color(0xFFF8FAFC),
-        surface = Color(0xFF0E1322),
-        onSurface = Color(0xFFF1F5F9),
-        surfaceVariant = Color(0xFF1A2236),
-        onSurfaceVariant = Color(0xFFB6C2D9),
-        outline = Color(0x40FFFFFF),
-        error = Color(0xFFFB7185),
-    )
+    val context = LocalContext.current
+    val darkTheme = when (config.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
 
-    CompositionLocalProvider(LocalGlassConfig provides config) {
+    val colorScheme = when {
+        config.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> FallbackDarkColors
+        else -> FallbackLightColors
+    }
+
+    CompositionLocalProvider(
+        LocalGlassConfig provides config,
+        LocalIsDarkTheme provides darkTheme,
+    ) {
         MaterialTheme(
-            colorScheme = scheme,
+            colorScheme = colorScheme,
             typography = GlassTypography,
             content = content,
         )

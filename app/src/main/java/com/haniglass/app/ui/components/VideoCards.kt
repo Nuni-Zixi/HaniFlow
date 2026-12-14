@@ -26,17 +26,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.haniglass.app.R
 import com.haniglass.app.data.HomeBanner
 import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
 import com.haniglass.app.ui.glass.LiquidGlassSurface
-import com.haniglass.app.ui.glass.LocalGlassConfig
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 @Composable
 fun HeroGlassBanner(
@@ -44,35 +47,41 @@ fun HeroGlassBanner(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = LocalGlassConfig.current.accent.primary
-    LiquidGlassSurface(
+    val bannerBackdrop = rememberLayerBackdrop()
+    val cs = MaterialTheme.colorScheme
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .aspectRatio(16f / 9.2f)
+            .clip(RoundedCornerShape(26.dp))
             .clickable(enabled = banner.videoCode != null, onClick = onClick),
-        shape = RoundedCornerShape(26.dp),
-        elevated = true,
-        borderAlpha = 0.45f,
     ) {
-        AsyncImage(
-            model = banner.picUrl,
-            contentDescription = banner.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-
+        // 被液态玻璃角标实时折射的背景图
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.45f to Color(0x33070A14),
-                        1.0f to Color(0xE6070A14),
+                .layerBackdrop(bannerBackdrop),
+        ) {
+            AsyncImage(
+                model = banner.picUrl,
+                contentDescription = banner.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.45f to Color(0x33000000),
+                            1.0f to Color(0xD9000000),
+                        ),
                     ),
-                ),
-        )
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -81,8 +90,11 @@ fun HeroGlassBanner(
                 .padding(16.dp),
         ) {
             LiquidGlassCapsule(
+                backdrop = bannerBackdrop,
                 elevated = false,
-                tint = accent.copy(alpha = 0.30f),
+                tint = cs.primary.copy(alpha = 0.28f),
+                refractionHeight = 8.dp,
+                refractionAmount = 16.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -96,7 +108,7 @@ fun HeroGlassBanner(
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "精选推荐",
+                        text = stringResource(R.string.featured_badge),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                     )
@@ -116,7 +128,7 @@ fun HeroGlassBanner(
                 Text(
                     text = banner.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = Color.White.copy(alpha = 0.82f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -131,6 +143,7 @@ fun GlassVideoCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     LiquidGlassCard(
         modifier = modifier,
         cornerRadius = 18.dp,
@@ -142,7 +155,7 @@ fun GlassVideoCard(
                     .fillMaxWidth()
                     .aspectRatio(if (item.isSimplified) 0.72f else 16f / 10f)
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                    .background(Color(0xFF101828)),
+                    .background(cs.surfaceVariant),
             ) {
                 AsyncImage(
                     model = item.coverUrl,
@@ -150,15 +163,14 @@ fun GlassVideoCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                // 底部微暗渐变，确保时长/播放量角标高对比度可读
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(42.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color(0xCC060912)),
+                                listOf(Color.Transparent, Color(0xBD000000)),
                             ),
                         ),
                 )
@@ -168,7 +180,7 @@ fun GlassVideoCard(
                             .align(Alignment.BottomEnd)
                             .padding(6.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xA6080D1A))
+                            .background(Color(0xA6000000))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -184,13 +196,13 @@ fun GlassVideoCard(
                             .align(Alignment.BottomStart)
                             .padding(6.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x8A080D1A))
+                            .background(Color(0x8A000000))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = item.views,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = Color.White.copy(alpha = 0.92f),
                             maxLines = 1,
                         )
                     }
@@ -206,7 +218,7 @@ fun GlassVideoCard(
                     text = item.title,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White,
+                    color = cs.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     minLines = 2,
@@ -219,7 +231,7 @@ fun GlassVideoCard(
                     Text(
                         text = meta,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.62f),
+                        color = cs.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -231,10 +243,10 @@ fun GlassVideoCard(
 
 @Composable
 fun GlassLoadingBox(
-    text: String = "正在加载晶透视界...",
+    text: String = stringResource(R.string.loading_default),
     modifier: Modifier = Modifier,
 ) {
-    val accent = LocalGlassConfig.current.accent.primary
+    val cs = MaterialTheme.colorScheme
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -248,7 +260,7 @@ fun GlassLoadingBox(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 CircularProgressIndicator(
-                    color = accent,
+                    color = cs.primary,
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.size(30.dp),
                 )
@@ -256,7 +268,7 @@ fun GlassLoadingBox(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.85f),
+                    color = cs.onSurface,
                 )
             }
         }
@@ -270,7 +282,7 @@ fun GlassErrorPanel(
     onOpenCf: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val accent = LocalGlassConfig.current.accent.primary
+    val cs = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -289,43 +301,43 @@ fun GlassErrorPanel(
                 Icon(
                     imageVector = GlassIcons.Shield,
                     contentDescription = null,
-                    tint = accent,
+                    tint = cs.primary,
                     modifier = Modifier.size(36.dp),
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "内容获取受阻",
+                    text = stringResource(R.string.error_title),
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = cs.onSurface,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = message,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = cs.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LiquidGlassCapsule(
                         modifier = Modifier.clickable(onClick = onRetry),
-                        tint = accent.copy(alpha = 0.32f),
+                        tint = cs.primaryContainer.copy(alpha = 0.85f),
                     ) {
                         Text(
-                            text = "重新加载",
+                            text = stringResource(R.string.action_retry),
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
+                            color = cs.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                         )
                     }
                     if (onOpenCf != null) {
                         LiquidGlassCapsule(
                             modifier = Modifier.clickable(onClick = onOpenCf),
-                            tint = Color(0x661C253D),
+                            tint = cs.secondaryContainer.copy(alpha = 0.85f),
                         ) {
                             Text(
-                                text = "CF 验证",
+                                text = stringResource(R.string.action_cf_verify),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
+                                color = cs.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                             )
                         }

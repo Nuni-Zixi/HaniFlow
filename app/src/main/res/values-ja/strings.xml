@@ -1,0 +1,137 @@
+<resources>
+    <string name="app_name">HaniGlass</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">ホーム</string>
+    <string name="tab_search">検索</string>
+    <string name="tab_library">ライブラリ</string>
+    <string name="tab_settings">設定</string>
+
+    <!-- Common -->
+    <string name="action_back">戻る</string>
+    <string name="action_close">閉じる</string>
+    <string name="action_search">検索</string>
+    <string name="action_refresh">更新</string>
+    <string name="action_more">もっと見る</string>
+    <string name="action_retry">再試行</string>
+    <string name="action_clear">クリア</string>
+    <string name="action_delete">削除</string>
+    <string name="featured_badge">おすすめ</string>
+    <string name="loading_default">読み込み中…</string>
+    <string name="loading_home">hanime1.me に接続中…</string>
+    <string name="loading_search">検索中…</string>
+    <string name="loading_video">動画情報とストリームを解析中…</string>
+    <string name="error_title">読み込みエラー</string>
+    <string name="error_network_default">接続に失敗しました。ミラー変更または Cloudflare 認証をお試しください</string>
+    <string name="action_cf_verify">CF 認証</string>
+
+    <!-- Home / Search Filters -->
+    <string name="search_placeholder">作品名・作者・タグを検索…</string>
+    <string name="search_empty">一致する動画が見つかりませんでした</string>
+    <string name="search_load_more">さらに読み込む（%1$d / %2$d ページ）</string>
+    <string name="genre_all">すべて</string>
+    <string name="genre_hentai">裏番</string>
+    <string name="genre_short">ショート</string>
+    <string name="genre_motion">Motion</string>
+    <string name="genre_3dcg">3DCG</string>
+    <string name="genre_25d">2.5D</string>
+    <string name="genre_2d">2Dアニメ</string>
+    <string name="genre_ai">AI生成</string>
+    <string name="genre_mmd">MMD</string>
+    <string name="genre_cosplay">Cosplay</string>
+
+    <string name="sort_default">標準</string>
+    <string name="sort_latest_release">新作順</string>
+    <string name="sort_latest_upload">新着順</string>
+    <string name="sort_daily_rank">日間ランキング</string>
+    <string name="sort_weekly_rank">週間ランキング</string>
+    <string name="sort_monthly_rank">月間ランキング</string>
+    <string name="sort_most_views">再生回数順</string>
+
+    <!-- Library -->
+    <string name="library_favorites">お気に入り (%1$d)</string>
+    <string name="library_history">履歴 (%1$d)</string>
+    <string name="library_favorites_empty">お気に入りはまだありません</string>
+    <string name="library_history_empty">再生履歴はありません。再生位置は自動保存されます</string>
+    <string name="library_resume_at">続きから %1$s</string>
+
+    <!-- Video & Player -->
+    <string name="player_preparing">MPV ハードウェアデコーダを準備中…</string>
+    <string name="player_buffering">バッファリング中…</string>
+    <string name="player_retry">再生を再試行</string>
+    <string name="player_quality">画質選択</string>
+    <string name="player_speed">再生速度</string>
+    <string name="player_anime4k_live">Anime4K リアルタイム注入</string>
+    <string name="player_anime4k_live_desc">再読み込みなしで GLSL シェーダーを即時切替</string>
+    <string name="player_manage_plugins">外部 .glsl プラグインを管理 →</string>
+    <string name="video_views_fmt">再生 %1$s</string>
+    <string name="video_tab_details">シリーズ・関連</string>
+    <string name="video_tab_comments">コメント</string>
+    <string name="video_tab_comments_count">コメント (%1$d)</string>
+    <string name="video_series_default">シリーズ動画</string>
+    <string name="video_related">関連動画</string>
+    <string name="video_comments_empty">コメントはまだありません</string>
+    <string name="video_comments_loading">コメントを読み込み中…</string>
+
+    <!-- Anime4K Presets -->
+    <string name="a4k_preset_off_name">オフ</string>
+    <string name="a4k_preset_off_desc">オリジナル画質出力（追加 GPU 負荷ゼロ）</string>
+    <string name="a4k_preset_eco_name">超軽量 (省電力)</string>
+    <string name="a4k_preset_eco_desc">ハイライト保護 + CNN-S 修復で低発熱・高フレームレート</string>
+    <string name="a4k_preset_lite_name">バランス (Mode A+A)</string>
+    <string name="a4k_preset_lite_desc">モバイル推奨の輪郭強調＆2倍超解像パイプライン</string>
+    <string name="a4k_preset_hq_name">高画質 (Mode A)</string>
+    <string name="a4k_preset_hq_desc">VL CNN 修復＆2倍超解像（ハイエンド GPU 向け）</string>
+    <string name="a4k_preset_custom_name">カスタムチェーン</string>
+    <string name="a4k_preset_custom_desc">内蔵・外部 .glsl プラグインを自由に組み合わせ</string>
+
+    <!-- Settings -->
+    <string name="settings_title">プラグインと設定</string>
+    <string name="settings_sec_anime4k">Anime4K シェーダープラグイン注入</string>
+    <string name="settings_anime4k_desc">libmpv GLSL パイプラインで Anime4K v4 や外部 .glsl プラグインをリアルタイム注入します。</string>
+    <string name="settings_import_glsl">外部 .glsl プラグインをインポート</string>
+    <string name="settings_reset_chain">チェーンをリセット</string>
+    <string name="settings_custom_chain_title">カスタムチェーン（%1$d ノード・上から順に実行）</string>
+    <string name="settings_shader_builtin">内蔵</string>
+    <string name="settings_shader_external">外部</string>
+    <string name="toast_shader_imported">プラグインを注入しました：%1$s</string>
+    <string name="toast_shader_import_failed">インポート失敗：%1$s</string>
+    <string name="toast_chain_reset">公式 A+A チェーンにリセットしました</string>
+
+    <string name="settings_sec_appearance">外観・ダイナミックカラー・Liquid Glass</string>
+    <string name="settings_theme_mode">テーマモード</string>
+    <string name="theme_system">システムに従う</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
+    <string name="settings_monet_title">モネ ダイナミックカラー (Material You)</string>
+    <string name="settings_monet_desc">Android 壁紙から配色を自動抽出（Android 12+）</string>
+    <string name="settings_glass_quality">Liquid Glass 光学屈折レベル</string>
+    <string name="glass_quality_full">フル屈折・光影</string>
+    <string name="glass_quality_full_desc">リアルタイム背景屈折 + 色収差 + ブラー + 鏡面ハイライト＆影</string>
+    <string name="glass_quality_balanced">ライト屈折</string>
+    <string name="glass_quality_balanced_desc">エッジ屈折と光影を維持し色収差を省いて負荷軽減</string>
+    <string name="glass_quality_eco">省電力フロスト</string>
+    <string name="glass_quality_eco_desc">リアルタイム背景ブラーと縁ハイライトのみ（最小負荷）</string>
+    <string name="settings_language">表示言語</string>
+    <string name="lang_system">システムに従う</string>
+
+    <string name="settings_sec_mpv">MPV ハードウェア再生</string>
+    <string name="settings_hwdec">ハードウェアデコード（Anime4K は mediacodec-copy 推奨）</string>
+    <string name="settings_default_quality">既定の画質</string>
+    <string name="settings_framedrop">高負荷時の自動フレームドロップ (framedrop=vo)</string>
+    <string name="settings_framedrop_desc">Anime4K 使用時も音ズレを防止</string>
+    <string name="settings_gpu_next">gpu-next レンダラーを有効化</string>
+    <string name="settings_gpu_next_desc">実験的な libplacebo バックエンド</string>
+    <string name="settings_deband">デバンドフィルター (Deband)</string>
+    <string name="settings_deband_desc">暗部のカラーバンディングを軽減（GPU負荷増）</string>
+
+    <string name="settings_sec_network">ネットワーク・ミラー</string>
+    <string name="settings_mirror_domain">ドメイン</string>
+    <string name="settings_backup_cdn">予備メディア CDN を使用</string>
+    <string name="settings_backup_cdn_desc">vdownload.hembed.com を cdn77 予備ノードへ切替</string>
+    <string name="settings_open_cf">Cloudflare 認証画面を開く</string>
+
+    <!-- Cloudflare -->
+    <string name="cf_title">Cloudflare セキュリティ認証</string>
+    <string name="cf_subtitle">認証を完了すると Cookie が自動同期されて戻ります</string>
+</resources>

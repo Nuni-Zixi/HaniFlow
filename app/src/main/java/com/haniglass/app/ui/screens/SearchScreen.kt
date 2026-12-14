@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,13 +36,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haniglass.app.R
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.SearchFilter
 import com.haniglass.app.data.VideoItem
@@ -54,30 +55,31 @@ import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
-import com.haniglass.app.ui.glass.LocalGlassConfig
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 
-private val SEARCH_GENRES = listOf(
-    "" to "全部",
-    "裏番" to "里番",
-    "泡麵番" to "泡面番",
-    "Motion Anime" to "Motion",
-    "3DCG" to "3DCG",
-    "2.5D" to "2.5D",
-    "2D動畫" to "2D",
-    "AI生成" to "AI",
-    "MMD" to "MMD",
-    "Cosplay" to "Cosplay",
+private val SEARCH_GENRE_RES = listOf(
+    "" to R.string.genre_all,
+    "裏番" to R.string.genre_hentai,
+    "泡麵番" to R.string.genre_short,
+    "Motion Anime" to R.string.genre_motion,
+    "3DCG" to R.string.genre_3dcg,
+    "2.5D" to R.string.genre_25d,
+    "2D動畫" to R.string.genre_2d,
+    "AI生成" to R.string.genre_ai,
+    "MMD" to R.string.genre_mmd,
+    "Cosplay" to R.string.genre_cosplay,
 )
 
-private val SEARCH_SORTS = listOf(
-    "" to "默认排序",
-    "最新上市" to "最新上市",
-    "最新上傳" to "最新上传",
-    "本日排行" to "本日排行",
-    "本週排行" to "本周排行",
-    "本月排行" to "本月排行",
-    "觀看次數" to "最多观看",
+private val SEARCH_SORT_RES = listOf(
+    "" to R.string.sort_default,
+    "最新上市" to R.string.sort_latest_release,
+    "最新上傳" to R.string.sort_latest_upload,
+    "本日排行" to R.string.sort_daily_rank,
+    "本週排行" to R.string.sort_weekly_rank,
+    "本月排行" to R.string.sort_monthly_rank,
+    "觀看次數" to R.string.sort_most_views,
 )
 
 @Composable
@@ -86,9 +88,11 @@ fun SearchScreen(
     initialFilter: SearchFilter,
     onOpenVideo: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
-    val accent = LocalGlassConfig.current.accent.primary
+    val cs = MaterialTheme.colorScheme
+    val pageBackdrop = rememberLayerBackdrop()
 
     var queryText by remember(initialFilter) { mutableStateOf(initialFilter.query) }
     var selectedGenre by remember(initialFilter) { mutableStateOf(initialFilter.genre) }
@@ -125,7 +129,7 @@ fun SearchScreen(
                     isLoadingMore = false
                 }
                 .onFailure { err ->
-                    errorMsg = err.message ?: "搜索请求失败"
+                    errorMsg = err.message ?: context.getString(R.string.error_network_default)
                     isLoading = false
                     isLoadingMore = false
                 }
@@ -137,142 +141,14 @@ fun SearchScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+        // 底层内容流：供悬浮搜索液态玻璃胶囊实时折射
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .layerBackdrop(pageBackdrop),
         ) {
-            // 悬浮液态搜索输入框
-            LiquidGlassCapsule(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                elevated = true,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = GlassIcons.Search,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (queryText.isEmpty()) {
-                            Text(
-                                text = "搜索番剧、作者、标签...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.5f),
-                            )
-                        }
-                        BasicTextField(
-                            value = queryText,
-                            onValueChange = { queryText = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                            cursorBrush = SolidColor(accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    keyboard?.hide()
-                                    executeSearch(1, append = false)
-                                },
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (queryText.isNotEmpty() || selectedTag.isNotEmpty()) {
-                        LiquidGlassIconButton(
-                            icon = GlassIcons.Close,
-                            contentDescription = "清除",
-                            onClick = {
-                                queryText = ""
-                                selectedTag = ""
-                                executeSearch(1, append = false)
-                            },
-                            size = 30.dp,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    LiquidGlassCapsule(
-                        modifier = Modifier.clickable {
-                            keyboard?.hide()
-                            executeSearch(1, append = false)
-                        },
-                        elevated = false,
-                        tint = accent.copy(alpha = 0.30f),
-                    ) {
-                        Text(
-                            text = "搜索",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-
-            // 当前标签提示
-            if (selectedTag.isNotBlank()) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LiquidGlassChip(
-                        text = "# $selectedTag  ×",
-                        selected = true,
-                        onClick = {
-                            selectedTag = ""
-                            executeSearch(1, append = false)
-                        },
-                    )
-                }
-            }
-
-            // 类型筛选条
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(SEARCH_GENRES, key = { "g_${it.first}" }) { (param, label) ->
-                    LiquidGlassChip(
-                        text = label,
-                        selected = selectedGenre == param,
-                        onClick = {
-                            selectedGenre = param
-                            executeSearch(1, append = false)
-                        },
-                    )
-                }
-            }
-
-            // 排序筛选条
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(SEARCH_SORTS, key = { "s_${it.first}" }) { (param, label) ->
-                    LiquidGlassChip(
-                        text = label,
-                        selected = selectedSort == param,
-                        onClick = {
-                            selectedSort = param
-                            executeSearch(1, append = false)
-                        },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            // 搜索结果网格
             when {
-                isLoading && items.isEmpty() -> GlassLoadingBox("正在搜索...")
+                isLoading && items.isEmpty() -> GlassLoadingBox(stringResource(R.string.loading_search))
                 errorMsg != null && items.isEmpty() -> GlassErrorPanel(
                     message = errorMsg.orEmpty(),
                     onRetry = { executeSearch(1, append = false) },
@@ -282,9 +158,9 @@ fun SearchScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "未找到匹配视频",
+                        text = stringResource(R.string.search_empty),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = cs.onSurfaceVariant,
                     )
                 }
                 else -> {
@@ -294,7 +170,7 @@ fun SearchScreen(
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = 8.dp,
+                            top = if (selectedTag.isNotBlank()) 228.dp else 190.dp,
                             bottom = 112.dp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -317,7 +193,7 @@ fun SearchScreen(
                                 ) {
                                     if (isLoadingMore) {
                                         CircularProgressIndicator(
-                                            color = accent,
+                                            color = cs.primary,
                                             strokeWidth = 2.dp,
                                             modifier = Modifier.size(26.dp),
                                         )
@@ -326,12 +202,13 @@ fun SearchScreen(
                                             modifier = Modifier.clickable {
                                                 executeSearch(currentPage + 1, append = true)
                                             },
-                                            tint = accent.copy(alpha = 0.25f),
+                                            backdrop = null,
+                                            tint = cs.primaryContainer,
                                         ) {
                                             Text(
-                                                text = "加载更多（第 $currentPage / $maxPage 页）",
+                                                text = stringResource(R.string.search_load_more, currentPage, maxPage),
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = Color.White,
+                                                color = cs.onPrimaryContainer,
                                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                                             )
                                         }
@@ -340,6 +217,142 @@ fun SearchScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 顶部悬浮真液态玻璃搜索栏与筛选条
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding(),
+        ) {
+            LiquidGlassCapsule(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                backdrop = pageBackdrop,
+                elevated = true,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = GlassIcons.Search,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (queryText.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_placeholder),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        BasicTextField(
+                            value = queryText,
+                            onValueChange = { queryText = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = cs.onSurface, fontSize = 15.sp),
+                            cursorBrush = SolidColor(cs.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboard?.hide()
+                                    executeSearch(1, append = false)
+                                },
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (queryText.isNotEmpty() || selectedTag.isNotEmpty()) {
+                        LiquidGlassIconButton(
+                            icon = GlassIcons.Close,
+                            contentDescription = stringResource(R.string.action_clear),
+                            onClick = {
+                                queryText = ""
+                                selectedTag = ""
+                                executeSearch(1, append = false)
+                            },
+                            backdrop = null,
+                            size = 30.dp,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    LiquidGlassCapsule(
+                        modifier = Modifier.clickable {
+                            keyboard?.hide()
+                            executeSearch(1, append = false)
+                        },
+                        backdrop = null,
+                        elevated = false,
+                        tint = cs.primaryContainer,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_search),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+
+            if (selectedTag.isNotBlank()) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LiquidGlassChip(
+                        text = "# $selectedTag  ×",
+                        selected = true,
+                        backdrop = pageBackdrop,
+                        onClick = {
+                            selectedTag = ""
+                            executeSearch(1, append = false)
+                        },
+                    )
+                }
+            }
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(SEARCH_GENRE_RES, key = { "g_${it.first}" }) { (param, labelRes) ->
+                    LiquidGlassChip(
+                        text = stringResource(labelRes),
+                        selected = selectedGenre == param,
+                        backdrop = pageBackdrop,
+                        onClick = {
+                            selectedGenre = param
+                            executeSearch(1, append = false)
+                        },
+                    )
+                }
+            }
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(SEARCH_SORT_RES, key = { "s_${it.first}" }) { (param, labelRes) ->
+                    LiquidGlassChip(
+                        text = stringResource(labelRes),
+                        selected = selectedSort == param,
+                        backdrop = pageBackdrop,
+                        onClick = {
+                            selectedSort = param
+                            executeSearch(1, append = false)
+                        },
+                    )
                 }
             }
         }

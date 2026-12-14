@@ -2,9 +2,9 @@ package com.haniglass.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.haniglass.app.ui.glass.GlassAccent
 import com.haniglass.app.ui.glass.GlassConfig
 import com.haniglass.app.ui.glass.LiquidGlassQuality
+import com.haniglass.app.ui.glass.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,7 +24,7 @@ object HanimeMirrors {
 }
 
 data class PlayerSettings(
-    val hwdec: String = "mediacodec-copy", // mediacodec-copy 支持 Anime4K GLSL 着色器管线
+    val hwdec: String = "mediacodec-copy",
     val gpuNext: Boolean = false,
     val framedrop: Boolean = true,
     val deband: Boolean = false,
@@ -63,7 +63,6 @@ class AppPrefs(context: Context) {
     private val _history = MutableStateFlow(loadHistory())
     val history: StateFlow<List<WatchHistoryEntry>> = _history.asStateFlow()
 
-    // Anime4K 插件配置
     var anime4kPresetId: String
         get() = sp.getString("anime4k_preset", "lite") ?: "lite"
         set(value) = sp.edit().putString("anime4k_preset", value).apply()
@@ -73,15 +72,13 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putString("anime4k_custom_chain", value).apply()
 
     private fun loadGlassConfig(): GlassConfig {
-        val qName = sp.getString("glass_quality", LiquidGlassQuality.BALANCED.name)
-        val aName = sp.getString("glass_accent", GlassAccent.SAKURA.name)
+        val tmName = sp.getString("theme_mode", ThemeMode.SYSTEM.name)
+        val qName = sp.getString("glass_quality", LiquidGlassQuality.FULL.name)
         return GlassConfig(
+            themeMode = ThemeMode.entries.firstOrNull { it.name == tmName } ?: ThemeMode.SYSTEM,
+            dynamicColor = sp.getBoolean("dynamic_color", true),
             quality = LiquidGlassQuality.entries.firstOrNull { it.name == qName }
-                ?: LiquidGlassQuality.BALANCED,
-            accent = GlassAccent.entries.firstOrNull { it.name == aName }
-                ?: GlassAccent.SAKURA,
-            glassAlpha = sp.getFloat("glass_alpha", 0.14f),
-            animateBackdrop = sp.getBoolean("glass_animate_bg", false),
+                ?: LiquidGlassQuality.FULL,
         )
     }
 
@@ -89,10 +86,9 @@ class AppPrefs(context: Context) {
         val next = transform(_glassConfig.value)
         _glassConfig.value = next
         sp.edit()
+            .putString("theme_mode", next.themeMode.name)
+            .putBoolean("dynamic_color", next.dynamicColor)
             .putString("glass_quality", next.quality.name)
-            .putString("glass_accent", next.accent.name)
-            .putFloat("glass_alpha", next.glassAlpha)
-            .putBoolean("glass_animate_bg", next.animateBackdrop)
             .apply()
     }
 
@@ -153,9 +149,6 @@ class AppPrefs(context: Context) {
         saveFavorites(current)
         return added
     }
-
-    fun isFavorite(videoCode: String): Boolean =
-        _favorites.value.any { it.videoCode == videoCode }
 
     private fun loadFavorites(): List<VideoItem> {
         val raw = sp.getString("local_favorites", "[]") ?: "[]"

@@ -3,7 +3,6 @@ package com.haniglass.app.ui.screens
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -56,13 +55,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
+import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.VideoComment
@@ -71,6 +71,7 @@ import com.haniglass.app.data.VideoItem
 import com.haniglass.app.data.VideoStream
 import com.haniglass.app.player.Anime4KPluginManager
 import com.haniglass.app.player.MpvPlayerEngine
+import com.haniglass.app.player.PlayerState
 import com.haniglass.app.player.rememberMovableMpvSurface
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
@@ -81,7 +82,9 @@ import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
-import com.haniglass.app.ui.glass.LocalGlassConfig
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -89,6 +92,22 @@ import java.util.Locale
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
 private enum class PlayerDrawer { NONE, ANIME4K, QUALITY, SPEED }
+
+fun anime4kPresetLabelRes(presetId: String): Int = when (presetId) {
+    "off" -> R.string.a4k_preset_off_name
+    "ultralite" -> R.string.a4k_preset_eco_name
+    "lite" -> R.string.a4k_preset_lite_name
+    "quality" -> R.string.a4k_preset_hq_name
+    else -> R.string.a4k_preset_custom_name
+}
+
+fun anime4kPresetDescRes(presetId: String): Int = when (presetId) {
+    "off" -> R.string.a4k_preset_off_desc
+    "ultralite" -> R.string.a4k_preset_eco_desc
+    "lite" -> R.string.a4k_preset_lite_desc
+    "quality" -> R.string.a4k_preset_hq_desc
+    else -> R.string.a4k_preset_custom_desc
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -105,7 +124,8 @@ fun VideoScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
-    val accent = LocalGlassConfig.current.accent.primary
+    val cs = MaterialTheme.colorScheme
+    val playerBackdrop = rememberLayerBackdrop()
 
     val engine = remember(videoCode) { MpvPlayerEngine(context, prefs, anime4kManager) }
     val playerState by engine.state.collectAsState()
@@ -123,11 +143,10 @@ fun VideoScreen(
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var activeDrawer by remember { mutableStateOf(PlayerDrawer.NONE) }
-    var selectedInfoTab by remember(videoCode) { mutableIntStateOf(0) } // 0=简介与推荐 1=评论
+    var selectedInfoTab by remember(videoCode) { mutableIntStateOf(0) }
     var comments by remember(videoCode) { mutableStateOf<List<VideoComment>>(emptyList()) }
     var commentsLoaded by remember(videoCode) { mutableStateOf(false) }
 
-    // 切换全屏时自动旋转屏幕 & 沉浸隐藏状态栏
     DisposableEffect(isFullscreen) {
         if (activity != null) {
             val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
@@ -144,7 +163,6 @@ fun VideoScreen(
         onDispose {}
     }
 
-    // 退出视频页时保存进度、还原屏幕方向并释放 MPV
     DisposableEffect(engine, videoCode) {
         onDispose {
             detail?.let { d ->
@@ -174,7 +192,6 @@ fun VideoScreen(
         }
     }
 
-    // 自动隐藏控制器
     LaunchedEffect(showControls, playerState.isPlaying, activeDrawer) {
         if (showControls && playerState.isPlaying && activeDrawer == PlayerDrawer.NONE) {
             delay(4000)
@@ -182,7 +199,6 @@ fun VideoScreen(
         }
     }
 
-    // 周期记录播放进度
     LaunchedEffect(detail, playerState.isPlaying) {
         while (playerState.isPlaying) {
             delay(6000)
@@ -230,7 +246,7 @@ fun VideoScreen(
                     }
                 }
                 .onFailure { err ->
-                    errorMsg = err.message ?: "无法加载视频详情"
+                    errorMsg = err.message ?: context.getString(R.string.error_network_default)
                     isLoading = false
                 }
         }
@@ -240,7 +256,6 @@ fun VideoScreen(
         loadVideoDetail()
     }
 
-    // 切换评论 Tab 时按需拉取评论
     LaunchedEffect(selectedInfoTab, videoCode) {
         if (selectedInfoTab == 1 && !commentsLoaded) {
             network.fetchComments(videoCode)
@@ -266,8 +281,12 @@ fun VideoScreen(
             .aspectRatio(16f / 9f)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // 播放器区域
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(cs.background),
+    ) {
+        // 播放器区域（底层 TextureView 接入 layerBackdrop 供 HUD 与 Anime4K 抽屉实时光学折射）
         Box(
             modifier = playerModifier
                 .background(Color.Black)
@@ -292,24 +311,34 @@ fun VideoScreen(
                     )
                 },
         ) {
-            movableSurface(Modifier.fillMaxSize())
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(playerBackdrop),
+            ) {
+                movableSurface(Modifier.fillMaxSize())
+            }
 
-            // 缓冲 / 准备中指示器
             if (playerState.isPreparing || playerState.isBuffering) {
                 Box(modifier = Modifier.align(Alignment.Center)) {
-                    LiquidGlassCapsule(tint = Color(0x88080D1A)) {
+                    LiquidGlassCapsule(
+                        backdrop = playerBackdrop,
+                        tint = Color(0x770A0E16),
+                    ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             CircularProgressIndicator(
-                                color = accent,
+                                color = cs.primary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = if (playerState.isPreparing) "MPV 硬件解码准备中..." else "缓冲中...",
+                                text = stringResource(
+                                    if (playerState.isPreparing) R.string.player_preparing else R.string.player_buffering,
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White,
                             )
@@ -318,10 +347,14 @@ fun VideoScreen(
                 }
             }
 
-            // 播放错误提示
             playerState.error?.let { pErr ->
                 Box(modifier = Modifier.align(Alignment.Center).padding(16.dp)) {
-                    LiquidGlassSurface(shape = RoundedCornerShape(18.dp), elevated = true) {
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        backdrop = playerBackdrop,
+                        elevated = true,
+                        tint = Color(0x990A0E16),
+                    ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -329,8 +362,9 @@ fun VideoScreen(
                             Text(pErr, color = Color.White, style = MaterialTheme.typography.bodySmall)
                             Spacer(Modifier.height(8.dp))
                             LiquidGlassChip(
-                                text = "重试播放",
+                                text = stringResource(R.string.player_retry),
                                 selected = true,
+                                backdrop = null,
                                 onClick = {
                                     selectedStream?.let { s ->
                                         engine.prepare(s.url, network.mediaHeaders(), playerState.positionMs)
@@ -342,7 +376,6 @@ fun VideoScreen(
                 }
             }
 
-            // 液态玻璃 HUD 播放控制层
             androidx.compose.animation.AnimatedVisibility(
                 visible = showControls,
                 enter = fadeIn(),
@@ -350,6 +383,7 @@ fun VideoScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 PlayerLiquidGlassHud(
+                    backdrop = playerBackdrop,
                     title = detail?.title.orEmpty(),
                     playerState = playerState,
                     activeQuality = selectedStream?.quality ?: "AUTO",
@@ -371,7 +405,6 @@ fun VideoScreen(
                 )
             }
 
-            // 右侧液态玻璃插件 / 画质 / 倍速抽屉
             androidx.compose.animation.AnimatedVisibility(
                 visible = activeDrawer != PlayerDrawer.NONE,
                 enter = fadeIn(),
@@ -383,11 +416,12 @@ fun VideoScreen(
             ) {
                 LiquidGlassSurface(
                     modifier = Modifier
-                        .width(236.dp)
+                        .width(244.dp)
                         .fillMaxHeight(),
                     shape = RoundedCornerShape(22.dp),
+                    backdrop = playerBackdrop,
                     elevated = true,
-                    tint = Color(0xCC0A1020),
+                    tint = Color(0x990A0E16),
                 ) {
                     LazyColumn(
                         contentPadding = PaddingValues(14.dp),
@@ -402,21 +436,23 @@ fun VideoScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "Anime4K 实时注入",
+                                            text = stringResource(R.string.player_anime4k_live),
                                             style = MaterialTheme.typography.titleMedium,
                                             color = Color.White,
                                         )
                                         LiquidGlassIconButton(
                                             icon = GlassIcons.Close,
-                                            contentDescription = "关闭",
+                                            contentDescription = stringResource(R.string.action_close),
                                             onClick = { activeDrawer = PlayerDrawer.NONE },
+                                            backdrop = null,
                                             size = 28.dp,
+                                            forceDarkSurface = true,
                                         )
                                     }
                                     Text(
-                                        text = "实时切换 GLSL 管线，无需重载视频",
+                                        text = stringResource(R.string.player_anime4k_live_desc),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.65f),
+                                        color = Color.White.copy(alpha = 0.72f),
                                     )
                                 }
                                 items(pluginState.presets, key = { it.id }) { preset ->
@@ -429,10 +465,9 @@ fun VideoScreen(
                                                 engine.injectCurrentAnime4KShaders()
                                             },
                                         shape = RoundedCornerShape(14.dp),
+                                        backdrop = null,
                                         elevated = selected,
-                                        tint = if (selected) accent.copy(alpha = 0.28f) else Color(0x44162038),
-                                        borderAlpha = if (selected) 0.65f else 0.24f,
-                                        useShader = false,
+                                        tint = if (selected) cs.primary.copy(alpha = 0.34f) else Color(0x441A202C),
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
                                             Row(
@@ -440,29 +475,31 @@ fun VideoScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                             ) {
                                                 Text(
-                                                    text = preset.name,
+                                                    text = stringResource(anime4kPresetLabelRes(preset.id)),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = Color.White,
                                                 )
                                                 Text(
                                                     text = preset.badge,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = accent,
+                                                    color = cs.primary,
                                                 )
                                             }
                                             Spacer(Modifier.height(2.dp))
                                             Text(
-                                                text = preset.description,
+                                                text = stringResource(anime4kPresetDescRes(preset.id)),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White.copy(alpha = 0.66f),
+                                                color = Color.White.copy(alpha = 0.70f),
                                             )
                                         }
                                     }
                                 }
                                 item {
                                     LiquidGlassChip(
-                                        text = "管理外部 .glsl 插件 →",
+                                        text = stringResource(R.string.player_manage_plugins),
                                         selected = false,
+                                        backdrop = null,
+                                        forceDarkSurface = true,
                                         onClick = {
                                             activeDrawer = PlayerDrawer.NONE
                                             isFullscreen = false
@@ -475,7 +512,7 @@ fun VideoScreen(
                             PlayerDrawer.QUALITY -> {
                                 item {
                                     Text(
-                                        text = "选择清晰度",
+                                        text = stringResource(R.string.player_quality),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = Color.White,
                                     )
@@ -485,6 +522,8 @@ fun VideoScreen(
                                     LiquidGlassChip(
                                         text = stream.quality,
                                         selected = selected,
+                                        backdrop = null,
+                                        forceDarkSurface = true,
                                         onClick = {
                                             selectedStream = stream
                                             engine.prepare(
@@ -501,7 +540,7 @@ fun VideoScreen(
                             PlayerDrawer.SPEED -> {
                                 item {
                                     Text(
-                                        text = "播放倍速",
+                                        text = stringResource(R.string.player_speed),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = Color.White,
                                     )
@@ -510,6 +549,8 @@ fun VideoScreen(
                                     LiquidGlassChip(
                                         text = "${spd}x",
                                         selected = playerState.speed == spd,
+                                        backdrop = null,
+                                        forceDarkSurface = true,
                                         onClick = {
                                             engine.setSpeed(spd)
                                             activeDrawer = PlayerDrawer.NONE
@@ -525,7 +566,6 @@ fun VideoScreen(
             }
         }
 
-        // 竖屏下方视频详情、剧集、推荐与评论
         if (!isFullscreen) {
             Box(
                 modifier = Modifier
@@ -533,7 +573,7 @@ fun VideoScreen(
                     .weight(1f),
             ) {
                 when {
-                    isLoading && detail == null -> GlassLoadingBox("解析视频信息与播放源...")
+                    isLoading && detail == null -> GlassLoadingBox(stringResource(R.string.loading_video))
                     errorMsg != null && detail == null -> GlassErrorPanel(
                         message = errorMsg.orEmpty(),
                         onRetry = ::loadVideoDetail,
@@ -547,13 +587,13 @@ fun VideoScreen(
                             contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            // 标题 + 操作液态卡片
                             item(key = "header") {
                                 LiquidGlassSurface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp),
                                     shape = RoundedCornerShape(22.dp),
+                                    backdrop = null,
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp)) {
                                         Row(
@@ -565,7 +605,7 @@ fun VideoScreen(
                                                 Text(
                                                     text = d.title,
                                                     style = MaterialTheme.typography.titleLarge,
-                                                    color = Color.White,
+                                                    color = cs.onSurface,
                                                 )
                                                 d.chineseTitle?.let { cn ->
                                                     if (cn != d.title) {
@@ -573,7 +613,7 @@ fun VideoScreen(
                                                         Text(
                                                             text = cn,
                                                             style = MaterialTheme.typography.bodySmall,
-                                                            color = Color.White.copy(alpha = 0.72f),
+                                                            color = cs.onSurfaceVariant,
                                                         )
                                                     }
                                                 }
@@ -581,8 +621,9 @@ fun VideoScreen(
                                             Spacer(Modifier.width(10.dp))
                                             LiquidGlassIconButton(
                                                 icon = if (isFav) GlassIcons.HeartFilled else GlassIcons.Heart,
-                                                contentDescription = "收藏",
+                                                contentDescription = stringResource(R.string.library_favorites, favorites.size),
                                                 highlighted = isFav,
+                                                backdrop = null,
                                                 onClick = {
                                                     prefs.toggleFavorite(
                                                         VideoItem(
@@ -599,8 +640,9 @@ fun VideoScreen(
                                         }
 
                                         Spacer(Modifier.height(10.dp))
+                                        val viewsFormatted = d.views?.let { stringResource(R.string.video_views_fmt, it) }
                                         val metaLine = listOfNotNull(
-                                            d.views?.let { "播放 $it" },
+                                            viewsFormatted,
                                             d.uploadTime,
                                             if (playerState.videoWidth > 0) "${playerState.videoWidth}×${playerState.videoHeight}" else null,
                                             if (playerState.fps > 1.0) String.format(Locale.US, "%.1f FPS", playerState.fps) else null,
@@ -609,30 +651,30 @@ fun VideoScreen(
                                             Text(
                                                 text = metaLine,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = accent,
+                                                color = cs.primary,
                                             )
                                         }
 
-                                        // 快捷 Anime4K 插件条
                                         Spacer(Modifier.height(12.dp))
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             LiquidGlassChip(
-                                                text = "Anime4K: ${pluginState.activePreset.name}",
+                                                text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
                                                 selected = pluginState.activePresetId != "off",
+                                                backdrop = null,
                                                 leadingIcon = GlassIcons.Sparkles,
                                                 onClick = { activeDrawer = PlayerDrawer.ANIME4K },
                                             )
                                             LiquidGlassChip(
-                                                text = selectedStream?.quality ?: "画质",
+                                                text = selectedStream?.quality ?: stringResource(R.string.player_quality),
                                                 selected = false,
+                                                backdrop = null,
                                                 onClick = { activeDrawer = PlayerDrawer.QUALITY },
                                             )
                                         }
 
-                                        // 版本切换（如通常版 / 无修版）
                                         if (d.versions.size > 1) {
                                             Spacer(Modifier.height(10.dp))
                                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -640,6 +682,7 @@ fun VideoScreen(
                                                     LiquidGlassChip(
                                                         text = ver.title,
                                                         selected = ver.key == selectedVersionKey,
+                                                        backdrop = null,
                                                         onClick = {
                                                             selectedVersionKey = ver.key
                                                             val s = pickDefaultStream(ver.streams)
@@ -653,7 +696,6 @@ fun VideoScreen(
                                             }
                                         }
 
-                                        // 作者卡片
                                         d.artist?.let { artist ->
                                             Spacer(Modifier.height(12.dp))
                                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -672,30 +714,28 @@ fun VideoScreen(
                                                     Text(
                                                         text = artist.name,
                                                         style = MaterialTheme.typography.titleMedium,
-                                                        color = Color.White,
+                                                        color = cs.onSurface,
                                                     )
                                                     if (artist.genre.isNotBlank()) {
                                                         Text(
                                                             text = artist.genre,
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = Color.White.copy(alpha = 0.6f),
+                                                            color = cs.onSurfaceVariant,
                                                         )
                                                     }
                                                 }
                                             }
                                         }
 
-                                        // 简介
                                         d.introduction?.let { intro ->
                                             Spacer(Modifier.height(10.dp))
                                             Text(
                                                 text = intro,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White.copy(alpha = 0.80f),
+                                                color = cs.onSurfaceVariant,
                                             )
                                         }
 
-                                        // 标签
                                         if (d.tags.isNotEmpty()) {
                                             Spacer(Modifier.height(12.dp))
                                             FlowRow(
@@ -706,6 +746,7 @@ fun VideoScreen(
                                                     LiquidGlassChip(
                                                         text = "# $tag",
                                                         selected = false,
+                                                        backdrop = null,
                                                         onClick = { onSearchTag(tag) },
                                                     )
                                                 }
@@ -715,31 +756,37 @@ fun VideoScreen(
                                 }
                             }
 
-                            // 简介与推荐 / 评论 分段切换
                             item(key = "tabs") {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     LiquidGlassChip(
-                                        text = "剧集与推荐",
+                                        text = stringResource(R.string.video_tab_details),
                                         selected = selectedInfoTab == 0,
+                                        backdrop = null,
                                         onClick = { selectedInfoTab = 0 },
                                     )
                                     LiquidGlassChip(
-                                        text = if (d.commentCount > 0) "评论 (${d.commentCount})" else "评论",
+                                        text = if (d.commentCount > 0) {
+                                            stringResource(R.string.video_tab_comments_count, d.commentCount)
+                                        } else {
+                                            stringResource(R.string.video_tab_comments)
+                                        },
                                         selected = selectedInfoTab == 1,
+                                        backdrop = null,
                                         onClick = { selectedInfoTab = 1 },
                                     )
                                 }
                             }
 
                             if (selectedInfoTab == 0) {
-                                // 系列播放列表
                                 if (d.playlistVideos.isNotEmpty()) {
                                     item(key = "playlist") {
                                         Column {
-                                            LiquidGlassSectionHeader(title = d.playlistTitle ?: "系列剧集")
+                                            LiquidGlassSectionHeader(
+                                                title = d.playlistTitle ?: stringResource(R.string.video_series_default),
+                                            )
                                             Spacer(Modifier.height(6.dp))
                                             LazyRow(
                                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -757,10 +804,9 @@ fun VideoScreen(
                                     }
                                 }
 
-                                // 相关推荐
                                 if (d.relatedVideos.isNotEmpty()) {
                                     item(key = "related_header") {
-                                        LiquidGlassSectionHeader(title = "相关推荐")
+                                        LiquidGlassSectionHeader(title = stringResource(R.string.video_related))
                                     }
                                     items(d.relatedVideos.chunked(2)) { pair ->
                                         Row(
@@ -792,9 +838,11 @@ fun VideoScreen(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
-                                                text = if (commentsLoaded) "暂无评论" else "正在加载评论...",
+                                                text = stringResource(
+                                                    if (commentsLoaded) R.string.video_comments_empty else R.string.video_comments_loading,
+                                                ),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White.copy(alpha = 0.65f),
+                                                color = cs.onSurfaceVariant,
                                             )
                                         }
                                     }
@@ -805,7 +853,7 @@ fun VideoScreen(
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 16.dp),
                                             shape = RoundedCornerShape(18.dp),
-                                            useShader = false,
+                                            backdrop = null,
                                         ) {
                                             Column(modifier = Modifier.padding(14.dp)) {
                                                 Row(
@@ -815,13 +863,13 @@ fun VideoScreen(
                                                     Text(
                                                         text = comment.author,
                                                         style = MaterialTheme.typography.labelMedium,
-                                                        color = accent,
+                                                        color = cs.primary,
                                                     )
                                                     if (comment.date.isNotBlank()) {
                                                         Text(
                                                             text = comment.date,
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = Color.White.copy(alpha = 0.52f),
+                                                            color = cs.onSurfaceVariant,
                                                         )
                                                     }
                                                 }
@@ -829,7 +877,7 @@ fun VideoScreen(
                                                 Text(
                                                     text = comment.content,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = Color.White.copy(alpha = 0.9f),
+                                                    color = cs.onSurface,
                                                 )
                                             }
                                         }
@@ -846,8 +894,9 @@ fun VideoScreen(
 
 @Composable
 private fun PlayerLiquidGlassHud(
+    backdrop: Backdrop,
     title: String,
-    playerState: com.haniglass.app.player.PlayerState,
+    playerState: PlayerState,
     activeQuality: String,
     activeAnime4KBadge: String,
     injectedCount: Int,
@@ -863,7 +912,7 @@ private fun PlayerLiquidGlassHud(
     onOpenQuality: () -> Unit,
     onOpenSpeed: () -> Unit,
 ) {
-    val accent = LocalGlassConfig.current.accent.primary
+    val cs = MaterialTheme.colorScheme
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
@@ -879,27 +928,28 @@ private fun PlayerLiquidGlassHud(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0.0f to Color(0xA6050811),
+                    0.0f to Color(0x99000000),
                     0.28f to Color.Transparent,
                     0.70f to Color.Transparent,
-                    1.0f to Color(0xBF050811),
+                    1.0f to Color(0xB3000000),
                 ),
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        // 锁定状态仅显示解锁按钮
         if (isLocked) {
             LiquidGlassIconButton(
                 icon = GlassIcons.Lock,
-                contentDescription = "解锁",
+                contentDescription = "Unlock",
                 onClick = onToggleLock,
+                backdrop = backdrop,
                 highlighted = true,
+                forceDarkSurface = true,
                 modifier = Modifier.align(Alignment.CenterStart),
             )
             return@Box
         }
 
-        // 顶部液态控制栏
+        // 顶部真液态玻璃控制条
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -913,9 +963,11 @@ private fun PlayerLiquidGlassHud(
             ) {
                 LiquidGlassIconButton(
                     icon = GlassIcons.Back,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.action_back),
                     onClick = onBack,
+                    backdrop = backdrop,
                     size = 34.dp,
+                    forceDarkSurface = true,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -932,8 +984,11 @@ private fun PlayerLiquidGlassHud(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LiquidGlassCapsule(
                     modifier = Modifier.clickable(onClick = onOpenAnime4K),
+                    backdrop = backdrop,
                     elevated = injectedCount > 0,
-                    tint = if (injectedCount > 0) accent.copy(alpha = 0.34f) else Color(0x8810182C),
+                    tint = if (injectedCount > 0) cs.primary.copy(alpha = 0.32f) else Color(0x660C1018),
+                    refractionHeight = 8.dp,
+                    refractionAmount = 16.dp,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -942,7 +997,7 @@ private fun PlayerLiquidGlassHud(
                         Icon(
                             imageVector = GlassIcons.Sparkles,
                             contentDescription = null,
-                            tint = if (injectedCount > 0) accent else Color.White,
+                            tint = if (injectedCount > 0) cs.primary else Color.White,
                             modifier = Modifier.size(13.dp),
                         )
                         Spacer(Modifier.width(4.dp))
@@ -956,7 +1011,10 @@ private fun PlayerLiquidGlassHud(
 
                 LiquidGlassCapsule(
                     modifier = Modifier.clickable(onClick = onOpenQuality),
-                    tint = Color(0x8810182C),
+                    backdrop = backdrop,
+                    tint = Color(0x660C1018),
+                    refractionHeight = 8.dp,
+                    refractionAmount = 16.dp,
                 ) {
                     Text(
                         text = activeQuality,
@@ -968,7 +1026,10 @@ private fun PlayerLiquidGlassHud(
 
                 LiquidGlassCapsule(
                     modifier = Modifier.clickable(onClick = onOpenSpeed),
-                    tint = Color(0x8810182C),
+                    backdrop = backdrop,
+                    tint = Color(0x660C1018),
+                    refractionHeight = 8.dp,
+                    refractionAmount = 16.dp,
                 ) {
                     Text(
                         text = "${playerState.speed}x",
@@ -980,7 +1041,7 @@ private fun PlayerLiquidGlassHud(
             }
         }
 
-        // 中央播控胶囊
+        // 中央播控液态玻璃圆钮
         Row(
             modifier = Modifier.align(Alignment.Center),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -988,42 +1049,52 @@ private fun PlayerLiquidGlassHud(
         ) {
             LiquidGlassIconButton(
                 icon = GlassIcons.Replay10,
-                contentDescription = "快退 10 秒",
+                contentDescription = "-10s",
                 onClick = { onSeekRelative(-10_000L) },
+                backdrop = backdrop,
                 size = 42.dp,
+                forceDarkSurface = true,
             )
             LiquidGlassIconButton(
                 icon = if (playerState.isPlaying) GlassIcons.Pause else GlassIcons.Play,
-                contentDescription = if (playerState.isPlaying) "暂停" else "播放",
+                contentDescription = "Play/Pause",
                 onClick = onTogglePlay,
+                backdrop = backdrop,
                 size = 54.dp,
                 highlighted = true,
+                forceDarkSurface = true,
             )
             LiquidGlassIconButton(
                 icon = GlassIcons.Forward10,
-                contentDescription = "快进 10 秒",
+                contentDescription = "+10s",
                 onClick = { onSeekRelative(10_000L) },
+                backdrop = backdrop,
                 size = 42.dp,
+                forceDarkSurface = true,
             )
         }
 
-        // 左侧锁屏按钮（全屏时）
         if (isFullscreen) {
             LiquidGlassIconButton(
                 icon = GlassIcons.Unlock,
-                contentDescription = "锁定屏幕",
+                contentDescription = "Lock",
                 onClick = onToggleLock,
+                backdrop = backdrop,
                 size = 36.dp,
+                forceDarkSurface = true,
                 modifier = Modifier.align(Alignment.CenterStart),
             )
         }
 
-        // 底部液态进度条胶囊
+        // 底部真液态玻璃进度胶囊
         LiquidGlassCapsule(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter),
-            tint = Color(0x990A1020),
+            backdrop = backdrop,
+            tint = Color(0x660C1018),
+            refractionHeight = 10.dp,
+            refractionAmount = 20.dp,
         ) {
             Row(
                 modifier = Modifier
@@ -1048,8 +1119,8 @@ private fun PlayerLiquidGlassHud(
                     },
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor = accent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                        activeTrackColor = cs.primary,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.28f),
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -1059,14 +1130,16 @@ private fun PlayerLiquidGlassHud(
                 Text(
                     text = formatTimeMs(playerState.durationMs),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = Color.White.copy(alpha = 0.80f),
                 )
                 Spacer(Modifier.width(8.dp))
                 LiquidGlassIconButton(
                     icon = if (isFullscreen) GlassIcons.FullscreenExit else GlassIcons.Fullscreen,
-                    contentDescription = "全屏切换",
+                    contentDescription = "Fullscreen",
                     onClick = onToggleFullscreen,
+                    backdrop = null,
                     size = 32.dp,
+                    forceDarkSurface = true,
                 )
             }
         }

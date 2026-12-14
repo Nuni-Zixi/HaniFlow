@@ -1,29 +1,20 @@
 # HaniGlass
 
-轻量级、低性能开销的全局液态玻璃（Liquid Glass）Android 客户端，适配 `https://hanime1.me/`，内置精简 `libmpv` 硬解内核与 **Anime4K GLSL 插件实时热注入系统**。
+轻量级、低性能开销的真实液态玻璃（Liquid Glass）Android 客户端，适配 `https://hanime1.me/`，内置精简 `libmpv` 硬解内核与 **Anime4K GLSL 插件实时热注入系统**。
 
-> 参考项目与开源致谢：HTML 解析结构、精简版 `mpv-android-lite-0.1.7.aar` 及官方 Anime4K GLSL 着色器参考自 [misaka10032w/Han1meViewer](https://github.com/misaka10032w/Han1meViewer)（Apache-2.0）与 [bloc97/Anime4K](https://github.com/bloc97/Anime4K)（MIT）。
+> 开源致谢：
+> - 真实液态玻璃光学引擎：[Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（`io.github.kyant0:backdrop`，Apache-2.0）
+> - HTML 解析与精简 MPV：[misaka10032w/Han1meViewer](https://github.com/misaka10032w/Han1meViewer)（Apache-2.0）
+> - Anime4K 着色器：[bloc97/Anime4K](https://github.com/bloc97/Anime4K)（MIT）
 
 ## 核心特性
 
-1. **全局液态玻璃界面（三档性能自适应）**
-   - **极致液态 (AGSL)**：Android 13+ 单 Pass `RuntimeShader` 菲涅尔高光折射着色器；
-   - **轻量液态**：浮动顶栏/胶囊导航/播放器 HUD 启用柔光材质，滚动列表卡片零模糊满帧；
-   - **省电晶体**：全零模糊多层高光玻璃，最低 GPU/电量开销。
-2. **极致轻量化架构**
-   - 零 Firebase、零 Hilt/KSP、零 Room/WorkManager、零 `material-icons-extended`（纯手写轻量矢量图标）；
-   - Coil 严格 28MB 内存缓存上限 + `onTrimMemory` 自动回收；
-   - `arm64-v8a` 单架构裁剪 + 自动剔除 6MB 无用 `subfont.ttf`。
-3. **Anime4K 插件注入中心**
-   - 内置 9 个官方 Anime4K v4 GLSL 着色器，提供 `关闭 / 极速轻量 (ECO) / 效率均衡 (A+A) / 旗舰画质 (HQ) / 自定义插件链`；
-   - 支持通过系统文件选择器（SAF）导入外部 `.glsl` 着色器插件、自由开关、调整执行顺序、查看源码；
-   - 播放中通过 `MPVLib.command("change-list", "glsl-shaders", "set", ...)` **实时热注入**，无需重载视频。
-4. **完整站点适配**
-   - 首页精选与全部分区、关键词/类型/排序/标签搜索与分页、视频详情/多清晰度（4K/1080P/720P）/多版本切换/系列剧集/相关推荐/评论；
-   - 本地收藏与播放断点自动续播、备用镜像域名与 CDN 切换、内置交互式 Cloudflare 安全验证 WebView。
-
-## 构建 APK
-
-```bash
-./gradlew :app:assembleRelease
-```
+1. **真实光学液态玻璃（Kyant0 Backdrop）**
+   - 实时背景采集（`layerBackdrop`）+ AGSL 透镜光学折射（`lens`）、色散（`chromaticAberration`）、深度感（`depthEffect`）、磨砂模糊（`blur`）、透光饱和（`vibrancy`）、方向性镜面高光（`Highlight`）与柔和投影（`Shadow`）；
+   - 提供三档光学开销开关：`完整折射光影 / 轻量光学折射 / 省电磨砂`。
+2. **纯净 Material You 莫奈取色 + 深浅色模式**
+   - 自动提取系统壁纸莫奈动态配色（Android 12+），原生适配 `跟随系统 / 浅色 / 深色` 三种模式。
+3. **多国语言内置切换**
+   - 完整支持 `简体中文`、`繁體中文`、`日本語`、`English` 与 `跟随系统`。
+4. **Anime4K 插件注入中心 & 精简 MPV**
+   - 内置 9 个官方 Anime4K v4 `.glsl` 着色器与 `mpv-android-lite-0.1.7.aar`，支持导入外部 `.glsl` 插件、排序、开关、源码预览与播放中实时热注入。
