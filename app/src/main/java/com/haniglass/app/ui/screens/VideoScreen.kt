@@ -343,7 +343,7 @@ fun VideoScreen(
             }
 
             // 液态玻璃 HUD 播放控制层
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = showControls,
                 enter = fadeIn(),
                 exit = fadeOut(),
@@ -372,7 +372,7 @@ fun VideoScreen(
             }
 
             // 右侧液态玻璃插件 / 画质 / 倍速抽屉
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = activeDrawer != PlayerDrawer.NONE,
                 enter = fadeIn(),
                 exit = fadeOut(),

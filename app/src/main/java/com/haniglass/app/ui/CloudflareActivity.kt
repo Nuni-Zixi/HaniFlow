@@ -135,6 +135,7 @@ class CloudflareActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createVerificationWebView(url: String): WebView {
         return WebView(this).apply {
+            val webView = this
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -143,7 +144,7 @@ class CloudflareActivity : ComponentActivity() {
             }
             val cookieManager = CookieManager.getInstance().apply {
                 setAcceptCookie(true)
-                setAcceptThirdPartyCookies(this@apply, true)
+                setAcceptThirdPartyCookies(webView, true)
             }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
