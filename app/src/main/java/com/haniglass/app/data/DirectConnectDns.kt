@@ -60,7 +60,7 @@ class DirectConnectDns(
 ) : Dns {
 
     companion object {
-        // 经实测全部使用 Cloudflare 边缘网络的站点及配套资源域名
+        // 经实测真正部署在 Cloudflare 边缘网络的站点域名（注意：cdn.sshs.rip 为 globalayer-edge 独立节点，不可路由到 CF IP）
         private val CLOUDFLARE_HOST_SUFFIXES = listOf(
             "hanime1.me",
             "hanimeone.me",
@@ -69,7 +69,6 @@ class DirectConnectDns(
             "pornbest.org",
             "hentaiclub.net",
             "daradara.me",
-            "cdn.sshs.rip",
             "vdownload.hembed.com",
         )
 

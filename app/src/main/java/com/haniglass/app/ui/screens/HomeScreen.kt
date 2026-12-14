@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -62,9 +64,11 @@ import androidx.compose.ui.zIndex
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
+import com.haniglass.app.data.HomeBanner
 import com.haniglass.app.data.PageCacheStore
 import com.haniglass.app.data.SiteSource
 import com.haniglass.app.data.UserProfile
+import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.CloudflareActivity
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
@@ -81,7 +85,10 @@ import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Calendar
+import kotlin.random.Random
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,6 +102,7 @@ fun HomeScreen(
     onOpenDrawer: () -> Unit,
     onSwitchSite: (SiteSource) -> Unit,
     onOpenVideo: (String) -> Unit,
+    onOpenPreviews: () -> Unit = {},
     onOpenGenreSearch: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenPlugins: () -> Unit,
@@ -128,6 +136,15 @@ fun HomeScreen(
     var isLoading by remember { mutableStateOf(cachedHome == null) }
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var hanimePreviewItems by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+
+    LaunchedEffect(activeSite) {
+        if (activeSite == SiteSource.HANIME1 && hanimePreviewItems.isEmpty()) {
+            network.fetchHanime1Previews(page = 1).onSuccess { res ->
+                hanimePreviewItems = res.items.take(8)
+            }
+        }
+    }
 
     var categoriesExpanded by remember { mutableStateOf(true) }
     val scrollConnection = remember(listState) {
@@ -246,18 +263,125 @@ fun HomeScreen(
                 )
                 else -> {
                     val data = cachedHome
+                    // 按站点定制顶部 Hero Banner：
+                    // - Hanime1：官方「新番预告」自动轮播，点击进入年/月/日新番预告时间轴；
+                    // - JavChu：按当日日期随机洗牌的每日精选连续自动轮播，每天不一样；
+                    // - 其余站点：默认单条精选 Banner。
+                    val dailySeed = remember {
+                        val cal = Calendar.getInstance()
+                        cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR)
+                    }
+                    val carouselBanners: List<Pair<HomeBanner, Boolean>> = remember(activeSite, data, hanimePreviewItems, dailySeed) {
+                        when (activeSite) {
+                            SiteSource.HANIME1 -> {
+                                if (hanimePreviewItems.isNotEmpty()) {
+                                    hanimePreviewItems.map { item ->
+                                        HomeBanner(
+                                            title = item.title,
+                                            description = listOf(item.uploadTime, item.artist).filter { it.isNotBlank() }
+                                                .joinToString(" · ")
+                                                .ifBlank { context.getString(R.string.home_banner_previews_hint) },
+                                            picUrl = item.coverUrl,
+                                            videoCode = item.videoCode,
+                                        ) to true
+                                    }
+                                } else {
+                                    listOfNotNull(data?.banner?.let { it to true })
+                                }
+                            }
+                            SiteSource.JAVCHU -> {
+                                val pool = data?.sections?.flatMap { it.items }
+                                    ?.filter { it.coverUrl.isNotBlank() }
+                                    ?.distinctBy { it.videoCode }
+                                    .orEmpty()
+                                val picked = if (pool.isNotEmpty()) {
+                                    pool.shuffled(Random(dailySeed)).take(8).map { item ->
+                                        HomeBanner(
+                                            title = item.title,
+                                            description = listOf(item.artist, item.duration, item.views)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · "),
+                                            picUrl = item.coverUrl,
+                                            videoCode = item.videoCode,
+                                        ) to false
+                                    }
+                                } else {
+                                    listOfNotNull(data?.banner?.let { it to false })
+                                }
+                                picked
+                            }
+                            else -> listOfNotNull(data?.banner?.let { it to false })
+                        }
+                    }
+
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 148.dp, bottom = 118.dp),
+                        contentPadding = PaddingValues(top = 166.dp, bottom = 118.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        data?.banner?.let { banner ->
-                            item(key = "hero_banner") {
-                                HeroGlassBanner(
-                                    banner = banner,
-                                    onClick = { banner.videoCode?.let(onOpenVideo) },
-                                )
+                        if (carouselBanners.isNotEmpty()) {
+                            item(key = "hero_banner_${activeSite.id}") {
+                                if (carouselBanners.size > 1) {
+                                    val bannerPagerState = rememberPagerState(pageCount = { carouselBanners.size })
+                                    LaunchedEffect(activeSite, carouselBanners.size) {
+                                        while (true) {
+                                            delay(4200L)
+                                            if (!bannerPagerState.isScrollInProgress) {
+                                                val next = (bannerPagerState.currentPage + 1) % carouselBanners.size
+                                                bannerPagerState.animateScrollToPage(next)
+                                            }
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        HorizontalPager(
+                                            state = bannerPagerState,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) { idx ->
+                                            val (b, isPreviewEntry) = carouselBanners[idx]
+                                            val badge = when (activeSite) {
+                                                SiteSource.HANIME1 -> stringResource(R.string.home_banner_previews_badge)
+                                                SiteSource.JAVCHU -> stringResource(R.string.home_banner_daily_pick_badge)
+                                                else -> null
+                                            }
+                                            HeroGlassBanner(
+                                                banner = b,
+                                                badgeText = badge,
+                                                onClick = {
+                                                    if (isPreviewEntry) {
+                                                        onOpenPreviews()
+                                                    } else {
+                                                        b.videoCode?.let(onOpenVideo)
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            repeat(carouselBanners.size) { dotIdx ->
+                                                val active = dotIdx == bannerPagerState.currentPage
+                                                Box(
+                                                    modifier = Modifier
+                                                        .height(6.dp)
+                                                        .width(if (active) 18.dp else 6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (active) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.28f),
+                                                        ),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    val (b, isPreviewEntry) = carouselBanners.first()
+                                    HeroGlassBanner(
+                                        banner = b,
+                                        badgeText = if (isPreviewEntry) stringResource(R.string.home_banner_previews_badge) else null,
+                                        onClick = {
+                                            if (isPreviewEntry) onOpenPreviews() else b.videoCode?.let(onOpenVideo)
+                                        },
+                                    )
+                                }
                             }
                         }
 

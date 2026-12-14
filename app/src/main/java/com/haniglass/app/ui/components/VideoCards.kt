@@ -45,6 +45,7 @@ fun HeroGlassBanner(
     banner: HomeBanner,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    badgeText: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -54,7 +55,7 @@ fun HeroGlassBanner(
             .padding(horizontal = 16.dp)
             .aspectRatio(16f / 9.5f),
         cornerRadius = 26.dp,
-        onClick = if (banner.videoCode != null) onClick else null,
+        onClick = onClick,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
@@ -93,7 +94,7 @@ fun HeroGlassBanner(
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = stringResource(R.string.featured_badge),
+                        text = badgeText ?: stringResource(R.string.featured_badge),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                     )

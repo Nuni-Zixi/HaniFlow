@@ -1,28 +1,34 @@
 package com.haniglass.app.data
 
-import android.net.Uri
 import okhttp3.ConnectionSpec
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.TlsVersion
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * 极轻量本地环回媒体中继（127.0.0.1 随机端口）：
- * - 让 libmpv 播放视频/HLS 时也能无缝享用内置 DoH + 优选 Cloudflare Hosts（国内直连）+ TLS 1.2 兼容 + 按 CDN 智能 Referer；
- * - 完整透传 HTTP Range 拖动请求（MP4 秒拖不卡顿）；
- * - 对 .m3u8 播放列表自动重写相对/绝对分片与密钥 URI，解决 JavChu（t33.cdn2020.com）等第三方 HLS CDN 的 TLS EOF / Referer 拒流问题。
+ * 轻量高性能本地环回媒体中继（127.0.0.1 随机端口）：
+ * - 独立干净的 OkHttpClient（绝不挂载站点 Referer 拦截器，彻底根治向 t33.cdn2020.com 误注 hanime1.me Referer 导致拒流的问题）；
+ * - 保留真实扩展名路径（/stream.m3u8、/seg.ts、/media.mp4），让 libmpv / Media3 / System MediaPlayer 均可 100% 识别 HLS 与分片；
+ * - 3 级自动故障切换：内置 DoH/优选 Host -> 系统 DNS + 纯 TLS 1.2 兼容握手 -> Referer 智能切换重试，彻底解决 JavChu / DaraDara / PornBest 断流；
+ * - 完整透传 HTTP Range 拖动请求与 .m3u8 播放列表分片/密钥 URI 重写。
  */
 class LocalMediaProxy(
     private val network: HanimeNetwork,
@@ -38,32 +44,69 @@ class LocalMediaProxy(
     private var port: Int = -1
 
     @Volatile
-    private var relayClient: OkHttpClient? = null
+    private var primaryClient: OkHttpClient? = null
 
-    private fun getRelayClient(): OkHttpClient {
-        val base = network.imageOkHttpClient()
-        val cached = relayClient
-        if (cached != null) return cached
+    @Volatile
+    private var fallbackTls12Client: OkHttpClient? = null
+
+    private val strictTls12Spec: ConnectionSpec = ConnectionSpec.Builder(ConnectionSpec.COMPATIBLE_TLS)
+        .tlsVersions(TlsVersion.TLS_1_2)
+        .allEnabledCipherSuites()
+        .build()
+
+    private fun buildProxyClient(useSystemDns: Boolean, strictTls12: Boolean): OkHttpClient {
+        val builder = OkHttpClient.Builder()
+            .dns(if (useSystemDns) Dns.SYSTEM else network.directDns)
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectionSpecs(
+                if (strictTls12) {
+                    listOf(strictTls12Spec, ConnectionSpec.CLEARTEXT)
+                } else {
+                    listOf(ConnectionSpec.COMPATIBLE_TLS, strictTls12Spec, ConnectionSpec.CLEARTEXT)
+                },
+            )
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+
+        val proxyInfo = network.currentHttpProxy()
+        if (proxyInfo != null) {
+            builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyInfo.first, proxyInfo.second)))
+        }
+        return builder.build()
+    }
+
+    private fun getPrimaryClient(): OkHttpClient {
+        primaryClient?.let { return it }
         return synchronized(this) {
-            relayClient ?: base.newBuilder()
-                .protocols(listOf(Protocol.HTTP_1_1))
-                .connectionSpecs(listOf(ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT))
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(35, TimeUnit.SECONDS)
-                .build()
-                .also { relayClient = it }
+            primaryClient ?: buildProxyClient(useSystemDns = false, strictTls12 = false).also {
+                primaryClient = it
+            }
+        }
+    }
+
+    private fun getFallbackTls12Client(): OkHttpClient {
+        fallbackTls12Client?.let { return it }
+        return synchronized(this) {
+            fallbackTls12Client ?: buildProxyClient(useSystemDns = true, strictTls12 = true).also {
+                fallbackTls12Client = it
+            }
         }
     }
 
     fun invalidateClient() {
-        relayClient = null
+        primaryClient = null
+        fallbackTls12Client = null
     }
 
     private fun ensureStarted(): Int {
         if (port > 0 && serverSocket?.isClosed == false) return port
         return synchronized(this) {
             if (port > 0 && serverSocket?.isClosed == false) return@synchronized port
-            val ss = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
+            val ss = ServerSocket(0, 48, InetAddress.getByName("127.0.0.1"))
             serverSocket = ss
             port = ss.localPort
             executor.execute { acceptLoop(ss) }
@@ -74,9 +117,18 @@ class LocalMediaProxy(
     fun proxyUrl(targetUrl: String, referer: String?): String {
         if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) return targetUrl
         val p = runCatching { ensureStarted() }.getOrElse { return targetUrl }
+        val lowerPath = targetUrl.substringBefore('?').lowercase(Locale.US)
+        val pathSegment = when {
+            lowerPath.endsWith(".m3u8") -> "stream.m3u8"
+            lowerPath.endsWith(".ts") || lowerPath.endsWith(".m4s") -> "seg.ts"
+            lowerPath.endsWith(".key") -> "enc.key"
+            lowerPath.endsWith(".mp4") -> "media.mp4"
+            lowerPath.endsWith(".webm") -> "media.webm"
+            else -> "media.bin"
+        }
         val uEnc = URLEncoder.encode(targetUrl, "UTF-8")
         val rEnc = URLEncoder.encode(referer.orEmpty(), "UTF-8")
-        return "http://127.0.0.1:$p/relay?u=$uEnc&r=$rEnc"
+        return "http://127.0.0.1:$p/$pathSegment?u=$uEnc&r=$rEnc"
     }
 
     private fun acceptLoop(ss: ServerSocket) {
@@ -86,10 +138,71 @@ class LocalMediaProxy(
         }
     }
 
+    private fun executeUpstreamWithFallback(
+        targetUrl: String,
+        explicitRef: String,
+        method: String,
+        rangeHeader: String?,
+    ): Response {
+        fun buildReq(refValue: String): Request {
+            val rb = Request.Builder()
+                .url(targetUrl)
+                .header("User-Agent", network.browserUserAgent)
+                .header("Accept", "*/*")
+                .header("Accept-Encoding", "identity")
+            if (refValue.isNotBlank()) {
+                rb.header("Referer", refValue)
+                runCatching {
+                    val u = URL(refValue)
+                    rb.header("Origin", "${u.protocol}://${u.host}")
+                }
+            }
+            if (!rangeHeader.isNullOrBlank()) {
+                rb.header("Range", rangeHeader)
+            }
+            if (method.equals("HEAD", ignoreCase = true)) rb.head() else rb.get()
+            return rb.build()
+        }
+
+        // 1. 优先内置 DoH / 优选 Host 通道
+        val firstResp = runCatching {
+            getPrimaryClient().newCall(buildReq(explicitRef)).execute()
+        }.getOrNull()
+
+        if (firstResp != null && firstResp.isSuccessful) {
+            return firstResp
+        }
+
+        // 2. 若返回 403/404，尝试切换 Referer（空 <-> 站点源站）
+        if (firstResp != null && (firstResp.code == 403 || firstResp.code == 404)) {
+            firstResp.close()
+            val altRef = if (explicitRef.isBlank()) network.currentBaseUrl() else ""
+            val refRetry = runCatching {
+                getPrimaryClient().newCall(buildReq(altRef)).execute()
+            }.getOrNull()
+            if (refRetry != null && refRetry.isSuccessful) return refRetry
+            refRetry?.close()
+        } else {
+            firstResp?.close()
+        }
+
+        // 3. TLS EOF / 连接失败 / 超时时，回退系统 DNS + 纯 TLS 1.2 + HTTP/1.1 重试
+        val tls12Resp = runCatching {
+            getFallbackTls12Client().newCall(buildReq(explicitRef)).execute()
+        }.getOrNull()
+        if (tls12Resp != null && tls12Resp.isSuccessful) return tls12Resp
+        if (tls12Resp != null && (tls12Resp.code == 403 || tls12Resp.code == 404)) {
+            tls12Resp.close()
+            val altRef = if (explicitRef.isBlank()) network.currentBaseUrl() else ""
+            return getFallbackTls12Client().newCall(buildReq(altRef)).execute()
+        }
+        return tls12Resp ?: getFallbackTls12Client().newCall(buildReq(explicitRef)).execute()
+    }
+
     private fun handleClient(socket: Socket) {
         socket.use { sock ->
             runCatching {
-                sock.soTimeout = 30_000
+                sock.soTimeout = 35_000
                 val reader = BufferedReader(InputStreamReader(BufferedInputStream(sock.getInputStream())))
                 val requestLine = reader.readLine() ?: return
                 val parts = requestLine.split(" ")
@@ -119,23 +232,8 @@ class LocalMediaProxy(
                     return
                 }
 
-                val reqBuilder = Request.Builder()
-                    .url(targetUrl)
-                    .header("User-Agent", network.browserUserAgent)
-                if (explicitRef.isNotBlank()) {
-                    reqBuilder.header("Referer", explicitRef)
-                }
-                if (!rangeHeader.isNullOrBlank()) {
-                    reqBuilder.header("Range", rangeHeader)
-                }
-                if (method.equals("HEAD", ignoreCase = true)) {
-                    reqBuilder.head()
-                } else {
-                    reqBuilder.get()
-                }
-
                 val out = BufferedOutputStream(sock.getOutputStream(), 32 * 1024)
-                getRelayClient().newCall(reqBuilder.build()).execute().use { resp ->
+                executeUpstreamWithFallback(targetUrl, explicitRef, method, rangeHeader).use { resp ->
                     val ct = resp.header("Content-Type").orEmpty()
                     val isPlaylist = targetUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true) ||
                         ct.contains("mpegurl", ignoreCase = true)
@@ -148,6 +246,7 @@ class LocalMediaProxy(
                             append("HTTP/1.1 200 OK\r\n")
                             append("Content-Type: application/vnd.apple.mpegurl; charset=utf-8\r\n")
                             append("Content-Length: ${bytes.size}\r\n")
+                            append("Access-Control-Allow-Origin: *\r\n")
                             append("Connection: close\r\n\r\n")
                         }
                         out.write(headerStr.toByteArray(Charsets.US_ASCII))
@@ -160,6 +259,7 @@ class LocalMediaProxy(
                             resp.header("Content-Length")?.let { append("Content-Length: $it\r\n") }
                             resp.header("Content-Range")?.let { append("Content-Range: $it\r\n") }
                             resp.header("Accept-Ranges")?.let { append("Accept-Ranges: $it\r\n") }
+                            append("Access-Control-Allow-Origin: *\r\n")
                             append("Connection: close\r\n\r\n")
                         }
                         out.write(headerStr.toByteArray(Charsets.US_ASCII))
@@ -176,6 +276,8 @@ class LocalMediaProxy(
                         out.flush()
                     }
                 }
+            }.onFailure {
+                runCatching { writeSimpleError(sock, 502, "Bad Gateway") }
             }
         }
     }

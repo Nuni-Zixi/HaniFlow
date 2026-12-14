@@ -764,4 +764,89 @@ object GlassIcons {
             }
         }
     }
+
+    val AspectRatio: ImageVector by lazy {
+        icon("AspectRatio") {
+            strokePath {
+                moveTo(3.5f, 5.5f)
+                horizontalLineTo(20.5f)
+                verticalLineTo(18.5f)
+                horizontalLineTo(3.5f)
+                close()
+                moveTo(7f, 11.5f)
+                verticalLineTo(8.5f)
+                horizontalLineTo(10f)
+                moveTo(17f, 12.5f)
+                verticalLineTo(15.5f)
+                horizontalLineTo(14f)
+            }
+        }
+    }
+
+    val ScreenRotate: ImageVector by lazy {
+        icon("ScreenRotate") {
+            strokePath {
+                moveTo(15.5f, 4.5f)
+                lineTo(19.5f, 8.5f)
+                lineTo(10.5f, 17.5f)
+                lineTo(6.5f, 13.5f)
+                close()
+                moveTo(6.5f, 7.5f)
+                arcTo(7.5f, 7.5f, 0f, false, true, 12.5f, 3.5f)
+                moveTo(17.5f, 16.5f)
+                arcTo(7.5f, 7.5f, 0f, false, true, 11.5f, 20.5f)
+            }
+        }
+    }
+
+    val Calendar: ImageVector by lazy {
+        icon("Calendar") {
+            strokePath {
+                moveTo(4f, 6.5f)
+                horizontalLineTo(20f)
+                verticalLineTo(20f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(4f, 10.5f)
+                horizontalLineTo(20f)
+                moveTo(8f, 3.5f)
+                verticalLineTo(7f)
+                moveTo(16f, 3.5f)
+                verticalLineTo(7f)
+            }
+        }
+    }
+
+    val Cpu: ImageVector by lazy {
+        icon("Cpu") {
+            strokePath {
+                moveTo(7f, 7f)
+                horizontalLineTo(17f)
+                verticalLineTo(17f)
+                horizontalLineTo(7f)
+                close()
+                moveTo(10f, 10f)
+                horizontalLineTo(14f)
+                verticalLineTo(14f)
+                horizontalLineTo(10f)
+                close()
+                moveTo(9.5f, 3.5f)
+                verticalLineTo(7f)
+                moveTo(14.5f, 3.5f)
+                verticalLineTo(7f)
+                moveTo(9.5f, 17f)
+                verticalLineTo(20.5f)
+                moveTo(14.5f, 17f)
+                verticalLineTo(20.5f)
+                moveTo(3.5f, 9.5f)
+                horizontalLineTo(7f)
+                moveTo(3.5f, 14.5f)
+                horizontalLineTo(7f)
+                moveTo(17f, 9.5f)
+                horizontalLineTo(20.5f)
+                moveTo(17f, 14.5f)
+                horizontalLineTo(20.5f)
+            }
+        }
+    }
 }

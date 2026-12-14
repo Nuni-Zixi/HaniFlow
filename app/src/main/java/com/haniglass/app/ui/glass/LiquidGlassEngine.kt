@@ -659,25 +659,36 @@ fun CrispUserAvatar(
                 spotColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.12f),
             )
             .clip(CircleShape)
-            .background(if (isDark) Color(0xFF1A1D24) else Color.White)
+            .background(
+                if (!avatarUrl.isNullOrBlank()) Color.Transparent
+                else if (isDark) Color(0xFF1A1D24) else Color.White,
+            )
             .border(
                 width = 1.4.dp,
-                color = if (!avatarUrl.isNullOrBlank()) cs.primary.copy(alpha = 0.50f)
+                color = if (!avatarUrl.isNullOrBlank()) cs.primary.copy(alpha = 0.55f)
                 else if (isDark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.10f),
                 shape = CircleShape,
             ),
         contentAlignment = Alignment.Center,
     ) {
         if (!avatarUrl.isNullOrBlank()) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val crispRequest = remember(avatarUrl) {
+                coil.request.ImageRequest.Builder(ctx)
+                    .data(avatarUrl)
+                    .crossfade(false)
+                    .build()
+            }
             val blurMod = if (blurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Modifier.blur(12.dp)
             } else {
                 Modifier
             }
             AsyncImage(
-                model = avatarUrl,
+                model = crispRequest,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)

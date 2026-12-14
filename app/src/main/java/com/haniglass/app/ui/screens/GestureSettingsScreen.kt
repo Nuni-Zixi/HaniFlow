@@ -128,6 +128,14 @@ fun GestureSettingsScreen(
                                         prefs.updateGestureSettings { it.copy(singleTapToggleHud = v) }
                                     },
                                 )
+                                GestureSwitchRow(
+                                    title = stringResource(R.string.gesture_pinch_zoom),
+                                    subtitle = stringResource(R.string.gesture_pinch_zoom_desc),
+                                    checked = gs.pinchZoomEnabled,
+                                    onCheckedChange = { v ->
+                                        prefs.updateGestureSettings { it.copy(pinchZoomEnabled = v) }
+                                    },
+                                )
                                 LiquidGlassDropdownRow(
                                     title = stringResource(R.string.gesture_dt_center),
                                     selectedLabel = centerDoubleTapOptions.firstOrNull { it.first == gs.doubleTapCenterAction }?.second

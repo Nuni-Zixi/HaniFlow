@@ -23,6 +23,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -77,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -90,6 +95,7 @@ import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
+import com.haniglass.app.data.PlayerCore
 import com.haniglass.app.data.ResolvedRouteKind
 import com.haniglass.app.data.UserPlaylist
 import com.haniglass.app.data.VideoArtist
@@ -97,12 +103,13 @@ import com.haniglass.app.data.VideoComment
 import com.haniglass.app.data.VideoDetail
 import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.data.VideoItem
+import com.haniglass.app.data.VideoLayoutMode
 import com.haniglass.app.data.VideoStream
 import com.haniglass.app.data.WatchPlaylistOption
 import com.haniglass.app.player.Anime4KPluginManager
-import com.haniglass.app.player.MpvPlayerEngine
 import com.haniglass.app.player.PlayerState
-import com.haniglass.app.player.rememberMovableMpvSurface
+import com.haniglass.app.player.PlayerSurfaceView
+import com.haniglass.app.player.VideoPlayerEngine
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
 import com.haniglass.app.ui.components.GlassVideoCard
@@ -116,11 +123,14 @@ import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LiquidSprings
+import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.jellyClickable
 import com.haniglass.app.ui.glass.rememberJellyPulseScale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 
@@ -132,22 +142,38 @@ data class VideoLaunchTarget(
 
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
 
-private enum class PlayerDrawer { NONE, ANIME4K, QUALITY, SPEED }
+private enum class PlayerDrawer { NONE, ANIME4K, LAYOUT, QUALITY, SPEED }
 private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME }
+
+fun videoLayoutLabelRes(mode: VideoLayoutMode): Int = when (mode) {
+    VideoLayoutMode.FIT -> R.string.layout_mode_fit
+    VideoLayoutMode.CROP -> R.string.layout_mode_crop
+    VideoLayoutMode.STRETCH -> R.string.layout_mode_stretch
+    VideoLayoutMode.RATIO_16_9 -> R.string.layout_mode_16_9
+    VideoLayoutMode.RATIO_4_3 -> R.string.layout_mode_4_3
+}
 
 fun anime4kPresetLabelRes(presetId: String): Int = when (presetId) {
     "off" -> R.string.a4k_preset_off_name
     "ultralite" -> R.string.a4k_preset_eco_name
+    "soft_b" -> R.string.a4k_preset_soft_b_name
     "lite" -> R.string.a4k_preset_lite_name
+    "denoise_c" -> R.string.a4k_preset_denoise_c_name
     "quality" -> R.string.a4k_preset_hq_name
+    "detail_ca" -> R.string.a4k_preset_detail_ca_name
+    "line_art" -> R.string.a4k_preset_line_art_name
     else -> R.string.a4k_preset_custom_name
 }
 
 fun anime4kPresetDescRes(presetId: String): Int = when (presetId) {
     "off" -> R.string.a4k_preset_off_desc
     "ultralite" -> R.string.a4k_preset_eco_desc
+    "soft_b" -> R.string.a4k_preset_soft_b_desc
     "lite" -> R.string.a4k_preset_lite_desc
+    "denoise_c" -> R.string.a4k_preset_denoise_c_desc
     "quality" -> R.string.a4k_preset_hq_desc
+    "detail_ca" -> R.string.a4k_preset_detail_ca_desc
+    "line_art" -> R.string.a4k_preset_line_art_desc
     else -> R.string.a4k_preset_custom_desc
 }
 
@@ -173,8 +199,6 @@ fun VideoScreen(
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
 
-    val engine = remember(launchTarget) { MpvPlayerEngine(context, prefs, anime4kManager) }
-    val playerState by engine.state.collectAsState()
     val pluginState by anime4kManager.state.collectAsState()
     val playerSettings by prefs.playerSettings.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
@@ -183,7 +207,17 @@ fun VideoScreen(
     val currentCountry by network.currentCountry.collectAsState()
     val privacySettings by prefs.privacySettings.collectAsState()
     val gestureSettings by prefs.gestureSettings.collectAsState()
-    val movableSurface = rememberMovableMpvSurface(engine)
+    val activeCore = playerSettings.coreEnum
+    val canUseAnime4K = activeSite.supportsAnime4K && activeCore.supportsAnime4K
+
+    val engine = remember(launchTarget, activeCore) {
+        VideoPlayerEngine.create(activeCore, context, prefs, network, anime4kManager)
+    }
+    val playerState by engine.state.collectAsState()
+    var videoZoomScale by remember(launchTarget) { mutableFloatStateOf(1f) }
+    var videoPanX by remember(launchTarget) { mutableFloatStateOf(0f) }
+    var videoPanY by remember(launchTarget) { mutableFloatStateOf(0f) }
+    var fullscreenForcePortrait by remember(launchTarget) { mutableStateOf<Boolean?>(null) }
 
     var lastPlaybackRouteLabel by remember(launchTarget) { mutableStateOf<String?>(null) }
 
@@ -199,20 +233,24 @@ fun VideoScreen(
     }
 
     fun prepareOnlineStream(stream: VideoStream, startPositionMs: Long) {
-        val routeText = formatRouteLabel(stream.url)
-        lastPlaybackRouteLabel = routeText
-        val countryText = if (privacySettings.hideUserId) {
-            context.getString(R.string.privacy_country_hidden)
-        } else {
-            context.getString(R.string.account_country_fmt, currentCountry)
+        scope.launch {
+            val (playableUrl, headers, routeText) = withContext(Dispatchers.IO) {
+                val (url, hdrs) = network.preparePlayableStreamUrl(stream.url)
+                Triple(url, hdrs, formatRouteLabel(stream.url))
+            }
+            lastPlaybackRouteLabel = routeText
+            val countryText = if (privacySettings.hideUserId) {
+                context.getString(R.string.privacy_country_hidden)
+            } else {
+                context.getString(R.string.account_country_fmt, currentCountry)
+            }
+            Toast.makeText(
+                context,
+                context.getString(R.string.toast_playback_route_fmt, routeText, countryText),
+                Toast.LENGTH_LONG,
+            ).show()
+            engine.prepare(playableUrl, headers, startPositionMs = startPositionMs)
         }
-        Toast.makeText(
-            context,
-            context.getString(R.string.toast_playback_route_fmt, routeText, countryText),
-            Toast.LENGTH_LONG,
-        ).show()
-        val (playableUrl, headers) = network.preparePlayableStreamUrl(stream.url)
-        engine.prepare(playableUrl, headers, startPositionMs = startPositionMs)
     }
 
     var detail by remember(launchTarget) { mutableStateOf<VideoDetail?>(null) }
@@ -288,20 +326,41 @@ fun VideoScreen(
     var commentsLoaded by remember(launchTarget) { mutableStateOf(false) }
     var commentsLoadingMore by remember(launchTarget) { mutableStateOf(false) }
 
-    DisposableEffect(isFullscreen) {
+    // 自动识别竖版/横版视频并支持手动切换横竖屏全屏
+    val isPortraitVideo = playerState.videoWidth > 0 && playerState.videoHeight > playerState.videoWidth
+    val effectiveFullscreenPortrait = fullscreenForcePortrait ?: isPortraitVideo
+
+    DisposableEffect(isFullscreen, effectiveFullscreenPortrait) {
         if (activity != null) {
             val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
             if (isFullscreen) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                activity.requestedOrientation = if (effectiveFullscreenPortrait) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             } else {
+                fullscreenForcePortrait = null
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
         onDispose {}
+    }
+
+    // 切换内核后自动重新加载当前流（保留当前播放进度）
+    LaunchedEffect(activeCore) {
+        val resumePos = playerState.positionMs
+        if (isLocalPlayback) {
+            engine.prepare(launchTarget.localUri!!, emptyMap(), startPositionMs = resumePos)
+        } else {
+            selectedStream?.let { s ->
+                prepareOnlineStream(s, startPositionMs = resumePos)
+            }
+        }
     }
 
     DisposableEffect(engine, launchTarget) {
@@ -595,9 +654,52 @@ fun VideoScreen(
                                 }
                             },
                         )
+                    }
+                    .pointerInput(isLocked, gestureSettings.pinchZoomEnabled) {
+                        if (!gestureSettings.pinchZoomEnabled) return@pointerInput
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var zooming = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount == 0) break
+                                if (pressedCount >= 2 && !isLocked) {
+                                    zooming = true
+                                    val zoomChange = event.calculateZoom()
+                                    val panChange = event.calculatePan()
+                                    if (zoomChange != 1f || panChange != Offset.Zero) {
+                                        val nextScale = (videoZoomScale * zoomChange).coerceIn(0.65f, 3.5f)
+                                        videoZoomScale = nextScale
+                                        if (nextScale > 1.02f) {
+                                            val maxPan = ((nextScale - 1f) / (2f * nextScale)).coerceAtMost(0.45f)
+                                            videoPanX = (videoPanX + panChange.x / size.width.coerceAtLeast(1)).coerceIn(-maxPan, maxPan)
+                                            videoPanY = (videoPanY + panChange.y / size.height.coerceAtLeast(1)).coerceIn(-maxPan, maxPan)
+                                        } else {
+                                            videoPanX = 0f
+                                            videoPanY = 0f
+                                        }
+                                        gestureHudText = String.format(Locale.US, "%.0f%%", nextScale * 100f)
+                                        gestureHudSeq++
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    }
+                                } else if (zooming) {
+                                    break
+                                }
+                            }
+                        }
                     },
             ) {
-                movableSurface(Modifier.fillMaxSize())
+                PlayerSurfaceView(
+                    engine = engine,
+                    videoWidth = playerState.videoWidth,
+                    videoHeight = playerState.videoHeight,
+                    layoutMode = playerSettings.layoutEnum,
+                    zoomScale = videoZoomScale,
+                    panX = videoPanX,
+                    panY = videoPanY,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
                 // 自动加载封面底图（在缓冲首帧前或无直链时自动展现高清封面，避免纯黑屏）
                 val coverUrl = detail?.coverUrl.orEmpty()
@@ -634,8 +736,12 @@ fun VideoScreen(
                     }
                 }
 
-                // 仅在隐藏控制栏时居中显示极简透明缓冲指示器，绝不与暂停按钮重叠遮挡画面
-                if ((playerState.isPreparing || playerState.isBuffering) && !showControls) {
+                // 响应优先级分层（杜绝重叠）：Error > Gesture HUD / LongPress > Drawer > Buffering > Center Controls
+                val hasPriorityGestureHud = gestureHudText != null || isLongPressBoosting
+                val hasPriorityError = playerState.error != null
+
+                // 仅在无报错、无手势反馈且隐藏控制栏时居中显示极简透明缓冲指示器
+                if ((playerState.isPreparing || playerState.isBuffering) && !showControls && !hasPriorityGestureHud && !hasPriorityError && activeDrawer == PlayerDrawer.NONE) {
                     Box(modifier = Modifier.align(Alignment.Center)) {
                         PlayerGlassPill(onClick = null) {
                             Row(
@@ -660,45 +766,71 @@ fun VideoScreen(
                     }
                 }
 
-                // 播放错误提示（统一通透暗玻璃）
+                // 播放错误提示（最高优先级，支持重试或一键切换播放器内核重试）
                 playerState.error?.let { pErr ->
+                    val altCore = if (activeCore == PlayerCore.MPV) PlayerCore.EXOPLAYER else PlayerCore.MPV
                     Box(modifier = Modifier.align(Alignment.Center).padding(16.dp)) {
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0x460A0E16))
+                                .background(Color(0x520A0E16))
                                 .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
                                 .padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(pErr, color = Color.White, style = MaterialTheme.typography.bodySmall)
                             Spacer(Modifier.height(10.dp))
-                            PlayerGlassPill(
-                                highlighted = true,
-                                onClick = {
-                                    if (isLocalPlayback) {
-                                        engine.prepare(launchTarget.localUri!!, emptyMap(), playerState.positionMs)
-                                    } else {
-                                        selectedStream?.let { s ->
-                                            prepareOnlineStream(s, startPositionMs = playerState.positionMs)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PlayerGlassPill(
+                                    highlighted = true,
+                                    onClick = {
+                                        if (isLocalPlayback) {
+                                            engine.prepare(launchTarget.localUri!!, emptyMap(), playerState.positionMs)
+                                        } else {
+                                            selectedStream?.let { s ->
+                                                prepareOnlineStream(s, startPositionMs = playerState.positionMs)
+                                            }
                                         }
-                                    }
-                                },
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.player_retry),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-                                )
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.player_retry),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                                PlayerGlassPill(
+                                    onClick = {
+                                        prefs.updatePlayerSettings { it.copy(playerCore = altCore.id) }
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(
+                                                R.string.core_switched_toast,
+                                                context.getString(playerCoreShortLabelRes(altCore)),
+                                            ),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.player_retry_with_core,
+                                            stringResource(playerCoreShortLabelRes(altCore)),
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // 手势中央果冻反馈胶囊（统一极简透明玻璃，彻底去除灰暗厚重胶囊）
+                // 手势中央果冻反馈胶囊（次高优先级，显示时自动隐藏中央播控与缓冲圈）
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = gestureHudText != null,
+                    visible = gestureHudText != null && !hasPriorityError && activeDrawer == PlayerDrawer.NONE,
                     enter = fadeIn() + scaleIn(initialScale = 0.78f, animationSpec = LiquidSprings.JellyBounce),
                     exit = fadeOut() + scaleOut(targetScale = 0.88f),
                     modifier = Modifier.align(Alignment.Center),
@@ -714,6 +846,7 @@ fun VideoScreen(
                 }
 
                 // 播放器 HUD 播控层（打开抽屉时自动退隐，彻底避免与抽屉重叠）
+                val isZoomedOrPanned = abs(videoZoomScale - 1f) > 0.03f || abs(videoPanX) > 0.01f || abs(videoPanY) > 0.01f
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showControls && activeDrawer == PlayerDrawer.NONE,
                     enter = fadeIn(),
@@ -724,10 +857,22 @@ fun VideoScreen(
                         title = detail?.title ?: launchTarget.localTitle.orEmpty(),
                         playerState = playerState,
                         activeQuality = if (isLocalPlayback) "LOCAL" else (selectedStream?.quality ?: "AUTO"),
+                        showAnime4KButton = canUseAnime4K,
                         activeAnime4KBadge = pluginState.activePreset.badge,
+                        activeLayoutLabel = stringResource(videoLayoutLabelRes(playerSettings.layoutEnum)),
                         injectedCount = playerState.activeShaderCount,
                         isFullscreen = isFullscreen,
                         isLocked = isLocked,
+                        suppressCenterControls = hasPriorityError || hasPriorityGestureHud,
+                        isZoomedOrPanned = isZoomedOrPanned,
+                        zoomPercent = (videoZoomScale * 100f).toInt(),
+                        onResetZoom = {
+                            videoZoomScale = 1f
+                            videoPanX = 0f
+                            videoPanY = 0f
+                            gestureHudText = context.getString(R.string.player_zoom_reset_done)
+                            gestureHudSeq++
+                        },
                         onBack = {
                             if (isFullscreen && !isLocalPlayback) isFullscreen = false else onBack()
                         },
@@ -736,13 +881,17 @@ fun VideoScreen(
                         onSeekTo = { engine.seekTo(it) },
                         onSeekRelative = { engine.seekRelative(it) },
                         onToggleFullscreen = { isFullscreen = !isFullscreen },
+                        onToggleOrientation = {
+                            fullscreenForcePortrait = !effectiveFullscreenPortrait
+                        },
                         onOpenAnime4K = { activeDrawer = PlayerDrawer.ANIME4K },
+                        onOpenLayout = { activeDrawer = PlayerDrawer.LAYOUT },
                         onOpenQuality = { if (!isLocalPlayback) activeDrawer = PlayerDrawer.QUALITY },
                         onOpenSpeed = { activeDrawer = PlayerDrawer.SPEED },
                     )
                 }
 
-                // 横屏全屏模式下显示右侧通透抽屉（竖屏模式改用宽敞液态玻璃弹窗，彻底告别组件挤压重叠）
+                // 全屏模式下右侧弹出液态玻璃面板：与竖屏弹窗完全统一的光学玻璃材质、排版与高亮样式，且选中即自动收起
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isFullscreen && activeDrawer != PlayerDrawer.NONE,
                     enter = slideInHorizontally(
@@ -754,19 +903,31 @@ fun VideoScreen(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .padding(10.dp),
+                        .padding(12.dp),
                 ) {
+                    val isDarkTheme = LocalIsDarkTheme.current
+                    val panelBg = if (isDarkTheme) {
+                        Color(0xFF141820).copy(alpha = 0.82f)
+                    } else {
+                        Color(0xFFF6F8FC).copy(alpha = 0.86f)
+                    }
+                    val panelBorder = if (isDarkTheme) {
+                        Color.White.copy(alpha = 0.22f)
+                    } else {
+                        Color.White.copy(alpha = 0.78f)
+                    }
+                    val panelShape = RoundedCornerShape(24.dp)
                     Box(
                         modifier = Modifier
-                            .width(248.dp)
+                            .width(272.dp)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(Color(0x46080B12))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(22.dp)),
+                            .clip(panelShape)
+                            .background(panelBg)
+                            .border(1.dp, panelBorder, panelShape),
                     ) {
                         LazyColumn(
-                            contentPadding = PaddingValues(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             when (activeDrawer) {
                                 PlayerDrawer.ANIME4K -> {
@@ -779,58 +940,75 @@ fun VideoScreen(
                                             Text(
                                                 text = stringResource(R.string.player_anime4k_live),
                                                 style = MaterialTheme.typography.titleMedium,
-                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.onSurface,
                                             )
                                             LiquidGlassIconButton(
                                                 icon = GlassIcons.Close,
                                                 contentDescription = stringResource(R.string.action_close),
                                                 onClick = { activeDrawer = PlayerDrawer.NONE },
                                                 backdrop = null,
-                                                size = 28.dp,
-                                                forceDarkSurface = true,
+                                                size = 32.dp,
+                                                iconSize = 16.dp,
                                             )
                                         }
+                                        Spacer(Modifier.height(4.dp))
                                         Text(
                                             text = stringResource(R.string.player_anime4k_live_desc),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.72f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
                                         )
                                     }
                                     items(pluginState.presets, key = { it.id }) { preset ->
                                         val selected = preset.id == pluginState.activePresetId
+                                        val itemShape = RoundedCornerShape(16.dp)
                                         LiquidGlassSurface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .jellyClickable(isGlassExpand = true) {
-                                                    anime4kManager.selectPreset(preset.id)
-                                                    engine.injectCurrentAnime4KShaders()
-                                                },
-                                            shape = RoundedCornerShape(14.dp),
+                                                .jellyClickable(isGlassExpand = false, clipShape = itemShape) {
+                                                    activeDrawer = PlayerDrawer.NONE
+                                                    scope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            anime4kManager.selectPreset(preset.id)
+                                                        }
+                                                        engine.injectCurrentAnime4KShaders()
+                                                    }
+                                                }
+                                                .then(
+                                                    if (selected) {
+                                                        Modifier.border(1.3.dp, cs.primary.copy(alpha = 0.85f), itemShape)
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
+                                            shape = itemShape,
                                             backdrop = null,
                                             elevated = selected,
-                                            tint = if (selected) cs.primary.copy(alpha = 0.42f) else Color(0x661C2434),
                                         ) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
+                                            Column(modifier = Modifier.padding(12.dp)) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     Text(
                                                         text = stringResource(anime4kPresetLabelRes(preset.id)),
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (selected) cs.primary else cs.onSurface,
                                                     )
                                                     Text(
                                                         text = preset.badge,
                                                         style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
                                                         color = cs.primary,
                                                     )
                                                 }
-                                                Spacer(Modifier.height(2.dp))
+                                                Spacer(Modifier.height(3.dp))
                                                 Text(
                                                     text = stringResource(anime4kPresetDescRes(preset.id)),
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = Color.White.copy(alpha = 0.72f),
+                                                    color = cs.onSurfaceVariant,
                                                 )
                                             }
                                         }
@@ -839,8 +1017,8 @@ fun VideoScreen(
                                         LiquidGlassChip(
                                             text = stringResource(R.string.player_manage_plugins),
                                             selected = false,
+                                            leadingIcon = GlassIcons.Settings,
                                             backdrop = null,
-                                            forceDarkSurface = true,
                                             onClick = {
                                                 activeDrawer = PlayerDrawer.NONE
                                                 isFullscreen = false
@@ -850,13 +1028,65 @@ fun VideoScreen(
                                         )
                                     }
                                 }
+                                PlayerDrawer.LAYOUT -> {
+                                    item {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.player_layout_title),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.onSurface,
+                                            )
+                                            LiquidGlassIconButton(
+                                                icon = GlassIcons.Close,
+                                                contentDescription = stringResource(R.string.action_close),
+                                                onClick = { activeDrawer = PlayerDrawer.NONE },
+                                                backdrop = null,
+                                                size = 32.dp,
+                                                iconSize = 16.dp,
+                                            )
+                                        }
+                                    }
+                                    items(VideoLayoutMode.entries, key = { it.id }) { mode ->
+                                        LiquidGlassChip(
+                                            text = stringResource(videoLayoutLabelRes(mode)),
+                                            selected = playerSettings.layoutEnum == mode,
+                                            backdrop = null,
+                                            onClick = {
+                                                prefs.updatePlayerSettings { it.copy(videoLayoutMode = mode.id) }
+                                                engine.setLayoutMode(mode)
+                                                activeDrawer = PlayerDrawer.NONE
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
                                 PlayerDrawer.QUALITY -> {
                                     item {
-                                        Text(
-                                            text = stringResource(R.string.player_quality),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.player_quality),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.onSurface,
+                                            )
+                                            LiquidGlassIconButton(
+                                                icon = GlassIcons.Close,
+                                                contentDescription = stringResource(R.string.action_close),
+                                                onClick = { activeDrawer = PlayerDrawer.NONE },
+                                                backdrop = null,
+                                                size = 32.dp,
+                                                iconSize = 16.dp,
+                                            )
+                                        }
                                     }
                                     items(activeStreams, key = { it.quality }) { stream ->
                                         val selected = selectedStream?.url == stream.url
@@ -864,11 +1094,10 @@ fun VideoScreen(
                                             text = stream.quality,
                                             selected = selected,
                                             backdrop = null,
-                                            forceDarkSurface = true,
                                             onClick = {
                                                 selectedStream = stream
-                                                prepareOnlineStream(stream, startPositionMs = playerState.positionMs)
                                                 activeDrawer = PlayerDrawer.NONE
+                                                prepareOnlineStream(stream, startPositionMs = playerState.positionMs)
                                             },
                                             modifier = Modifier.fillMaxWidth(),
                                         )
@@ -876,18 +1105,32 @@ fun VideoScreen(
                                 }
                                 PlayerDrawer.SPEED -> {
                                     item {
-                                        Text(
-                                            text = stringResource(R.string.player_speed),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.player_speed),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.onSurface,
+                                            )
+                                            LiquidGlassIconButton(
+                                                icon = GlassIcons.Close,
+                                                contentDescription = stringResource(R.string.action_close),
+                                                onClick = { activeDrawer = PlayerDrawer.NONE },
+                                                backdrop = null,
+                                                size = 32.dp,
+                                                iconSize = 16.dp,
+                                            )
+                                        }
                                     }
                                     items(SPEED_OPTIONS, key = { it.toString() }) { spd ->
                                         LiquidGlassChip(
                                             text = "${spd}x",
                                             selected = playerState.speed == spd,
                                             backdrop = null,
-                                            forceDarkSurface = true,
                                             onClick = {
                                                 engine.setSpeed(spd)
                                                 activeDrawer = PlayerDrawer.NONE
@@ -1177,7 +1420,7 @@ fun VideoScreen(
                                                     )
                                                 }
 
-                                                if (activeSite.supportsAnime4K) {
+                                                if (canUseAnime4K) {
                                                     LiquidGlassChip(
                                                         text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
                                                         selected = pluginState.activePresetId != "off",
@@ -1716,10 +1959,11 @@ fun VideoScreen(
         )
     }
 
-    // 竖屏模式下：Anime4K / 画质 / 倍速采用宽敞清晰的液态玻璃弹窗，彻底避免 16:9 播放器内组件重叠挤压
+    // 竖屏模式下：Anime4K / 布局 / 画质 / 倍速采用宽敞清晰的液态玻璃弹窗，选中即自动收起且异步执行零掉帧
     if (!isFullscreen && activeDrawer != PlayerDrawer.NONE) {
         val dialogTitle = when (activeDrawer) {
             PlayerDrawer.ANIME4K -> stringResource(R.string.player_anime4k_live)
+            PlayerDrawer.LAYOUT -> stringResource(R.string.player_layout_title)
             PlayerDrawer.QUALITY -> stringResource(R.string.player_quality)
             PlayerDrawer.SPEED -> stringResource(R.string.player_speed)
             PlayerDrawer.NONE -> ""
@@ -1751,9 +1995,13 @@ fun VideoScreen(
                                     backdrop = null,
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
-                                        anime4kManager.selectPreset(preset.id)
-                                        engine.injectCurrentAnime4KShaders()
                                         activeDrawer = PlayerDrawer.NONE
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                anime4kManager.selectPreset(preset.id)
+                                            }
+                                            engine.injectCurrentAnime4KShaders()
+                                        }
                                     },
                                 )
                             }
@@ -1769,6 +2017,21 @@ fun VideoScreen(
                                 },
                             )
                         }
+                        PlayerDrawer.LAYOUT -> {
+                            VideoLayoutMode.entries.forEach { mode ->
+                                LiquidGlassChip(
+                                    text = stringResource(videoLayoutLabelRes(mode)),
+                                    selected = playerSettings.layoutEnum == mode,
+                                    backdrop = null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        prefs.updatePlayerSettings { it.copy(videoLayoutMode = mode.id) }
+                                        engine.setLayoutMode(mode)
+                                        activeDrawer = PlayerDrawer.NONE
+                                    },
+                                )
+                            }
+                        }
                         PlayerDrawer.QUALITY -> {
                             activeStreams.forEach { stream ->
                                 LiquidGlassChip(
@@ -1778,8 +2041,8 @@ fun VideoScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
                                         selectedStream = stream
-                                        prepareOnlineStream(stream, startPositionMs = playerState.positionMs)
                                         activeDrawer = PlayerDrawer.NONE
+                                        prepareOnlineStream(stream, startPositionMs = playerState.positionMs)
                                     },
                                 )
                             }
@@ -1818,24 +2081,33 @@ fun VideoScreen(
 
 /**
  * 极简超通透播放器 HUD：
- * 全部控件采用轻盈通透的无雾化暗透玻璃（不泛白、不遮挡视频画面），且缓冲圈集成在中央播放钮内零重叠。
+ * 全部控件采用轻盈通透的无雾化暗透玻璃，严格按响应优先级显隐（杜绝与缓冲圈/手势胶囊/错误卡重叠），
+ * 右上角自动按站点+内核能力显隐 Anime4K 按钮并在其右侧提供画面布局切换，进度条上方支持「还原默认尺寸」与全屏横竖屏切换。
  */
 @Composable
 private fun PlayerLiquidGlassHud(
     title: String,
     playerState: PlayerState,
     activeQuality: String,
+    showAnime4KButton: Boolean,
     activeAnime4KBadge: String,
+    activeLayoutLabel: String,
     injectedCount: Int,
     isFullscreen: Boolean,
     isLocked: Boolean,
+    suppressCenterControls: Boolean,
+    isZoomedOrPanned: Boolean,
+    zoomPercent: Int,
+    onResetZoom: () -> Unit,
     onBack: () -> Unit,
     onToggleLock: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekRelative: (Long) -> Unit,
     onToggleFullscreen: () -> Unit,
+    onToggleOrientation: () -> Unit,
     onOpenAnime4K: () -> Unit,
+    onOpenLayout: () -> Unit,
     onOpenQuality: () -> Unit,
     onOpenSpeed: () -> Unit,
 ) {
@@ -1902,26 +2174,49 @@ private fun PlayerLiquidGlassHud(
                 )
             }
 
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PlayerGlassPill(
-                    highlighted = injectedCount > 0,
-                    onClick = onOpenAnime4K,
-                ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (showAnime4KButton) {
+                    PlayerGlassPill(
+                        highlighted = injectedCount > 0,
+                        onClick = onOpenAnime4K,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = GlassIcons.Sparkles,
+                                contentDescription = null,
+                                tint = if (injectedCount > 0) cs.primary else Color.White,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = "A4K·$activeAnime4KBadge",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+
+                // Anime4K 按钮右侧：画面布局（适应 / 裁切 / 填充 / 16:9 / 4:3）
+                PlayerGlassPill(onClick = onOpenLayout) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = GlassIcons.Sparkles,
+                            imageVector = GlassIcons.AspectRatio,
                             contentDescription = null,
-                            tint = if (injectedCount > 0) cs.primary else Color.White,
+                            tint = Color.White,
                             modifier = Modifier.size(13.dp),
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
-                            text = "A4K·$activeAnime4KBadge",
+                            text = activeLayoutLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                         )
@@ -1933,7 +2228,7 @@ private fun PlayerLiquidGlassHud(
                         text = activeQuality,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
 
@@ -1942,43 +2237,62 @@ private fun PlayerLiquidGlassHud(
                         text = "${playerState.speed}x",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                     )
                 }
             }
         }
 
-        // 报错时不绘制中央播控按钮，避免与“重试播放”卡片发生重叠
-        if (playerState.error == null) {
-            val playIconPulse = rememberJellyPulseScale(playerState.isPlaying)
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlayerGlassCircleButton(
-                    icon = GlassIcons.Replay10,
-                    contentDescription = "-10s",
-                    onClick = { onSeekRelative(-10_000L) },
-                    size = 44.dp,
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onTogglePlay)
-                        .clip(CircleShape)
-                        .background(Color(0x2E000000))
-                        .border(0.9.dp, Color.White.copy(alpha = 0.34f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (playerState.isPreparing || playerState.isBuffering) {
+        // 高优先级组件（报错卡/手势调节胶囊）显示时自动隐藏中央播控，直到高优先级组件消退后再浮现
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !suppressCenterControls,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            if (playerState.isPreparing || playerState.isBuffering) {
+                PlayerGlassPill(onClick = null) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         CircularProgressIndicator(
                             color = Color.White,
-                            strokeWidth = 2.2.dp,
-                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp),
                         )
-                    } else {
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(
+                                if (playerState.isPreparing) R.string.player_preparing else R.string.player_buffering,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
+                }
+            } else {
+                val playIconPulse = rememberJellyPulseScale(playerState.isPlaying)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerGlassCircleButton(
+                        icon = GlassIcons.Replay10,
+                        contentDescription = "-10s",
+                        onClick = { onSeekRelative(-10_000L) },
+                        size = 44.dp,
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onTogglePlay)
+                            .clip(CircleShape)
+                            .background(Color(0x2E000000))
+                            .border(0.9.dp, Color.White.copy(alpha = 0.34f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             imageVector = if (playerState.isPlaying) GlassIcons.Pause else GlassIcons.Play,
                             contentDescription = "Play/Pause",
@@ -1991,25 +2305,35 @@ private fun PlayerLiquidGlassHud(
                                 },
                         )
                     }
-                }
 
-                PlayerGlassCircleButton(
-                    icon = GlassIcons.Forward10,
-                    contentDescription = "+10s",
-                    onClick = { onSeekRelative(10_000L) },
-                    size = 44.dp,
-                )
+                    PlayerGlassCircleButton(
+                        icon = GlassIcons.Forward10,
+                        contentDescription = "+10s",
+                        onClick = { onSeekRelative(10_000L) },
+                        size = 44.dp,
+                    )
+                }
             }
         }
 
         if (isFullscreen) {
-            PlayerGlassCircleButton(
-                icon = GlassIcons.Unlock,
-                contentDescription = "Lock",
-                onClick = onToggleLock,
-                size = 38.dp,
+            Column(
                 modifier = Modifier.align(Alignment.CenterStart),
-            )
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PlayerGlassCircleButton(
+                    icon = GlassIcons.Unlock,
+                    contentDescription = "Lock",
+                    onClick = onToggleLock,
+                    size = 38.dp,
+                )
+                PlayerGlassCircleButton(
+                    icon = GlassIcons.ScreenRotate,
+                    contentDescription = stringResource(R.string.player_toggle_orientation),
+                    onClick = onToggleOrientation,
+                    size = 38.dp,
+                )
+            }
         }
 
         Column(
@@ -2019,6 +2343,23 @@ private fun PlayerLiquidGlassHud(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // 双指缩放/平移后，在进度条上方展示统一液态玻璃「还原默认尺寸」胶囊按钮
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isZoomedOrPanned && !isDragging,
+                enter = fadeIn() + scaleIn(initialScale = 0.85f, animationSpec = LiquidSprings.JellyBounce),
+                exit = fadeOut() + scaleOut(targetScale = 0.88f),
+            ) {
+                PlayerGlassPill(highlighted = true, onClick = onResetZoom) {
+                    Text(
+                        text = stringResource(R.string.player_reset_zoom_fmt, zoomPercent),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
             // 拖动进度条时，上方弹出轻盈透明时间气泡
             androidx.compose.animation.AnimatedVisibility(
                 visible = isDragging,

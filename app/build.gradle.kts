@@ -12,8 +12,8 @@ android {
         applicationId = "com.haniglass.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "3.4.0"
+        versionCode = 14
+        versionName = "3.5.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -97,4 +97,9 @@ dependencies {
 
     // Trimmed libmpv AAR (supports GLSL / Anime4K real-time shaders + MediaCodec HW decoding)
     implementation(files("libs/mpv-android-lite-0.1.7.aar"))
+
+    // AndroidX Media3 / ExoPlayer (native low-power HW kernel + rock-solid HLS engine)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
+    implementation(libs.androidx.media3.datasource.okhttp)
 }

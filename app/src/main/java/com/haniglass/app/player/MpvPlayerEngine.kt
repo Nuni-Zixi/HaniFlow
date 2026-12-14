@@ -1,7 +1,6 @@
 package com.haniglass.app.player
 
 import android.content.Context
-import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -11,7 +10,10 @@ import android.view.Surface
 import androidx.compose.runtime.Immutable
 import androidx.core.net.toUri
 import com.haniglass.app.data.AppPrefs
+import com.haniglass.app.data.FrameSyncMode
 import com.haniglass.app.data.HanimeMirrors
+import com.haniglass.app.data.PlayerCore
+import com.haniglass.app.data.VideoLayoutMode
 import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.ln
 
 @Immutable
 data class PlayerState(
@@ -39,16 +42,20 @@ data class PlayerState(
 )
 
 /**
- * 基于精简 libmpv 的多硬解硬件播放引擎：
+ * 基于精简 libmpv 的全能超分播放内核：
  * - 支持多种硬解/渲染方式（auto-copy / mediacodec-copy / mediacodec / vulkan-copy / vulkan / SW + gpu / gpu-next）；
- * - 真正生效的 Anime4K GLSL 实时热注入：启用超分时自动保证 copy 模式硬解以让 GLSL 管线处理每一帧；
- * - 支持网络流（带 Referer/Cookie）及本地离线文件（content:// / file:// 转 fd://）。
+ * - 真正生效的 Anime4K GLSL 实时热注入与平滑补帧（video-sync=display-resample + interpolation）；
+ * - 采用原生 SurfaceView + 实时 android-surface-size 同步，彻底根治竖屏切横屏画面偏移截断 bug；
+ * - 所有 MPV 命令全部异步执行于独立单线程队列，切换超分/分辨率/布局时 Compose UI 零掉帧。
  */
 class MpvPlayerEngine(
     private val context: Context,
     private val prefs: AppPrefs,
     private val pluginManager: Anime4KPluginManager,
-) {
+) : VideoPlayerEngine {
+
+    override val core: PlayerCore = PlayerCore.MPV
+
     companion object {
         private const val TAG = "MpvPlayerEngine"
         private val mpvInitialized = AtomicBoolean(false)
@@ -72,7 +79,7 @@ class MpvPlayerEngine(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val _state = MutableStateFlow(PlayerState())
-    val state: StateFlow<PlayerState> = _state.asStateFlow()
+    override val state: StateFlow<PlayerState> = _state.asStateFlow()
 
     @Volatile
     private var myGeneration = 0L
@@ -115,8 +122,8 @@ class MpvPlayerEngine(
 
         override fun eventProperty(property: String, value: Long) {
             when (property) {
-                "video-params/w" -> updateState { it.copy(videoWidth = value.toInt()) }
-                "video-params/h" -> updateState { it.copy(videoHeight = value.toInt()) }
+                "video-params/w", "dwidth" -> if (value > 0) updateState { it.copy(videoWidth = value.toInt()) }
+                "video-params/h", "dheight" -> if (value > 0) updateState { it.copy(videoHeight = value.toInt()) }
             }
         }
 
@@ -189,6 +196,8 @@ class MpvPlayerEngine(
                             )
                         }
                         injectCurrentAnime4KShaders()
+                        setLayoutMode(prefs.playerSettings.value.layoutEnum)
+                        applyFrameSyncMode(prefs.playerSettings.value.frameSyncEnum)
                     }
                     MPVLib.mpvEventId.MPV_EVENT_PLAYBACK_RESTART -> {
                         updateState {
@@ -207,7 +216,7 @@ class MpvPlayerEngine(
                                     isPreparing = false,
                                     isBuffering = false,
                                     isPlaying = false,
-                                    error = "Stream failed. Try switching quality or mirror.",
+                                    error = "Stream failed. Try switching quality, mirror, or player core.",
                                 )
                             }
                         } else if (fileActive) {
@@ -220,21 +229,9 @@ class MpvPlayerEngine(
         }
     }
 
-    fun prepare(url: String, headers: Map<String, String>, startPositionMs: Long = 0L) {
-        initGlobalMpv(context)
-        if (!mpvInitialized.get()) {
-            updateState { it.copy(error = "MPV core failed to initialize") }
-            return
-        }
-
-        val resolvedSource = resolvePlayableUri(url) ?: run {
-            updateState { it.copy(error = "Unable to open media source") }
-            return
-        }
-
+    override fun prepare(url: String, headers: Map<String, String>, startPositionMs: Long) {
         val gen = generationCounter.incrementAndGet()
         myGeneration = gen
-        pendingSource = resolvedSource
         pendingStartPosMs = startPositionMs
         lastSurfaceSize = null
 
@@ -244,14 +241,28 @@ class MpvPlayerEngine(
 
         controlExecutor.execute {
             if (gen != generationCounter.get()) return@execute
+            initGlobalMpv(context)
+            if (!mpvInitialized.get()) {
+                updateState { it.copy(isPreparing = false, isBuffering = false, error = "MPV core failed to initialize") }
+                return@execute
+            }
+
+            val resolvedSource = resolvePlayableUri(url)
+            if (resolvedSource == null) {
+                updateState { it.copy(isPreparing = false, isBuffering = false, error = "Unable to open media source") }
+                return@execute
+            }
+            pendingSource = resolvedSource
+
             configureMpvOptions(headers)
             MPVLib.removeObserver(observer)
             MPVLib.addObserver(observer)
             observeCoreProperties()
 
             val surface = currentSurface
-            if (surface != null) {
-                MPVLib.attachSurface(surface)
+            if (surface != null && surface.isValid) {
+                runCatching { MPVLib.attachSurface(surface) }
+                lastSurfaceSize?.let { safePropString("android-surface-size", it) }
                 issueLoadFile(resolvedSource, startPositionMs)
                 pendingSource = null
             }
@@ -279,7 +290,6 @@ class MpvPlayerEngine(
     }
 
     private fun resolveEffectiveHwdec(requestedHwdec: String, vo: String, shadersActive: Boolean): String {
-        // OpenGL ES (vo=gpu) 不支持 vulkan 硬解后端，强制映射为对应的 mediacodec 避免 libmpv 原生崩溃
         var hw = if (vo == "gpu") {
             when (requestedHwdec) {
                 "vulkan" -> "mediacodec"
@@ -290,7 +300,6 @@ class MpvPlayerEngine(
             requestedHwdec
         }
         if (!shadersActive) return hw
-        // Zero-copy 直出硬解无法经过 GLSL 着色器钩子，开启超分时自动升级为 copy 硬解模式
         return when (hw) {
             "mediacodec" -> "mediacodec-copy"
             "vulkan" -> "vulkan-copy"
@@ -307,6 +316,11 @@ class MpvPlayerEngine(
     private fun safePropString(key: String, value: String) {
         runCatching { MPVLib.setPropertyString(key, value) }
             .onFailure { Log.w(TAG, "setPropertyString($key=$value) failed: ${it.message}") }
+    }
+
+    private fun safePropDouble(key: String, value: Double) {
+        runCatching { MPVLib.setPropertyDouble(key, value) }
+            .onFailure { Log.w(TAG, "setPropertyDouble($key=$value) failed: ${it.message}") }
     }
 
     private fun safeCommand(args: Array<String>) {
@@ -344,8 +358,9 @@ class MpvPlayerEngine(
         safeOption("network-timeout", "25")
         safeOption("user-agent", headers["User-Agent"] ?: HanimeMirrors.USER_AGENT)
         safeOption("glsl-shaders", shaderPaths)
+        applyFrameSyncOptionsLocked(ps.frameSyncEnum)
+        applyLayoutOptionsLocked(ps.layoutEnum)
 
-        // 统一放宽第三方 HLS/本地中继 TLS 校验，彻底消除自签/中间证书导致的拉流失败
         if (site == com.haniglass.app.data.SiteSource.HANIME1 && pluginManager.certFile.exists()) {
             safeOption("tls-ca-file", pluginManager.certFile.absolutePath)
             safeOption("tls-verify", "no")
@@ -368,6 +383,59 @@ class MpvPlayerEngine(
         updateState { it.copy(activeShaderCount = count) }
     }
 
+    private fun applyFrameSyncOptionsLocked(mode: FrameSyncMode) {
+        when (mode) {
+            FrameSyncMode.NATIVE -> {
+                safePropString("video-sync", "audio")
+                safePropString("interpolation", "no")
+            }
+            FrameSyncMode.DISPLAY_RESAMPLE -> {
+                safePropString("video-sync", "display-resample")
+                safePropString("interpolation", "no")
+            }
+            FrameSyncMode.INTERPOLATE_OVERSAMPLE -> {
+                safePropString("video-sync", "display-resample")
+                safePropString("interpolation", "yes")
+                safePropString("tscale", "oversample")
+            }
+            FrameSyncMode.INTERPOLATE_SMOOTH -> {
+                safePropString("video-sync", "display-resample")
+                safePropString("interpolation", "yes")
+                safePropString("tscale", "mitchell")
+            }
+        }
+    }
+
+    private fun applyLayoutOptionsLocked(mode: VideoLayoutMode) {
+        when (mode) {
+            VideoLayoutMode.FIT -> {
+                safePropDouble("panscan", 0.0)
+                safePropString("keepaspect", "yes")
+                safePropString("video-aspect-override", "-1")
+            }
+            VideoLayoutMode.CROP -> {
+                safePropDouble("panscan", 1.0)
+                safePropString("keepaspect", "yes")
+                safePropString("video-aspect-override", "-1")
+            }
+            VideoLayoutMode.STRETCH -> {
+                safePropDouble("panscan", 0.0)
+                safePropString("keepaspect", "no")
+                safePropString("video-aspect-override", "-1")
+            }
+            VideoLayoutMode.RATIO_16_9 -> {
+                safePropDouble("panscan", 0.0)
+                safePropString("keepaspect", "yes")
+                safePropString("video-aspect-override", "16:9")
+            }
+            VideoLayoutMode.RATIO_4_3 -> {
+                safePropDouble("panscan", 0.0)
+                safePropString("keepaspect", "yes")
+                safePropString("video-aspect-override", "4:3")
+            }
+        }
+    }
+
     private fun observeCoreProperties() {
         MPVLib.observeProperty("time-pos", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty("duration", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE)
@@ -376,6 +444,8 @@ class MpvPlayerEngine(
         MPVLib.observeProperty("demuxer-cache-duration", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty("video-params/w", MPVLib.mpvFormat.MPV_FORMAT_INT64)
         MPVLib.observeProperty("video-params/h", MPVLib.mpvFormat.MPV_FORMAT_INT64)
+        MPVLib.observeProperty("dwidth", MPVLib.mpvFormat.MPV_FORMAT_INT64)
+        MPVLib.observeProperty("dheight", MPVLib.mpvFormat.MPV_FORMAT_INT64)
         MPVLib.observeProperty("estimated-vf-fps", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty("hwdec-current", MPVLib.mpvFormat.MPV_FORMAT_STRING)
     }
@@ -396,13 +466,20 @@ class MpvPlayerEngine(
         }
     }
 
-    fun attachSurfaceTexture(surfaceTexture: SurfaceTexture) {
-        val surface = runCatching { Surface(surfaceTexture) }.getOrNull() ?: return
+    override fun attachSurface(surface: Surface, width: Int, height: Int) {
         currentSurface = surface
+        val sizeStr = if (width > 0 && height > 0) "${width}x$height" else null
+        if (sizeStr != null) lastSurfaceSize = sizeStr
         val gen = myGeneration
         controlExecutor.execute {
-            if (gen == 0L || gen != generationCounter.get()) return@execute
+            if (!mpvInitialized.get()) return@execute
+            if (gen > 0L && gen != generationCounter.get()) return@execute
+            if (!surface.isValid) return@execute
             runCatching { MPVLib.attachSurface(surface) }
+            if (sizeStr != null) {
+                safePropString("android-surface-size", sizeStr)
+            }
+            safePropString("vo", prefs.playerSettings.value.renderer.ifBlank { "gpu" })
             val src = pendingSource
             if (src != null) {
                 pendingSource = null
@@ -411,64 +488,103 @@ class MpvPlayerEngine(
         }
     }
 
-    fun onSurfaceSizeChanged(width: Int, height: Int) {
+    override fun onSurfaceSizeChanged(width: Int, height: Int, force: Boolean) {
         if (width <= 0 || height <= 0) return
         val size = "${width}x$height"
-        if (lastSurfaceSize == size) return
+        if (!force && lastSurfaceSize == size) return
         lastSurfaceSize = size
         val gen = myGeneration
         controlExecutor.execute {
-            if (gen == 0L || gen != generationCounter.get()) return@execute
-            MPVLib.setPropertyString("android-surface-size", size)
+            if (!mpvInitialized.get()) return@execute
+            if (gen > 0L && gen != generationCounter.get()) return@execute
+            safePropString("android-surface-size", size)
         }
     }
 
-    fun togglePlayPause(): Boolean {
+    override fun detachSurface() {
+        currentSurface = null
+        val gen = myGeneration
+        controlExecutor.execute {
+            if (!mpvInitialized.get()) return@execute
+            if (gen > 0L && gen != generationCounter.get()) return@execute
+            safePropString("vo", "null")
+            runCatching { MPVLib.detachSurface() }
+        }
+    }
+
+    override fun togglePlayPause(): Boolean {
         val nextPause = !corePaused
         corePaused = nextPause
         updateState { it.copy(isPlaying = !nextPause) }
         controlExecutor.execute {
             if (myGeneration != generationCounter.get()) return@execute
-            MPVLib.setPropertyBoolean("pause", nextPause)
+            runCatching { MPVLib.setPropertyBoolean("pause", nextPause) }
         }
         return !nextPause
     }
 
-    fun setPaused(paused: Boolean) {
+    override fun setPaused(paused: Boolean) {
         corePaused = paused
         updateState { it.copy(isPlaying = !paused) }
         controlExecutor.execute {
             if (myGeneration != generationCounter.get()) return@execute
-            MPVLib.setPropertyBoolean("pause", paused)
+            runCatching { MPVLib.setPropertyBoolean("pause", paused) }
         }
     }
 
-    fun seekTo(positionMs: Long) {
+    override fun seekTo(positionMs: Long) {
         val clamped = positionMs.coerceAtLeast(0L)
         updateState { it.copy(positionMs = clamped) }
         controlExecutor.execute {
             if (myGeneration != generationCounter.get()) return@execute
-            MPVLib.command(arrayOf("seek", (clamped / 1000.0).toString(), "absolute", "exact"))
+            safeCommand(arrayOf("seek", (clamped / 1000.0).toString(), "absolute", "exact"))
         }
     }
 
-    fun seekRelative(deltaMs: Long) {
+    override fun seekRelative(deltaMs: Long) {
         seekTo((_state.value.positionMs + deltaMs).coerceIn(0L, _state.value.durationMs.coerceAtLeast(1L)))
     }
 
-    fun setSpeed(speed: Float) {
+    override fun setSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 4.0f)
         updateState { it.copy(speed = clamped) }
         controlExecutor.execute {
             if (myGeneration != generationCounter.get()) return@execute
-            MPVLib.setPropertyDouble("speed", clamped.toDouble())
+            safePropDouble("speed", clamped.toDouble())
         }
     }
 
-    /**
-     * 实时热切换硬解方式（播放中无需重载即可切换）。
-     */
-    fun applyHwdec(hwdecMode: String) {
+    override fun setLayoutMode(mode: VideoLayoutMode) {
+        val gen = myGeneration
+        controlExecutor.execute {
+            if (gen == 0L || gen != generationCounter.get()) return@execute
+            applyLayoutOptionsLocked(mode)
+        }
+    }
+
+    override fun setZoomAndPan(zoomScale: Float, panX: Float, panY: Float) {
+        val gen = myGeneration
+        val safeScale = zoomScale.coerceIn(0.5f, 4.0f)
+        val mpvZoom = ln(safeScale.toDouble()) / ln(2.0)
+        val safePanX = panX.coerceIn(-0.6f, 0.6f).toDouble()
+        val safePanY = panY.coerceIn(-0.6f, 0.6f).toDouble()
+        controlExecutor.execute {
+            if (gen == 0L || gen != generationCounter.get()) return@execute
+            safePropDouble("video-zoom", mpvZoom)
+            safePropDouble("video-pan-x", safePanX)
+            safePropDouble("video-pan-y", safePanY)
+        }
+    }
+
+    override fun applyFrameSyncMode(mode: FrameSyncMode) {
+        val gen = myGeneration
+        controlExecutor.execute {
+            if (gen == 0L || gen != generationCounter.get()) return@execute
+            applyFrameSyncOptionsLocked(mode)
+        }
+    }
+
+    override fun applyHwdec(hwdecMode: String) {
         val gen = myGeneration
         controlExecutor.execute {
             if (gen == 0L || gen != generationCounter.get()) return@execute
@@ -479,53 +595,53 @@ class MpvPlayerEngine(
         }
     }
 
-    fun injectCurrentAnime4KShaders() {
-        val siteAllows = prefs.activeSite.value.supportsAnime4K
-        val shaderPaths = if (siteAllows) pluginManager.resolveActiveShaderPaths() else ""
-        val shadersActive = shaderPaths.isNotBlank()
-        val count = if (shadersActive) shaderPaths.split(":").count { it.isNotBlank() } else 0
-        val desiredHwdec = resolveEffectiveHwdec(
-            prefs.playerSettings.value.hwdec,
-            prefs.playerSettings.value.renderer,
-            shadersActive,
-        )
+    override fun injectCurrentAnime4KShaders() {
         val gen = myGeneration
-
-        updateState { it.copy(activeShaderCount = count) }
-
         controlExecutor.execute {
             if (gen == 0L || gen != generationCounter.get()) return@execute
+            val siteAllows = prefs.activeSite.value.supportsAnime4K
+            val shaderPaths = if (siteAllows) pluginManager.resolveActiveShaderPaths() else ""
+            val shadersActive = shaderPaths.isNotBlank()
+            val count = if (shadersActive) shaderPaths.split(":").count { it.isNotBlank() } else 0
+            val desiredHwdec = resolveEffectiveHwdec(
+                prefs.playerSettings.value.hwdec,
+                prefs.playerSettings.value.renderer,
+                shadersActive,
+            )
+            updateState { it.copy(activeShaderCount = count) }
             safePropString("hwdec", desiredHwdec)
             safeCommand(arrayOf("change-list", "glsl-shaders", "clr", ""))
             if (shadersActive) {
                 safeCommand(arrayOf("change-list", "glsl-shaders", "set", shaderPaths))
-                Log.i(TAG, "Anime4K injected ($count shaders, hwdec=$desiredHwdec): $shaderPaths")
+                Log.i(TAG, "Anime4K injected ($count shaders, hwdec=$desiredHwdec)")
             } else {
                 Log.i(TAG, "Anime4K cleared (hwdec=$desiredHwdec)")
             }
         }
     }
 
-    fun release() {
+    override fun release() {
         val gen = myGeneration
         myGeneration = 0L
         pendingSource = null
         fileActive = false
         pendingLoad = false
-        val surfaceToRelease = currentSurface
         currentSurface = null
 
         controlExecutor.execute {
+            if (!mpvInitialized.get()) return@execute
             runCatching { MPVLib.removeObserver(observer) }
             if (gen > 0L && gen == generationCounter.get()) {
                 safeCommand(arrayOf("change-list", "glsl-shaders", "clr", ""))
+                safePropDouble("video-zoom", 0.0)
+                safePropDouble("video-pan-x", 0.0)
+                safePropDouble("video-pan-y", 0.0)
                 runCatching { MPVLib.setPropertyBoolean("pause", true) }
                 safeCommand(arrayOf("loadfile", "", "replace"))
                 safePropString("vo", "null")
                 safeOption("force-window", "no")
                 runCatching { MPVLib.detachSurface() }
             }
-            runCatching { surfaceToRelease?.release() }
             closeOpenPfd()
         }
     }

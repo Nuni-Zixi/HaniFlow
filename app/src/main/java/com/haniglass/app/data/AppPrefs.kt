@@ -36,16 +36,83 @@ data class PrivacySettings(
     val blurAvatar: Boolean = false,
 )
 
+enum class PlayerCore(
+    val id: String,
+    val supportsAnime4K: Boolean,
+    val supportsMpvRendering: Boolean,
+    val supportsFrameInterpolation: Boolean,
+    val supportsDeband: Boolean,
+) {
+    MPV(
+        id = "mpv",
+        supportsAnime4K = true,
+        supportsMpvRendering = true,
+        supportsFrameInterpolation = true,
+        supportsDeband = true,
+    ),
+    EXOPLAYER(
+        id = "exoplayer",
+        supportsAnime4K = false,
+        supportsMpvRendering = false,
+        supportsFrameInterpolation = false,
+        supportsDeband = false,
+    ),
+    SYSTEM(
+        id = "system",
+        supportsAnime4K = false,
+        supportsMpvRendering = false,
+        supportsFrameInterpolation = false,
+        supportsDeband = false,
+    );
+
+    companion object {
+        fun fromId(id: String?): PlayerCore =
+            entries.firstOrNull { it.id == id } ?: MPV
+    }
+}
+
+enum class FrameSyncMode(val id: String) {
+    NATIVE("native"),
+    DISPLAY_RESAMPLE("display_resample"),
+    INTERPOLATE_OVERSAMPLE("interpolate_oversample"),
+    INTERPOLATE_SMOOTH("interpolate_smooth");
+
+    companion object {
+        fun fromId(id: String?): FrameSyncMode =
+            entries.firstOrNull { it.id == id } ?: NATIVE
+    }
+}
+
+enum class VideoLayoutMode(val id: String) {
+    FIT("fit"),
+    CROP("crop"),
+    STRETCH("stretch"),
+    RATIO_16_9("16_9"),
+    RATIO_4_3("4_3");
+
+    companion object {
+        fun fromId(id: String?): VideoLayoutMode =
+            entries.firstOrNull { it.id == id } ?: FIT
+    }
+}
+
 data class PlayerSettings(
+    val playerCore: String = PlayerCore.MPV.id,
     val hwdec: String = "mediacodec-copy",
     val renderer: String = "gpu",
     val profile: String = "default",
     val framedrop: Boolean = true,
     val deband: Boolean = false,
+    val frameSyncMode: String = FrameSyncMode.NATIVE.id,
+    val videoLayoutMode: String = VideoLayoutMode.FIT.id,
     val cacheSecs: Int = 30,
     val defaultQuality: String = "1080P",
     val longPressSpeed: Float = 2.0f,
-)
+) {
+    val coreEnum: PlayerCore get() = PlayerCore.fromId(playerCore)
+    val frameSyncEnum: FrameSyncMode get() = FrameSyncMode.fromId(frameSyncMode)
+    val layoutEnum: VideoLayoutMode get() = VideoLayoutMode.fromId(videoLayoutMode)
+}
 
 data class StorageSettings(
     val imageCacheMb: Int = 64,
@@ -72,6 +139,7 @@ data class GestureSettings(
     val leftVerticalAction: String = "brightness",
     val rightVerticalAction: String = "volume",
     val singleTapToggleHud: Boolean = true,
+    val pinchZoomEnabled: Boolean = true,
 )
 
 data class NetworkSettings(
@@ -248,11 +316,14 @@ class AppPrefs(context: Context) {
     }
 
     private fun loadPlayerSettings(): PlayerSettings = PlayerSettings(
+        playerCore = sp.getString("player_core", PlayerCore.MPV.id) ?: PlayerCore.MPV.id,
         hwdec = sp.getString("mpv_hwdec", "mediacodec-copy") ?: "mediacodec-copy",
         renderer = sp.getString("mpv_vo", "gpu") ?: "gpu",
         profile = sp.getString("mpv_profile", "default") ?: "default",
         framedrop = sp.getBoolean("mpv_framedrop", true),
         deband = sp.getBoolean("mpv_deband", false),
+        frameSyncMode = sp.getString("mpv_frame_sync", FrameSyncMode.NATIVE.id) ?: FrameSyncMode.NATIVE.id,
+        videoLayoutMode = sp.getString("video_layout_mode", VideoLayoutMode.FIT.id) ?: VideoLayoutMode.FIT.id,
         cacheSecs = sp.getInt("mpv_cache_secs", 30),
         defaultQuality = sp.getString("default_quality", "1080P") ?: "1080P",
         longPressSpeed = sp.getFloat("long_press_speed", 2.0f),
@@ -262,11 +333,14 @@ class AppPrefs(context: Context) {
         val next = transform(_playerSettings.value)
         _playerSettings.value = next
         sp.edit()
+            .putString("player_core", next.playerCore)
             .putString("mpv_hwdec", next.hwdec)
             .putString("mpv_vo", next.renderer)
             .putString("mpv_profile", next.profile)
             .putBoolean("mpv_framedrop", next.framedrop)
             .putBoolean("mpv_deband", next.deband)
+            .putString("mpv_frame_sync", next.frameSyncMode)
+            .putString("video_layout_mode", next.videoLayoutMode)
             .putInt("mpv_cache_secs", next.cacheSecs)
             .putString("default_quality", next.defaultQuality)
             .putFloat("long_press_speed", next.longPressSpeed)
@@ -340,6 +414,7 @@ class AppPrefs(context: Context) {
         leftVerticalAction = sp.getString("gesture_left_v", "brightness") ?: "brightness",
         rightVerticalAction = sp.getString("gesture_right_v", "volume") ?: "volume",
         singleTapToggleHud = sp.getBoolean("gesture_single_tap_hud", true),
+        pinchZoomEnabled = sp.getBoolean("gesture_pinch_zoom", true),
     )
 
     fun updateGestureSettings(transform: (GestureSettings) -> GestureSettings) {
@@ -355,6 +430,7 @@ class AppPrefs(context: Context) {
             .putString("gesture_left_v", next.leftVerticalAction)
             .putString("gesture_right_v", next.rightVerticalAction)
             .putBoolean("gesture_single_tap_hud", next.singleTapToggleHud)
+            .putBoolean("gesture_pinch_zoom", next.pinchZoomEnabled)
             .apply()
     }
 

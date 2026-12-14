@@ -316,6 +316,7 @@ fun ComicReaderScreen(
                                 detail = d,
                                 isFav = isFav,
                                 overviewMode = overviewMode,
+                                rtlMangaEnabled = readerMode == ReaderOrientationMode.RTL_MANGA,
                                 activeBatchJob = activeBatchJob,
                                 onCopyTitle = { copyTitle(d.title) },
                                 onToggleFav = {
@@ -329,10 +330,16 @@ fun ComicReaderScreen(
                                         ),
                                     )
                                 },
-                                onStartReading = { mode ->
-                                    readerMode = mode
+                                onStartReading = {
                                     readerStartPage = 0
                                     readerOpen = true
+                                },
+                                onToggleRtlManga = {
+                                    readerMode = if (readerMode == ReaderOrientationMode.RTL_MANGA) {
+                                        ReaderOrientationMode.LTR_PAGED
+                                    } else {
+                                        ReaderOrientationMode.RTL_MANGA
+                                    }
                                 },
                                 onSwitchOverview = { overviewMode = it },
                                 onOpenExport = {
@@ -423,6 +430,7 @@ fun ComicReaderScreen(
                                     detail = d,
                                     isFav = isFav,
                                     overviewMode = overviewMode,
+                                    rtlMangaEnabled = readerMode == ReaderOrientationMode.RTL_MANGA,
                                     activeBatchJob = activeBatchJob,
                                     onCopyTitle = { copyTitle(d.title) },
                                     onToggleFav = {
@@ -436,10 +444,16 @@ fun ComicReaderScreen(
                                             ),
                                         )
                                     },
-                                    onStartReading = { mode ->
-                                        readerMode = mode
+                                    onStartReading = {
                                         readerStartPage = 0
                                         readerOpen = true
+                                    },
+                                    onToggleRtlManga = {
+                                        readerMode = if (readerMode == ReaderOrientationMode.RTL_MANGA) {
+                                            ReaderOrientationMode.LTR_PAGED
+                                        } else {
+                                            ReaderOrientationMode.RTL_MANGA
+                                        }
                                     },
                                     onSwitchOverview = { overviewMode = it },
                                     onOpenExport = {
@@ -756,10 +770,12 @@ private fun ComicOverviewHeaderCard(
     detail: VideoDetail,
     isFav: Boolean,
     overviewMode: OverviewLayoutMode,
+    rtlMangaEnabled: Boolean,
     activeBatchJob: com.haniglass.app.data.DownloadRecord?,
     onCopyTitle: () -> Unit,
     onToggleFav: () -> Unit,
-    onStartReading: (ReaderOrientationMode) -> Unit,
+    onStartReading: () -> Unit,
+    onToggleRtlManga: () -> Unit,
     onSwitchOverview: (OverviewLayoutMode) -> Unit,
     onOpenExport: () -> Unit,
     onSearchTag: (String) -> Unit,
@@ -836,7 +852,7 @@ private fun ComicOverviewHeaderCard(
                     leadingIcon = GlassIcons.BookOpen,
                     backdrop = null,
                     modifier = Modifier.weight(1f),
-                    onClick = { onStartReading(ReaderOrientationMode.LTR_PAGED) },
+                    onClick = onStartReading,
                 )
                 LiquidGlassChip(
                     text = stringResource(R.string.comic_download_pdf_zip),
@@ -848,7 +864,7 @@ private fun ComicOverviewHeaderCard(
                 )
             }
 
-            // 浏览模式切换：条漫 / 缩略图网格 / 日漫右翻
+            // 浏览模式切换：条漫 / 缩略图网格 / 日漫右翻开关（点一次开启右翻，再点关闭切回左翻）
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -868,11 +884,13 @@ private fun ComicOverviewHeaderCard(
                     onClick = { onSwitchOverview(OverviewLayoutMode.GRID) },
                 )
                 LiquidGlassChip(
-                    text = stringResource(R.string.comic_mode_rtl_manga),
-                    selected = false,
+                    text = stringResource(
+                        if (rtlMangaEnabled) R.string.comic_mode_rtl_on else R.string.comic_mode_rtl_off,
+                    ),
+                    selected = rtlMangaEnabled,
                     leadingIcon = GlassIcons.BookOpen,
                     backdrop = null,
-                    onClick = { onStartReading(ReaderOrientationMode.RTL_MANGA) },
+                    onClick = onToggleRtlManga,
                 )
             }
 
@@ -1157,6 +1175,7 @@ private fun FullScreenMangaReaderOverlay(
                     userAgent = userAgent,
                     pageIndex = pageIdx,
                     totalPages = total,
+                    isRtl = isRtl,
                     onTapCenter = { showHud = !showHud },
                     onTapLeft = {
                         if (isRtl) {
@@ -1340,6 +1359,7 @@ private fun ZoomableComicPage(
     userAgent: String,
     pageIndex: Int,
     totalPages: Int,
+    isRtl: Boolean = false,
     onTapCenter: () -> Unit,
     onTapLeft: () -> Unit,
     onTapRight: () -> Unit,
@@ -1365,7 +1385,7 @@ private fun ZoomableComicPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(imageUrl) {
+            .pointerInput(imageUrl, isRtl) {
                 detectTapGestures(
                     onDoubleTap = {
                         if (scale > 1.15f) {

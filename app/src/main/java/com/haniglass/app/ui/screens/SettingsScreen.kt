@@ -33,10 +33,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,7 +83,9 @@ import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.DirectConnectDns
 import com.haniglass.app.data.DirectConnectMode
+import com.haniglass.app.data.FrameSyncMode
 import com.haniglass.app.data.HanimeMirrors
+import com.haniglass.app.data.PlayerCore
 import com.haniglass.app.data.SiteSource
 import com.haniglass.app.player.Anime4KPluginManager
 import com.haniglass.app.player.ShaderPluginNode
@@ -126,9 +133,11 @@ fun SettingsScreen(
     prefs: AppPrefs,
     anime4kManager: Anime4KPluginManager,
     sharedBackdrop: Backdrop,
+    listState: LazyListState = rememberLazyListState(),
     onOpenLibraryTab: (Int) -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenGestureSettings: () -> Unit = {},
+    onOpenPlayerCoreSettings: () -> Unit = {},
     onSwitchSite: (SiteSource) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -162,6 +171,8 @@ fun SettingsScreen(
     var pendingConfirm by remember { mutableStateOf<PendingSettingConfirm?>(null) }
     var cookieInput by remember { mutableStateOf("") }
     var cacheBytes by remember { mutableLongStateOf(app.computeCacheBytes()) }
+    var settingsSearchQuery by remember { mutableStateOf("") }
+    val activeCore = playerSettings.coreEnum
 
     val shaderFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -221,6 +232,7 @@ fun SettingsScreen(
         ) {
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 114.dp, bottom = 122.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -452,6 +464,206 @@ fun SettingsScreen(
                     }
                 }
 
+                // ============ 0.5 设置搜索框（位于「外观与莫奈配色」顶部，支持搜索全部设置项并快速跳转） ============
+                item(key = "settings_search_bar") {
+                    data class SettingsSearchEntry(
+                        val title: String,
+                        val subtitle: String,
+                        val keywords: String,
+                        val onJump: () -> Unit,
+                    )
+                    val entries = listOf(
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_sec_appearance),
+                            subtitle = "${stringResource(R.string.settings_theme_mode)} · ${stringResource(R.string.settings_language)} · ${stringResource(R.string.settings_monet)}",
+                            keywords = "外观 主题 深色 浅色 莫奈 配色 语言 theme monet color language dark light",
+                            onJump = { scope.launch { listState.animateScrollToItem(2) } },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_sec_display),
+                            subtitle = "${stringResource(R.string.settings_display_resolution)} · ${stringResource(R.string.settings_display_refresh_rate)}",
+                            keywords = "分辨率 刷新率 帧率 屏幕 hz fps display resolution refresh",
+                            onJump = { scope.launch { listState.animateScrollToItem(3) } },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_player_core_title),
+                            subtitle = stringResource(playerCoreTitleRes(activeCore)),
+                            keywords = "播放器 内核 mpv exoplayer media3 system mediaplayer core player kernel",
+                            onJump = { onOpenPlayerCoreSettings() },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_sec_anime4k),
+                            subtitle = "${stringResource(R.string.settings_anime4k_preset)} · ${stringResource(R.string.settings_frame_sync)} · .glsl",
+                            keywords = "anime4k 超分 插件 着色器 glsl 补帧 插帧 锯齿 画质 shader upscale interpolation",
+                            onJump = { scope.launch { listState.animateScrollToItem(5) } },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_sec_mpv),
+                            subtitle = "${stringResource(R.string.settings_hwdec)} · ${stringResource(R.string.settings_renderer)} · ${stringResource(R.string.settings_deband)}",
+                            keywords = "硬解 解码 渲染 vulkan gpu mediacodec deband 去色带 清晰度 hwdec renderer profile",
+                            onJump = { scope.launch { listState.animateScrollToItem(6) } },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.gesture_settings_title),
+                            subtitle = stringResource(R.string.gesture_card_desc),
+                            keywords = "手势 双击 长按 倍速 缩放 亮度 音量 滑动 gesture tap zoom speed",
+                            onJump = { onOpenGestureSettings() },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_sec_storage),
+                            subtitle = "${stringResource(R.string.settings_download_manager)} · ${stringResource(R.string.settings_auto_clear_cache)} · ${stringResource(R.string.settings_download_dir)}",
+                            keywords = "缓存 下载 目录 清理 自动清除 存储 cache download folder storage clear",
+                            onJump = { scope.launch { listState.animateScrollToItem(8) } },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_download_manager),
+                            subtitle = stringResource(R.string.settings_download_manager_desc, downloads.size),
+                            keywords = "下载管理 离线 视频 漫画 pdf zip downloads offline",
+                            onJump = { onOpenDownloads() },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_sec_network),
+                            subtitle = "${stringResource(R.string.settings_direct_mode)} · ${stringResource(R.string.settings_site_source)} · ${stringResource(R.string.settings_http_proxy)}",
+                            keywords = "网络 站点 切换 直连 doh host cdn 代理 hanime1 javchu pornbest hentaiclub daradara proxy dns",
+                            onJump = { scope.launch { listState.animateScrollToItem(9) } },
+                        ),
+                        SettingsSearchEntry(
+                            title = stringResource(R.string.settings_about_title),
+                            subtitle = "HaniFlow v${BuildConfig.VERSION_NAME}",
+                            keywords = "关于 版本 协议 开源 免责声明 github about version license",
+                            onJump = {
+                                scope.launch { listState.animateScrollToItem(10) }
+                                showAboutDialog = true
+                            },
+                        ),
+                    )
+                    val q = settingsSearchQuery.trim()
+                    val matched = remember(q, entries) {
+                        if (q.isEmpty()) emptyList()
+                        else entries.filter { e ->
+                            e.title.contains(q, ignoreCase = true) ||
+                                e.subtitle.contains(q, ignoreCase = true) ||
+                                e.keywords.contains(q, ignoreCase = true)
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LiquidGlassCapsule(
+                            modifier = Modifier.fillMaxWidth(),
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = GlassIcons.Search,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (settingsSearchQuery.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.settings_search_placeholder),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = cs.onSurfaceVariant,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = settingsSearchQuery,
+                                        onValueChange = { settingsSearchQuery = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = cs.onSurface, fontSize = 14.5.sp),
+                                        cursorBrush = SolidColor(cs.primary),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (settingsSearchQuery.isNotEmpty()) {
+                                    LiquidGlassIconButton(
+                                        icon = GlassIcons.Close,
+                                        contentDescription = stringResource(R.string.action_clear),
+                                        onClick = { settingsSearchQuery = "" },
+                                        backdrop = null,
+                                        size = 30.dp,
+                                        iconSize = 15.dp,
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = q.isNotEmpty()) {
+                            LiquidGlassSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(20.dp),
+                                backdrop = null,
+                                elevated = false,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (matched.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.settings_search_empty),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            modifier = Modifier.padding(8.dp),
+                                        )
+                                    } else {
+                                        matched.forEach { entry ->
+                                            val rowShape = RoundedCornerShape(14.dp)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .jellyClickable(isGlassExpand = false, clipShape = rowShape) {
+                                                        settingsSearchQuery = ""
+                                                        entry.onJump()
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = entry.title,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = cs.onSurface,
+                                                    )
+                                                    Text(
+                                                        text = entry.subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = cs.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = GlassIcons.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = cs.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // ============ 1. 外观与莫奈配色（已移除液态玻璃及动效开关，默认全局启用） ============
                 item(key = "appearance_section") {
                     Column {
@@ -640,9 +852,72 @@ fun SettingsScreen(
                     }
                 }
 
-                // ============ 2. Anime4K 超分插件注入（按站点支持情况自动同步，不支持的站点置灰并红字标注） ============
+                // ============ 1.8 播放器内核选择独立入口卡片 ============
+                item(key = "player_core_card") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_player_core_section))
+                        val coreCardShape = RoundedCornerShape(24.dp)
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .jellyClickable(isGlassExpand = false, clipShape = coreCardShape) {
+                                    onOpenPlayerCoreSettings()
+                                },
+                            shape = coreCardShape,
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = GlassIcons.Cpu,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.settings_player_core_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.settings_player_core_current,
+                                                stringResource(playerCoreShortLabelRes(activeCore)),
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.primary,
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = GlassIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = cs.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ============ 2. Anime4K 超分插件注入与补帧（按站点 + 播放器内核能力自动同步置灰并红字标注） ============
                 item(key = "anime4k_section") {
-                    val a4kSupported = activeSite.supportsAnime4K
+                    val a4kSupported = activeSite.supportsAnime4K && activeCore.supportsAnime4K
+                    val frameSyncSupported = activeCore.supportsFrameInterpolation
                     Column {
                         LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_anime4k))
                         LiquidGlassSurface(
@@ -658,7 +933,16 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                if (!a4kSupported) {
+                                if (!activeCore.supportsAnime4K) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.core_feature_unsupported,
+                                            stringResource(playerCoreShortLabelRes(activeCore)),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.error,
+                                    )
+                                } else if (!activeSite.supportsAnime4K) {
                                     Text(
                                         text = stringResource(R.string.site_anime4k_unsupported, activeSite.displayName),
                                         style = MaterialTheme.typography.labelSmall,
@@ -687,6 +971,27 @@ fun SettingsScreen(
                                                 consRes = consRes,
                                                 onConfirm = { anime4kManager.selectPreset(id) },
                                             )
+                                        }
+                                    },
+                                )
+
+                                // Anime4K 下的帧率保持 / 运动补帧模式（原生帧率直出 / 屏幕刷新率同步 / 60-120Hz 平滑补帧）
+                                val frameSyncOptions = listOf(
+                                    FrameSyncMode.NATIVE.id to stringResource(R.string.frame_sync_native),
+                                    FrameSyncMode.DISPLAY_RESAMPLE.id to stringResource(R.string.frame_sync_display),
+                                    FrameSyncMode.INTERPOLATE_OVERSAMPLE.id to stringResource(R.string.frame_sync_oversample),
+                                    FrameSyncMode.INTERPOLATE_SMOOTH.id to stringResource(R.string.frame_sync_smooth),
+                                )
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_frame_sync),
+                                    subtitle = stringResource(R.string.settings_frame_sync_desc),
+                                    selectedLabel = frameSyncOptions.firstOrNull { it.first == playerSettings.frameSyncMode }?.second
+                                        ?: frameSyncOptions.first().second,
+                                    options = frameSyncOptions,
+                                    enabled = frameSyncSupported,
+                                    onSelect = { modeId ->
+                                        if (frameSyncSupported) {
+                                            prefs.updatePlayerSettings { it.copy(frameSyncMode = modeId) }
                                         }
                                     },
                                 )
@@ -838,8 +1143,9 @@ fun SettingsScreen(
                     }
                 }
 
-                // ============ 3. MPV 多硬解与渲染设置（全部单条下拉选项） ============
+                // ============ 3. 解码与渲染设置（非 MPV 内核自动置灰 MPV 专属参数；长按倍速统一归入「手势控制」页） ============
                 item(key = "player_section") {
+                    val mpvEnabled = activeCore.supportsMpvRendering
                     Column {
                         LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_mpv))
                         LiquidGlassSurface(
@@ -852,6 +1158,16 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                if (!mpvEnabled) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.core_mpv_only_unsupported,
+                                            stringResource(playerCoreShortLabelRes(activeCore)),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.error,
+                                    )
+                                }
                                 val hwdecOptions = listOf(
                                     "mediacodec-copy" to "HW (mediacodec-copy)",
                                     "mediacodec" to "HW+ (mediacodec)",
@@ -865,8 +1181,9 @@ fun SettingsScreen(
                                     selectedLabel = hwdecOptions.firstOrNull { it.first == playerSettings.hwdec }?.second
                                         ?: playerSettings.hwdec,
                                     options = hwdecOptions,
+                                    enabled = mpvEnabled,
                                     onSelect = { mode ->
-                                        if (mode != playerSettings.hwdec) {
+                                        if (mpvEnabled && mode != playerSettings.hwdec) {
                                             val optLabel = hwdecOptions.firstOrNull { it.first == mode }?.second ?: mode
                                             val (prosRes, consRes) = hwdecProsConsRes(mode)
                                             pendingConfirm = PendingSettingConfirm(
@@ -889,8 +1206,9 @@ fun SettingsScreen(
                                     selectedLabel = voOptions.firstOrNull { it.first == playerSettings.renderer }?.second
                                         ?: playerSettings.renderer,
                                     options = voOptions,
+                                    enabled = mpvEnabled,
                                     onSelect = { vo ->
-                                        if (vo != playerSettings.renderer) {
+                                        if (mpvEnabled && vo != playerSettings.renderer) {
                                             val optLabel = voOptions.firstOrNull { it.first == vo }?.second ?: vo
                                             val (prosRes, consRes) = voProsConsRes(vo)
                                             pendingConfirm = PendingSettingConfirm(
@@ -914,8 +1232,9 @@ fun SettingsScreen(
                                     selectedLabel = profileOptions.firstOrNull { it.first == playerSettings.profile }?.second
                                         ?: playerSettings.profile,
                                     options = profileOptions,
+                                    enabled = mpvEnabled,
                                     onSelect = { p ->
-                                        if (p != playerSettings.profile) {
+                                        if (mpvEnabled && p != playerSettings.profile) {
                                             val optLabel = profileOptions.firstOrNull { it.first == p }?.second ?: p
                                             val (prosRes, consRes) = profileProsConsRes(p)
                                             pendingConfirm = PendingSettingConfirm(
@@ -937,24 +1256,18 @@ fun SettingsScreen(
                                     onSelect = { q -> prefs.updatePlayerSettings { it.copy(defaultQuality = q) } },
                                 )
 
-                                val speedOptions = listOf(1.5f, 2.0f, 2.5f, 3.0f).map { it to "${it}x" }
-                                LiquidGlassDropdownRow(
-                                    title = stringResource(R.string.settings_long_press_speed),
-                                    selectedLabel = "${playerSettings.longPressSpeed}x",
-                                    options = speedOptions,
-                                    onSelect = { s -> prefs.updatePlayerSettings { it.copy(longPressSpeed = s) } },
-                                )
-
                                 SettingSwitchRow(
                                     title = stringResource(R.string.settings_framedrop),
                                     subtitle = stringResource(R.string.settings_framedrop_desc),
                                     checked = playerSettings.framedrop,
+                                    enabled = mpvEnabled,
                                     onCheckedChange = { v -> prefs.updatePlayerSettings { it.copy(framedrop = v) } },
                                 )
                                 SettingSwitchRow(
                                     title = stringResource(R.string.settings_deband),
                                     subtitle = stringResource(R.string.settings_deband_desc),
                                     checked = playerSettings.deband,
+                                    enabled = activeCore.supportsDeband,
                                     onCheckedChange = { v -> prefs.updatePlayerSettings { it.copy(deband = v) } },
                                 )
                             }
@@ -2020,9 +2333,13 @@ private fun profileProsConsRes(profile: String): Pair<Int, Int> = when (profile)
 
 private fun anime4kProsConsRes(presetId: String): Pair<Int, Int> = when (presetId) {
     "off" -> R.string.pros_a4k_off to R.string.cons_a4k_off
-    "lite" -> R.string.pros_a4k_lite to R.string.cons_a4k_lite
-    "fast_a" -> R.string.pros_a4k_fast to R.string.cons_a4k_fast
-    "hq_a" -> R.string.pros_a4k_hq to R.string.cons_a4k_hq
+    "ultralite" -> R.string.pros_a4k_lite to R.string.cons_a4k_lite
+    "soft_b" -> R.string.pros_a4k_soft_b to R.string.cons_a4k_soft_b
+    "lite" -> R.string.pros_a4k_fast to R.string.cons_a4k_fast
+    "denoise_c" -> R.string.pros_a4k_denoise_c to R.string.cons_a4k_denoise_c
+    "quality" -> R.string.pros_a4k_hq to R.string.cons_a4k_hq
+    "detail_ca" -> R.string.pros_a4k_detail_ca to R.string.cons_a4k_detail_ca
+    "line_art" -> R.string.pros_a4k_line_art to R.string.cons_a4k_line_art
     else -> R.string.pros_a4k_custom to R.string.cons_a4k_custom
 }
 
@@ -2201,12 +2518,14 @@ private fun SettingSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2225,7 +2544,8 @@ private fun SettingSwitchRow(
             )
         }
         Switch(
-            checked = checked,
+            checked = checked && enabled,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
         )
     }

@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -54,6 +55,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -123,6 +126,8 @@ import com.haniglass.app.ui.screens.HomeScreen
 import com.haniglass.app.ui.screens.LibraryScreen
 import com.haniglass.app.ui.screens.LibraryTabs
 import com.haniglass.app.ui.screens.LocalMediaViewerScreen
+import com.haniglass.app.ui.screens.PlayerCoreSettingsScreen
+import com.haniglass.app.ui.screens.PreviewsScreen
 import com.haniglass.app.ui.screens.SearchScreen
 import com.haniglass.app.ui.screens.SettingsScreen
 import com.haniglass.app.ui.screens.VideoLaunchTarget
@@ -200,6 +205,8 @@ class MainActivity : ComponentActivity() {
 
                 val pagerState = rememberPagerState(initialPage = 0, pageCount = { MainTab.entries.size })
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
+                // 提升设置页滚动状态至根层级：从任何子设置页返回时精确还原此前滑到的位置，绝不回顶
+                val settingsListState = rememberLazyListState()
 
                 var searchFilter by remember { mutableStateOf(SearchFilter()) }
                 var requestedLibraryTab by remember { mutableIntStateOf(LibraryTabs.FAVORITES) }
@@ -211,6 +218,8 @@ class MainActivity : ComponentActivity() {
                 var activeLocalMedia by remember { mutableStateOf<DownloadRecord?>(null) }
                 var activeDownloadsPage by remember { mutableStateOf(false) }
                 var activeGestureSettings by remember { mutableStateOf(false) }
+                var activePlayerCoreSettings by remember { mutableStateOf(false) }
+                var activePreviewsPage by remember { mutableStateOf(false) }
 
                 fun mimeForDownload(fileName: String): String {
                     val lower = fileName.lowercase(Locale.US)
@@ -304,8 +313,12 @@ class MainActivity : ComponentActivity() {
 
                 if (activeLocalMedia != null) {
                     BackHandler { activeLocalMedia = null }
+                } else if (activePlayerCoreSettings) {
+                    BackHandler { activePlayerCoreSettings = false }
                 } else if (activeGestureSettings) {
                     BackHandler { activeGestureSettings = false }
+                } else if (activePreviewsPage && activeVideo == null) {
+                    BackHandler { activePreviewsPage = false }
                 } else if (activeDownloadsPage && activeVideo == null) {
                     BackHandler { activeDownloadsPage = false }
                 } else if (activeArtist != null) {
@@ -322,6 +335,7 @@ class MainActivity : ComponentActivity() {
                 ModalNavigationDrawer(
                     drawerState = drawerState,
                     gesturesEnabled = activeLocalMedia == null && !activeDownloadsPage && !activeGestureSettings &&
+                        !activePlayerCoreSettings && !activePreviewsPage &&
                         activeArtist == null && activeVideo == null && pagerState.currentPage == 0,
                     drawerContent = {
                         SideProfileDrawerSheet(
@@ -380,7 +394,9 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val rootKey = listOf(
                             activeLocalMedia?.id,
+                            if (activePlayerCoreSettings) "player_core" else null,
                             if (activeGestureSettings) "gestures" else null,
+                            if (activePreviewsPage && activeVideo == null) "previews" else null,
                             if (activeDownloadsPage && activeVideo == null) "downloads" else null,
                             activeArtist?.first?.name,
                             activeVideo?.videoCode,
@@ -404,10 +420,23 @@ class MainActivity : ComponentActivity() {
                                     onOpenExternal = { openDownloadExternally(it) },
                                     onShare = { shareDownloadFile(it) },
                                 )
+                            } else if (activePlayerCoreSettings) {
+                                PlayerCoreSettingsScreen(
+                                    prefs = app.prefs,
+                                    onBack = { activePlayerCoreSettings = false },
+                                )
                             } else if (activeGestureSettings) {
                                 GestureSettingsScreen(
                                     prefs = app.prefs,
                                     onBack = { activeGestureSettings = false },
+                                )
+                            } else if (activePreviewsPage && target == null) {
+                                PreviewsScreen(
+                                    network = app.network,
+                                    onBack = { activePreviewsPage = false },
+                                    onOpenVideo = { code ->
+                                        videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                    },
                                 )
                             } else if (activeDownloadsPage && target == null) {
                                 DownloadsScreen(
@@ -494,101 +523,128 @@ class MainActivity : ComponentActivity() {
                                     },
                                 )
                             } else {
+                                val bgColor = MaterialTheme.colorScheme.background
                                 Box(modifier = Modifier.fillMaxSize()) {
+                                    // 强制随翻页、偏移与站点变化刷新离屏 Backdrop 帧，并铺底不透明背景，彻底根治切换底栏后折射残留上一页画面的 bug
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .layerBackdrop(sharedContentBackdrop),
+                                            .layerBackdrop(sharedContentBackdrop)
+                                            .drawBehind {
+                                                // 读取分页状态触发重绘同步
+                                                val pageSync = pagerState.currentPage +
+                                                    pagerState.currentPageOffsetFraction +
+                                                    pagerState.settledPage * 0.0001f +
+                                                    activeSite.ordinal * 0.00001f
+                                                drawRect(bgColor, alpha = if (pageSync.isFinite()) 1f else 1f)
+                                            },
                                     ) {
                                         MonetGlassCanvas(modifier = Modifier.fillMaxSize())
 
                                         // LSPosed 风格支持左右滑动切换的 4 页 HorizontalPager，并与底栏液滴 1:1 联动
                                         HorizontalPager(
                                             state = pagerState,
-                                            beyondViewportPageCount = 1,
-                                            modifier = Modifier.fillMaxSize(),
+                                            beyondViewportPageCount = 0,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clipToBounds(),
                                         ) { page ->
-                                            when (MainTab.entries[page]) {
-                                                MainTab.HOME -> HomeScreen(
-                                                    network = app.network,
-                                                    prefs = app.prefs,
-                                                    pageCache = app.pageCache,
-                                                    sharedBackdrop = sharedContentBackdrop,
-                                                    activeAnime4KBadge = pluginState.activePreset.badge,
-                                                    userProfile = userProfile,
-                                                    onOpenDrawer = { scope.launch { drawerState.open() } },
-                                                    onSwitchSite = { site -> switchSite(site) },
-                                                    onOpenVideo = { code ->
-                                                        videoBackStack.add(VideoLaunchTarget(videoCode = code))
-                                                    },
-                                                    onOpenGenreSearch = { genre ->
-                                                        searchFilter = SearchFilter(genre = genre)
-                                                        navigateToTab(MainTab.SEARCH)
-                                                    },
-                                                    onOpenSearch = { navigateToTab(MainTab.SEARCH) },
-                                                    onOpenPlugins = { navigateToTab(MainTab.SETTINGS) },
-                                                )
-                                                MainTab.SEARCH -> SearchScreen(
-                                                    network = app.network,
-                                                    prefs = app.prefs,
-                                                    pageCache = app.pageCache,
-                                                    sharedBackdrop = sharedContentBackdrop,
-                                                    initialFilter = searchFilter,
-                                                    onOpenVideo = { code ->
-                                                        videoBackStack.add(VideoLaunchTarget(videoCode = code))
-                                                    },
-                                                )
-                                                MainTab.LIBRARY -> LibraryScreen(
-                                                    prefs = app.prefs,
-                                                    network = app.network,
-                                                    downloader = app.downloader,
-                                                    sharedBackdrop = sharedContentBackdrop,
-                                                    requestedTabIndex = requestedLibraryTab,
-                                                    tabNavNonce = libraryTabNonce,
-                                                    onOpenVideo = { code ->
-                                                        videoBackStack.add(VideoLaunchTarget(videoCode = code))
-                                                    },
-                                                    onOpenArtist = { artist, csrf ->
-                                                        activeArtist = artist to csrf
-                                                    },
-                                                    onPlayLocalDownload = { rec ->
-                                                        if (isBuiltinMediaViewerFile(rec.fileName)) {
-                                                            // 内置打开已下载的图片 / ZIP 漫画包 / PDF 文档
-                                                            activeLocalMedia = rec
-                                                        } else {
-                                                            // 内置 MPV 播放器打开本地视频
-                                                            videoBackStack.add(
-                                                                VideoLaunchTarget(
-                                                                    videoCode = rec.videoCode,
-                                                                    localUri = rec.savedUri,
-                                                                    localTitle = rec.title,
-                                                                ),
-                                                            )
-                                                        }
-                                                    },
-                                                    onOpenExternalDownload = { rec -> openDownloadExternally(rec) },
-                                                    onShareDownload = { rec -> shareDownloadFile(rec) },
-                                                    onOpenDownloads = { activeDownloadsPage = true },
-                                                )
-                                                MainTab.SETTINGS -> SettingsScreen(
-                                                    app = app,
-                                                    prefs = app.prefs,
-                                                    anime4kManager = app.anime4kManager,
-                                                    sharedBackdrop = sharedContentBackdrop,
-                                                    onOpenLibraryTab = { tabIdx -> openLibrarySection(tabIdx) },
-                                                    onOpenDownloads = { activeDownloadsPage = true },
-                                                    onOpenGestureSettings = { activeGestureSettings = true },
-                                                    onSwitchSite = { site -> switchSite(site) },
-                                                )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clipToBounds()
+                                                    .background(bgColor),
+                                            ) {
+                                                when (MainTab.entries[page]) {
+                                                    MainTab.HOME -> HomeScreen(
+                                                        network = app.network,
+                                                        prefs = app.prefs,
+                                                        pageCache = app.pageCache,
+                                                        sharedBackdrop = sharedContentBackdrop,
+                                                        activeAnime4KBadge = pluginState.activePreset.badge,
+                                                        userProfile = userProfile,
+                                                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                                                        onSwitchSite = { site -> switchSite(site) },
+                                                        onOpenVideo = { code ->
+                                                            videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                        },
+                                                        onOpenPreviews = { activePreviewsPage = true },
+                                                        onOpenGenreSearch = { genre ->
+                                                            searchFilter = SearchFilter(genre = genre)
+                                                            navigateToTab(MainTab.SEARCH)
+                                                        },
+                                                        onOpenSearch = { navigateToTab(MainTab.SEARCH) },
+                                                        onOpenPlugins = { navigateToTab(MainTab.SETTINGS) },
+                                                    )
+                                                    MainTab.SEARCH -> SearchScreen(
+                                                        network = app.network,
+                                                        prefs = app.prefs,
+                                                        pageCache = app.pageCache,
+                                                        sharedBackdrop = sharedContentBackdrop,
+                                                        initialFilter = searchFilter,
+                                                        onOpenVideo = { code ->
+                                                            videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                        },
+                                                    )
+                                                    MainTab.LIBRARY -> LibraryScreen(
+                                                        prefs = app.prefs,
+                                                        network = app.network,
+                                                        downloader = app.downloader,
+                                                        sharedBackdrop = sharedContentBackdrop,
+                                                        requestedTabIndex = requestedLibraryTab,
+                                                        tabNavNonce = libraryTabNonce,
+                                                        onOpenVideo = { code ->
+                                                            videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                        },
+                                                        onOpenArtist = { artist, csrf ->
+                                                            activeArtist = artist to csrf
+                                                        },
+                                                        onPlayLocalDownload = { rec ->
+                                                            if (isBuiltinMediaViewerFile(rec.fileName)) {
+                                                                activeLocalMedia = rec
+                                                            } else {
+                                                                videoBackStack.add(
+                                                                    VideoLaunchTarget(
+                                                                        videoCode = rec.videoCode,
+                                                                        localUri = rec.savedUri,
+                                                                        localTitle = rec.title,
+                                                                    ),
+                                                                )
+                                                            }
+                                                        },
+                                                        onOpenExternalDownload = { rec -> openDownloadExternally(rec) },
+                                                        onShareDownload = { rec -> shareDownloadFile(rec) },
+                                                        onOpenDownloads = { activeDownloadsPage = true },
+                                                    )
+                                                    MainTab.SETTINGS -> SettingsScreen(
+                                                        app = app,
+                                                        prefs = app.prefs,
+                                                        anime4kManager = app.anime4kManager,
+                                                        sharedBackdrop = sharedContentBackdrop,
+                                                        listState = settingsListState,
+                                                        onOpenLibraryTab = { tabIdx -> openLibrarySection(tabIdx) },
+                                                        onOpenDownloads = { activeDownloadsPage = true },
+                                                        onOpenGestureSettings = { activeGestureSettings = true },
+                                                        onOpenPlayerCoreSettings = { activePlayerCoreSettings = true },
+                                                        onSwitchSite = { site -> switchSite(site) },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
 
-                                    // 底部无色真液态玻璃悬浮导航胶囊 + 随页面滑动实时跟手折射液滴（LSPosed 风格）
+                                    // 底部无色真液态玻璃悬浮导航胶囊：支持按住滑块拖动时实时切换展示对应页面 + LSPosed 风格实时跟手折射液滴
                                     FloatingLiquidGlassNavBar(
                                         backdrop = sharedContentBackdrop,
                                         pagerState = pagerState,
                                         onSelectTab = { navigateToTab(it) },
+                                        onDragPreviewTab = { tab ->
+                                            scope.launch {
+                                                if (pagerState.currentPage != tab.ordinal) {
+                                                    pagerState.animateScrollToPage(tab.ordinal)
+                                                }
+                                            }
+                                        },
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .navigationBarsPadding()
@@ -977,6 +1033,7 @@ private fun FloatingLiquidGlassNavBar(
     backdrop: Backdrop,
     pagerState: PagerState,
     onSelectTab: (MainTab) -> Unit,
+    onDragPreviewTab: (MainTab) -> Unit = onSelectTab,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1085,8 +1142,9 @@ private fun FloatingLiquidGlassNavBar(
         val dragStretchBarX = 1f + (activeMotion * 0.032f)
         val dragSquishBarY = 1f - (activeMotion * 0.045f)
 
-        // 1. 外层纯净无色液态玻璃底座（支持底栏任意位置滑动 + 点击均触发 Q 弹果冻形变与回震）
+        // 1. 外层纯净无色液态玻璃底座（按住滑块拖动经过任意标签位置时，实时切换展示对应页面 + 触发 Q 弹果冻形变）
         val barPadPx = with(density) { 4.dp.toPx() }
+        var lastDraggedTabIdx by remember { mutableIntStateOf(pagerState.currentPage) }
         Row(
             modifier = Modifier
                 .pointerInput(tabWidthPx, barPadPx) {
@@ -1095,6 +1153,9 @@ private fun FloatingLiquidGlassNavBar(
                             isDragging = true
                             val startPos = ((startOffset.x - barPadPx) / tabWidthPx - 0.5f)
                                 .coerceIn(0f, (tabCount - 1).toFloat())
+                            val hovered = startPos.roundToInt().coerceIn(0, tabCount - 1)
+                            lastDraggedTabIdx = hovered
+                            onDragPreviewTab(tabs[hovered])
                             scope.launch { dragIndicatorPos.snapTo(startPos) }
                         },
                         onDragCancel = {
@@ -1117,6 +1178,13 @@ private fun FloatingLiquidGlassNavBar(
                         onHorizontalDrag = { _, dragAmount ->
                             val next = (dragIndicatorPos.value + dragAmount / tabWidthPx)
                                 .coerceIn(0f, (tabCount - 1).toFloat())
+                            val hovered = next.roundToInt().coerceIn(0, tabCount - 1)
+                            if (hovered != lastDraggedTabIdx) {
+                                val stepDir = (hovered - lastDraggedTabIdx).toFloat().sign
+                                lastDraggedTabIdx = hovered
+                                onDragPreviewTab(tabs[hovered])
+                                triggerNavBarJelly(directionSign = stepDir, strong = false)
+                            }
                             scope.launch {
                                 dragIndicatorPos.snapTo(next)
                                 dragPanelOffset.snapTo(dragPanelOffset.value + dragAmount)

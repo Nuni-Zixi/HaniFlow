@@ -66,9 +66,32 @@ class HanimeNetwork(
     private fun siteForHost(host: String): SiteSource = when {
         host.contains("javchu", ignoreCase = true) -> SiteSource.JAVCHU
         host.contains("pornbest", ignoreCase = true) -> SiteSource.PORNBEST
-        host.contains("hentaiclub", ignoreCase = true) -> SiteSource.HENTAICLUB
+        host.contains("hentaiclub", ignoreCase = true) ||
+            host.contains("sshs.rip", ignoreCase = true) -> SiteSource.HENTAICLUB
         host.contains("daradara", ignoreCase = true) -> SiteSource.DARADARA
         else -> SiteSource.HANIME1
+    }
+
+    private fun defaultRefererForHost(host: String): String? = when {
+        host.contains("hanime1", ignoreCase = true) ||
+            host.contains("hanimeone", ignoreCase = true) ||
+            host.contains("hembed.com", ignoreCase = true) ||
+            host.contains("cdn77.org", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.HANIME1)
+        host.contains("javchu", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.JAVCHU)
+        host.contains("pornbest", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.PORNBEST)
+        host.contains("hentaiclub", ignoreCase = true) ||
+            host.contains("sshs.rip", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.HENTAICLUB)
+        host.contains("daradara", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.DARADARA)
+        else -> null // 第三方独立图床/视频 CDN（如 cdn2020.com / tutu1.space / imgur）不强行注入错误 Referer
+    }
+
+    fun currentHttpProxy(): Pair<String, Int>? {
+        val net = prefs.networkSettings.value
+        return if (net.httpProxyHost.isNotBlank() && net.httpProxyPort in 1..65535) {
+            net.httpProxyHost to net.httpProxyPort
+        } else {
+            null
+        }
     }
 
     private val cookieJar = object : CookieJar {
@@ -135,12 +158,11 @@ class HanimeNetwork(
     private val userAgentAndRefererInterceptor = Interceptor { chain ->
         val original = chain.request()
         val reqUrl = original.url
-        val site = siteForHost(reqUrl.host)
-        val referer = prefs.getSiteBaseUrl(site)
+        val referer = defaultRefererForHost(reqUrl.host)
         val builder = original.newBuilder()
             .header("User-Agent", browserUserAgent)
             .header("Accept-Language", "zh-TW,zh-CN;q=0.9,zh;q=0.8,en;q=0.7")
-        if (original.header("Referer").isNullOrBlank()) {
+        if (original.header("Referer").isNullOrBlank() && !referer.isNullOrBlank()) {
             builder.header("Referer", referer)
         }
         if (original.header("Accept").isNullOrBlank()) {
@@ -475,6 +497,55 @@ class HanimeNetwork(
                     MultiSiteParser.parseDaradaraSearch(html, baseUrl, safePage)
                 }
             }
+        }
+    }
+
+    /**
+     * 拉取 Hanime1 官方「新番預告」列表，支持按年份、月份、日期范围筛选，供首页 Banner 与时间轴页使用。
+     */
+    suspend fun fetchHanime1Previews(
+        year: Int? = null,
+        month: Int? = null,
+        dateLabel: String = "",
+        page: Int = 1,
+    ): Result<SearchResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val h1Base = prefs.getSiteBaseUrl(SiteSource.HANIME1)
+            val safePage = page.coerceAtLeast(1)
+            val urlBuilder = "${h1Base}search".toHttpUrl().newBuilder()
+                .addQueryParameter("genre", "新番預告")
+                .addQueryParameter("page", safePage.toString())
+            when {
+                year != null && month != null -> {
+                    val mStr = month.toString().padStart(2, '0')
+                    urlBuilder.addQueryParameter("date", "${year}年${mStr}月")
+                    urlBuilder.addQueryParameter("year", year.toString())
+                    urlBuilder.addQueryParameter("month", month.toString())
+                }
+                year != null -> {
+                    urlBuilder.addQueryParameter("date", "${year}年")
+                    urlBuilder.addQueryParameter("year", year.toString())
+                }
+                dateLabel.isNotBlank() -> {
+                    urlBuilder.addQueryParameter("date", dateLabel)
+                }
+            }
+            val html = executeGet(urlBuilder.build().toString())
+            HanimeParser.parseSearchResult(html, h1Base, safePage, ::rewriteMediaCdn)
+        }
+    }
+
+    /**
+     * 实时搜索联想匹配（返回当前站点最多 10 条带封面缩略图与标题的结果）。
+     */
+    suspend fun fetchSearchSuggestions(
+        query: String,
+        limit: Int = 10,
+    ): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
+        searchVideos(SearchFilter(query = trimmed), page = 1).map { res ->
+            res.items.take(limit)
         }
     }
 
