@@ -298,9 +298,7 @@ fun VideoScreen(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(cs.background),
+        modifier = Modifier.fillMaxSize(),
     ) {
         // 播放器区域（底层 TextureView 接入 layerBackdrop 供 HUD 与 Anime4K 抽屉实时光学折射）
         Box(
@@ -388,7 +386,7 @@ fun VideoScreen(
                             LiquidGlassChip(
                                 text = stringResource(R.string.player_retry),
                                 selected = true,
-                                backdrop = null,
+                                backdrop = playerBackdrop,
                                 onClick = {
                                     selectedStream?.let { s ->
                                         engine.prepare(s.url, network.mediaHeaders(), playerState.positionMs)
@@ -492,7 +490,7 @@ fun VideoScreen(
                                             icon = GlassIcons.Close,
                                             contentDescription = stringResource(R.string.action_close),
                                             onClick = { activeDrawer = PlayerDrawer.NONE },
-                                            backdrop = null,
+                                            backdrop = playerBackdrop,
                                             size = 28.dp,
                                             forceDarkSurface = true,
                                         )
@@ -513,7 +511,7 @@ fun VideoScreen(
                                                 engine.injectCurrentAnime4KShaders()
                                             },
                                         shape = RoundedCornerShape(14.dp),
-                                        backdrop = null,
+                                        backdrop = playerBackdrop,
                                         elevated = selected,
                                         tint = if (selected) cs.primary.copy(alpha = 0.34f) else Color(0x441A202C),
                                     ) {
@@ -546,7 +544,7 @@ fun VideoScreen(
                                     LiquidGlassChip(
                                         text = stringResource(R.string.player_manage_plugins),
                                         selected = false,
-                                        backdrop = null,
+                                        backdrop = playerBackdrop,
                                         forceDarkSurface = true,
                                         onClick = {
                                             activeDrawer = PlayerDrawer.NONE
@@ -570,7 +568,7 @@ fun VideoScreen(
                                     LiquidGlassChip(
                                         text = stream.quality,
                                         selected = selected,
-                                        backdrop = null,
+                                        backdrop = playerBackdrop,
                                         forceDarkSurface = true,
                                         onClick = {
                                             selectedStream = stream
@@ -597,7 +595,7 @@ fun VideoScreen(
                                     LiquidGlassChip(
                                         text = "${spd}x",
                                         selected = playerState.speed == spd,
-                                        backdrop = null,
+                                        backdrop = playerBackdrop,
                                         forceDarkSurface = true,
                                         onClick = {
                                             engine.setSpeed(spd)
@@ -641,7 +639,7 @@ fun VideoScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp),
                                     shape = RoundedCornerShape(22.dp),
-                                    backdrop = null,
+                                    elevated = false,
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp)) {
                                         Row(
@@ -671,7 +669,6 @@ fun VideoScreen(
                                                 icon = if (isFav) GlassIcons.HeartFilled else GlassIcons.Heart,
                                                 contentDescription = stringResource(R.string.library_favorites, favorites.size),
                                                 highlighted = isFav,
-                                                backdrop = null,
                                                 onClick = {
                                                     prefs.toggleFavorite(
                                                         VideoItem(
@@ -711,14 +708,12 @@ fun VideoScreen(
                                             LiquidGlassChip(
                                                 text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
                                                 selected = pluginState.activePresetId != "off",
-                                                backdrop = null,
                                                 leadingIcon = GlassIcons.Sparkles,
                                                 onClick = { activeDrawer = PlayerDrawer.ANIME4K },
                                             )
                                             LiquidGlassChip(
                                                 text = selectedStream?.quality ?: stringResource(R.string.player_quality),
                                                 selected = false,
-                                                backdrop = null,
                                                 onClick = { activeDrawer = PlayerDrawer.QUALITY },
                                             )
                                         }
@@ -730,7 +725,6 @@ fun VideoScreen(
                                                     LiquidGlassChip(
                                                         text = ver.title,
                                                         selected = ver.key == selectedVersionKey,
-                                                        backdrop = null,
                                                         onClick = {
                                                             selectedVersionKey = ver.key
                                                             val s = pickDefaultStream(ver.streams)
@@ -794,7 +788,6 @@ fun VideoScreen(
                                                     LiquidGlassChip(
                                                         text = "# $tag",
                                                         selected = false,
-                                                        backdrop = null,
                                                         onClick = { onSearchTag(tag) },
                                                     )
                                                 }
@@ -812,7 +805,6 @@ fun VideoScreen(
                                     LiquidGlassChip(
                                         text = stringResource(R.string.video_tab_details),
                                         selected = selectedInfoTab == 0,
-                                        backdrop = null,
                                         onClick = { selectedInfoTab = 0 },
                                     )
                                     LiquidGlassChip(
@@ -822,7 +814,6 @@ fun VideoScreen(
                                             stringResource(R.string.video_tab_comments)
                                         },
                                         selected = selectedInfoTab == 1,
-                                        backdrop = null,
                                         onClick = { selectedInfoTab = 1 },
                                     )
                                 }
@@ -901,7 +892,7 @@ fun VideoScreen(
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 16.dp),
                                             shape = RoundedCornerShape(18.dp),
-                                            backdrop = null,
+                                            elevated = false,
                                         ) {
                                             Column(modifier = Modifier.padding(14.dp)) {
                                                 Row(
@@ -1185,7 +1176,7 @@ private fun PlayerLiquidGlassHud(
                     icon = if (isFullscreen) GlassIcons.FullscreenExit else GlassIcons.Fullscreen,
                     contentDescription = "Fullscreen",
                     onClick = onToggleFullscreen,
-                    backdrop = null,
+                    backdrop = backdrop,
                     size = 32.dp,
                     forceDarkSurface = true,
                 )

@@ -3,7 +3,6 @@ package com.haniglass.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.haniglass.app.ui.glass.GlassConfig
-import com.haniglass.app.ui.glass.LiquidGlassQuality
 import com.haniglass.app.ui.glass.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,12 +72,9 @@ class AppPrefs(context: Context) {
 
     private fun loadGlassConfig(): GlassConfig {
         val tmName = sp.getString("theme_mode", ThemeMode.SYSTEM.name)
-        val qName = sp.getString("glass_quality", LiquidGlassQuality.FULL.name)
         return GlassConfig(
             themeMode = ThemeMode.entries.firstOrNull { it.name == tmName } ?: ThemeMode.SYSTEM,
             dynamicColor = sp.getBoolean("dynamic_color", true),
-            quality = LiquidGlassQuality.entries.firstOrNull { it.name == qName }
-                ?: LiquidGlassQuality.FULL,
             enableFluidMotion = sp.getBoolean("fluid_motion", true),
         )
     }
@@ -89,7 +85,6 @@ class AppPrefs(context: Context) {
         sp.edit()
             .putString("theme_mode", next.themeMode.name)
             .putBoolean("dynamic_color", next.dynamicColor)
-            .putString("glass_quality", next.quality.name)
             .putBoolean("fluid_motion", next.enableFluidMotion)
             .apply()
     }

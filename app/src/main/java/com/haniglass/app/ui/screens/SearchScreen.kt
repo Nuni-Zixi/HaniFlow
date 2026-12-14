@@ -1,6 +1,7 @@
 package com.haniglass.app.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,14 +38,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import com.haniglass.app.R
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.SearchFilter
@@ -55,6 +66,7 @@ import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
+import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
@@ -90,9 +102,11 @@ fun SearchScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val cs = MaterialTheme.colorScheme
     val pageBackdrop = rememberLayerBackdrop()
+    val gridState = rememberLazyGridState()
 
     var queryText by remember(initialFilter) { mutableStateOf(initialFilter.query) }
     var selectedGenre by remember(initialFilter) { mutableStateOf(initialFilter.genre) }
@@ -105,6 +119,37 @@ fun SearchScreen(
     var isLoading by remember { mutableStateOf(false) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    // 滚动收起/分裂弹出筛选液态玻璃芯片
+    var filtersExpanded by remember { mutableStateOf(true) }
+    val scrollConnection = remember(gridState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy < -8f && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 32)) {
+                    filtersExpanded = false
+                } else if (dy > 8f) {
+                    filtersExpanded = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) {
+        if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset < 24) {
+            filtersExpanded = true
+        }
+    }
+
+    val splitProgress by animateFloatAsState(
+        targetValue = if (filtersExpanded) 1f else 0f,
+        animationSpec = if (filtersExpanded) {
+            spring(dampingRatio = 0.52f, stiffness = 340f)
+        } else {
+            spring(dampingRatio = 0.85f, stiffness = 420f)
+        },
+        label = "search_glass_split",
+    )
 
     fun executeSearch(page: Int, append: Boolean) {
         scope.launch {
@@ -140,13 +185,18 @@ fun SearchScreen(
         executeSearch(page = 1, append = false)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 底层内容流：供悬浮搜索液态玻璃胶囊实时折射
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollConnection),
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(pageBackdrop),
         ) {
+            MonetGlassCanvas(modifier = Modifier.fillMaxSize())
+
             when {
                 isLoading && items.isEmpty() -> GlassLoadingBox(stringResource(R.string.loading_search))
                 errorMsg != null && items.isEmpty() -> GlassErrorPanel(
@@ -165,13 +215,14 @@ fun SearchScreen(
                 }
                 else -> {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(2),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = if (selectedTag.isNotBlank()) 228.dp else 190.dp,
-                            bottom = 112.dp,
+                            top = if (selectedTag.isNotBlank()) 238.dp else 198.dp,
+                            bottom = 114.dp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -202,8 +253,7 @@ fun SearchScreen(
                                             onClick = {
                                                 executeSearch(currentPage + 1, append = true)
                                             },
-                                            backdrop = null,
-                                            tint = cs.primaryContainer,
+                                            tint = cs.primaryContainer.copy(alpha = 0.52f),
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.search_load_more, currentPage, maxPage),
@@ -221,19 +271,24 @@ fun SearchScreen(
             }
         }
 
-        // 顶部悬浮真液态玻璃搜索栏与筛选条
+        // 顶部固定搜索液态玻璃栏 + 可液态分裂/融合的筛选按钮区
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .statusBarsPadding(),
+                .statusBarsPadding()
+                .padding(top = 8.dp),
         ) {
             LiquidGlassCapsule(
                 modifier = Modifier
+                    .zIndex(2f)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp),
                 backdrop = pageBackdrop,
                 elevated = true,
+                refractionHeight = 18.dp,
+                refractionAmount = 26.dp,
+                blurRadius = 8.dp,
             ) {
                 Row(
                     modifier = Modifier
@@ -281,8 +336,8 @@ fun SearchScreen(
                                 selectedTag = ""
                                 executeSearch(1, append = false)
                             },
-                            backdrop = null,
-                            size = 30.dp,
+                            backdrop = pageBackdrop,
+                            size = 32.dp,
                         )
                         Spacer(Modifier.width(6.dp))
                     }
@@ -291,9 +346,12 @@ fun SearchScreen(
                             keyboard?.hide()
                             executeSearch(1, append = false)
                         },
-                        backdrop = null,
+                        backdrop = pageBackdrop,
                         elevated = false,
-                        tint = cs.primaryContainer,
+                        tint = cs.primaryContainer.copy(alpha = 0.52f),
+                        refractionHeight = 8.dp,
+                        refractionAmount = 14.dp,
+                        blurRadius = 5.dp,
                     ) {
                         Text(
                             text = stringResource(R.string.action_search),
@@ -305,54 +363,72 @@ fun SearchScreen(
                 }
             }
 
-            if (selectedTag.isNotBlank()) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            val clampedAlpha = splitProgress.coerceIn(0f, 1f)
+            if (clampedAlpha > 0.02f) {
+                val mergeOffsetPx = with(density) { (-68.dp).toPx() }
+                Column(
+                    modifier = Modifier
+                        .zIndex(1f)
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .graphicsLayer {
+                            translationY = lerp(mergeOffsetPx, 0f, splitProgress)
+                            scaleX = lerp(0.88f, 1f, splitProgress)
+                            scaleY = lerp(0.45f, 1f, splitProgress)
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            alpha = clampedAlpha
+                        },
                 ) {
-                    LiquidGlassChip(
-                        text = "# $selectedTag  ×",
-                        selected = true,
-                        backdrop = pageBackdrop,
-                        onClick = {
-                            selectedTag = ""
-                            executeSearch(1, append = false)
-                        },
-                    )
-                }
-            }
+                    if (selectedTag.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LiquidGlassChip(
+                                text = "# $selectedTag  ×",
+                                selected = true,
+                                backdrop = pageBackdrop,
+                                onClick = {
+                                    selectedTag = ""
+                                    executeSearch(1, append = false)
+                                },
+                            )
+                        }
+                    }
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(SEARCH_GENRE_RES, key = { "g_${it.first}" }) { (param, labelRes) ->
-                    LiquidGlassChip(
-                        text = stringResource(labelRes),
-                        selected = selectedGenre == param,
-                        backdrop = pageBackdrop,
-                        onClick = {
-                            selectedGenre = param
-                            executeSearch(1, append = false)
-                        },
-                    )
-                }
-            }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(SEARCH_GENRE_RES, key = { "g_${it.first}" }) { (param, labelRes) ->
+                            LiquidGlassChip(
+                                text = stringResource(labelRes),
+                                selected = selectedGenre == param,
+                                backdrop = pageBackdrop,
+                                onClick = {
+                                    selectedGenre = param
+                                    executeSearch(1, append = false)
+                                },
+                            )
+                        }
+                    }
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(SEARCH_SORT_RES, key = { "s_${it.first}" }) { (param, labelRes) ->
-                    LiquidGlassChip(
-                        text = stringResource(labelRes),
-                        selected = selectedSort == param,
-                        backdrop = pageBackdrop,
-                        onClick = {
-                            selectedSort = param
-                            executeSearch(1, append = false)
-                        },
-                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(SEARCH_SORT_RES, key = { "s_${it.first}" }) { (param, labelRes) ->
+                            LiquidGlassChip(
+                                text = stringResource(labelRes),
+                                selected = selectedSort == param,
+                                backdrop = pageBackdrop,
+                                onClick = {
+                                    selectedSort = param
+                                    executeSearch(1, append = false)
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

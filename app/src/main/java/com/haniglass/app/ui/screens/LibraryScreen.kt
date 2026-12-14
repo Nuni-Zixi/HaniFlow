@@ -47,6 +47,7 @@ import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
+import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.util.Locale
@@ -68,6 +69,7 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .layerBackdrop(pageBackdrop),
         ) {
+            MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             if (tabIndex == 0) {
                 if (favorites.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -203,14 +205,14 @@ fun LibraryScreen(
                     LiquidGlassChip(
                         text = stringResource(R.string.library_favorites, favorites.size),
                         selected = tabIndex == 0,
-                        backdrop = null,
+                        backdrop = pageBackdrop,
                         leadingIcon = GlassIcons.Heart,
                         onClick = { tabIndex = 0 },
                     )
                     LiquidGlassChip(
                         text = stringResource(R.string.library_history, history.size),
                         selected = tabIndex == 1,
-                        backdrop = null,
+                        backdrop = pageBackdrop,
                         leadingIcon = GlassIcons.History,
                         onClick = { tabIndex = 1 },
                     )
@@ -220,7 +222,7 @@ fun LibraryScreen(
                         icon = GlassIcons.Delete,
                         contentDescription = stringResource(R.string.action_delete),
                         onClick = { prefs.clearHistory() },
-                        backdrop = null,
+                        backdrop = pageBackdrop,
                         size = 34.dp,
                     )
                 }

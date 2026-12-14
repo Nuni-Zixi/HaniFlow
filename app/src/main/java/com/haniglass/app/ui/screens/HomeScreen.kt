@@ -1,7 +1,8 @@
 package com.haniglass.app.ui.screens
 
 import android.content.Intent
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,10 +30,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import com.haniglass.app.R
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.HomePageData
@@ -45,6 +56,7 @@ import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
+import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -73,10 +85,47 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val pageBackdrop = rememberLayerBackdrop()
+    val listState = rememberLazyListState()
+
     var homeData by remember { mutableStateOf<HomePageData?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    // 液态玻璃分类栏分裂/融合状态：向下滚动收起融入顶栏，向上滑动分裂弹出
+    var categoriesExpanded by remember { mutableStateOf(true) }
+
+    val scrollConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy < -8f && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 32)) {
+                    categoriesExpanded = false
+                } else if (dy > 8f) {
+                    categoriesExpanded = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24) {
+            categoriesExpanded = true
+        }
+    }
+
+    // 带果冻过冲的液态分裂弹簧进度：1f=完全分裂展开，0f=向上融合进顶栏
+    val splitProgress by animateFloatAsState(
+        targetValue = if (categoriesExpanded) 1f else 0f,
+        animationSpec = if (categoriesExpanded) {
+            spring(dampingRatio = 0.52f, stiffness = 340f)
+        } else {
+            spring(dampingRatio = 0.85f, stiffness = 420f)
+        },
+        label = "home_glass_split",
+    )
 
     fun loadHome() {
         scope.launch {
@@ -98,13 +147,19 @@ fun HomeScreen(
         if (homeData == null) loadHome()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 底层滚动内容层：供悬浮液态玻璃顶栏实时光学采样折射
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollConnection),
+    ) {
+        // 底层滚动内容层：供悬浮顶栏与悬浮分类液态玻璃按钮实时光学折射
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(pageBackdrop),
         ) {
+            MonetGlassCanvas(modifier = Modifier.fillMaxSize())
+
             when {
                 isLoading && homeData == null -> GlassLoadingBox(stringResource(R.string.loading_home))
                 errorMsg != null && homeData == null -> GlassErrorPanel(
@@ -120,26 +175,11 @@ fun HomeScreen(
                 else -> {
                     val data = homeData
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 104.dp, bottom = 112.dp),
+                        contentPadding = PaddingValues(top = 158.dp, bottom = 114.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        item(key = "quick_genres") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items(QUICK_GENRE_RES, key = { it.first }) { (genreParam, labelRes) ->
-                                    LiquidGlassChip(
-                                        text = stringResource(labelRes),
-                                        selected = false,
-                                        backdrop = null,
-                                        onClick = { onOpenGenreSearch(genreParam) },
-                                    )
-                                }
-                            }
-                        }
-
                         data?.banner?.let { banner ->
                             item(key = "hero_banner") {
                                 HeroGlassBanner(
@@ -169,7 +209,7 @@ fun HomeScreen(
                                             GlassVideoCard(
                                                 item = item,
                                                 onClick = { onOpenVideo(item.videoCode) },
-                                                modifier = Modifier.width(176.dp),
+                                                modifier = Modifier.width(178.dp),
                                             )
                                         }
                                     }
@@ -181,18 +221,56 @@ fun HomeScreen(
             }
         }
 
-        // 悬浮真液态玻璃顶栏：实时折射下方滑过的视频封面与文字
-        HomeFloatingGlassTopBar(
-            backdrop = pageBackdrop,
-            activeAnime4KBadge = activeAnime4KBadge,
-            onRefresh = ::loadHome,
-            onSearchClick = onOpenSearch,
-            onPluginClick = onOpenPlugins,
+        // 顶部固定悬浮区：顶栏 + 随滚动融合/分裂弹出的液态玻璃分类按钮列
+        Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-        )
+                .padding(top = 8.dp),
+        ) {
+            // 1. 悬浮真液态玻璃顶栏（zIndex 更高，分类栏向上收起时从其背后液态融合/分裂）
+            HomeFloatingGlassTopBar(
+                backdrop = pageBackdrop,
+                activeAnime4KBadge = activeAnime4KBadge,
+                onRefresh = ::loadHome,
+                onSearchClick = onOpenSearch,
+                onPluginClick = onOpenPlugins,
+                modifier = Modifier
+                    .zIndex(2f)
+                    .padding(horizontal = 16.dp),
+            )
+
+            // 2. 固定液态玻璃分类选择按钮列：向上滚收起融合进顶栏，向下拉以液态果冻分裂弹出
+            val clampedAlpha = splitProgress.coerceIn(0f, 1f)
+            if (clampedAlpha > 0.02f) {
+                val mergeOffsetPx = with(density) { (-54.dp).toPx() }
+                LazyRow(
+                    modifier = Modifier
+                        .zIndex(1f)
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .graphicsLayer {
+                            translationY = lerp(mergeOffsetPx, 0f, splitProgress)
+                            scaleX = lerp(0.86f, 1f, splitProgress)
+                            scaleY = lerp(0.45f, 1f, splitProgress)
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            alpha = clampedAlpha
+                        },
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(QUICK_GENRE_RES, key = { it.first }) { (genreParam, labelRes) ->
+                        LiquidGlassChip(
+                            text = stringResource(labelRes),
+                            selected = false,
+                            backdrop = pageBackdrop,
+                            onClick = { onOpenGenreSearch(genreParam) },
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -210,8 +288,9 @@ private fun HomeFloatingGlassTopBar(
         modifier = modifier.fillMaxWidth(),
         backdrop = backdrop,
         elevated = true,
-        refractionHeight = 14.dp,
+        refractionHeight = 18.dp,
         refractionAmount = 26.dp,
+        blurRadius = 8.dp,
     ) {
         Row(
             modifier = Modifier
@@ -230,15 +309,18 @@ private fun HomeFloatingGlassTopBar(
                 Spacer(Modifier.width(8.dp))
                 LiquidGlassCapsule(
                     onClick = onPluginClick,
-                    backdrop = null,
+                    backdrop = backdrop,
                     elevated = false,
-                    tint = cs.primaryContainer.copy(alpha = 0.85f),
+                    tint = cs.primaryContainer.copy(alpha = 0.44f),
+                    refractionHeight = 8.dp,
+                    refractionAmount = 14.dp,
+                    blurRadius = 5.dp,
                 ) {
                     Text(
                         text = "A4K:$activeAnime4KBadge",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     )
                 }
             }
@@ -248,15 +330,15 @@ private fun HomeFloatingGlassTopBar(
                     icon = GlassIcons.Search,
                     contentDescription = stringResource(R.string.action_search),
                     onClick = onSearchClick,
-                    backdrop = null,
-                    size = 36.dp,
+                    backdrop = backdrop,
+                    size = 38.dp,
                 )
                 LiquidGlassIconButton(
                     icon = GlassIcons.Refresh,
                     contentDescription = stringResource(R.string.action_refresh),
                     onClick = onRefresh,
-                    backdrop = null,
-                    size = 36.dp,
+                    backdrop = backdrop,
+                    size = 38.dp,
                 )
             }
         }

@@ -12,8 +12,8 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,7 +43,11 @@ import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.HaniGlassTheme
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.LocalBackdrop
+import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.util.LocaleHelper
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 class CloudflareActivity : ComponentActivity() {
 
@@ -70,65 +75,74 @@ class CloudflareActivity : ComponentActivity() {
             val glassConfig by app.prefs.glassConfig.collectAsState()
             HaniGlassTheme(config = glassConfig) {
                 val cs = MaterialTheme.colorScheme
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(cs.background)
-                        .statusBarsPadding(),
-                ) {
-                    LiquidGlassSurface(
+                val cfBackdrop = rememberLayerBackdrop()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MonetGlassCanvas(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        elevated = true,
-                    ) {
-                        Row(
+                            .fillMaxSize()
+                            .layerBackdrop(cfBackdrop),
+                    )
+                    CompositionLocalProvider(LocalBackdrop provides cfBackdrop) {
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .fillMaxSize()
+                                .statusBarsPadding(),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                LiquidGlassIconButton(
-                                    icon = GlassIcons.Back,
-                                    contentDescription = stringResource(R.string.action_close),
-                                    onClick = { finishWithCookie(null) },
-                                    size = 36.dp,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.cf_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = cs.onSurface,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.cf_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant,
-                                    )
+                            LiquidGlassSurface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                shape = RoundedCornerShape(22.dp),
+                                elevated = true,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        LiquidGlassIconButton(
+                                            icon = GlassIcons.Back,
+                                            contentDescription = stringResource(R.string.action_close),
+                                            onClick = { finishWithCookie(null) },
+                                            size = 36.dp,
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column {
+                                            Text(
+                                                text = stringResource(R.string.cf_title),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = cs.onSurface,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.cf_subtitle),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = cs.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                 }
                             }
+
+                            if (progressState.intValue in 1..99) {
+                                LinearProgressIndicator(
+                                    progress = { progressState.intValue / 100f },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp),
+                                )
+                            }
+
+                            AndroidView(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                factory = { createVerificationWebView(targetUrl) },
+                            )
                         }
                     }
-
-                    if (progressState.intValue in 1..99) {
-                        LinearProgressIndicator(
-                            progress = { progressState.intValue / 100f },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp),
-                        )
-                    }
-
-                    AndroidView(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        factory = { createVerificationWebView(targetUrl) },
-                    )
                 }
             }
         }
