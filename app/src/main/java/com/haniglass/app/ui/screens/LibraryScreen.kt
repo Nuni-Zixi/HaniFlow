@@ -2,6 +2,7 @@ package com.haniglass.app.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,14 +25,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,9 +65,12 @@ import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
 import com.haniglass.app.ui.glass.LiquidGlassChip
+import com.haniglass.app.ui.glass.LiquidGlassDialog
+import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -108,6 +110,7 @@ fun LibraryScreen(
 
     var tabIndex by remember { mutableIntStateOf(requestedTabIndex) }
     var showCookieDialog by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
     var cookieInput by remember { mutableStateOf("") }
 
     var onlineVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
@@ -140,6 +143,12 @@ fun LibraryScreen(
                 LibraryTabs.PLAYLISTS -> network.fetchUserPlaylists(uid).onSuccess { onlinePlaylists = it }
             }
             onlineLoading = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (userProfile == null && prefs.networkSettings.value.loginCookie.isNotBlank()) {
+            refreshProfileFromHome()
         }
     }
 
@@ -532,21 +541,41 @@ fun LibraryScreen(
                             onClick = { loadOnlineTab(tabIndex) },
                         )
                     }
-                    LiquidGlassIconButton(
-                        icon = GlassIcons.Account,
-                        contentDescription = stringResource(R.string.account_sign_in),
+                    // 同步官方账号头像的独立圆形液态玻璃岛
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .jellyClickable(isGlassExpand = true, clipShape = CircleShape) {
+                                showAccountDialog = true
+                            },
+                        shape = CircleShape,
                         backdrop = pageBackdrop,
-                        size = 48.dp,
-                        highlighted = userProfile != null,
-                        onClick = {
-                            if (userProfile == null) {
-                                LoginActivity.onLoginSuccess = { refreshProfileFromHome() }
-                                context.startActivity(Intent(context, LoginActivity::class.java))
-                            } else {
-                                showCookieDialog = true
-                            }
-                        },
-                    )
+                        elevated = true,
+                        refractionHeight = 12.dp,
+                        refractionAmount = 20.dp,
+                        blurRadius = 6.dp,
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val profile = userProfile
+                        if (profile != null && profile.avatarUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = profile.avatarUrl,
+                                contentDescription = profile.username,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, cs.primary.copy(alpha = 0.45f), CircleShape),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = GlassIcons.Account,
+                                contentDescription = stringResource(R.string.account_sign_in),
+                                tint = if (profile != null) cs.primary else cs.onSurface,
+                                modifier = Modifier.size(23.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -625,10 +654,130 @@ fun LibraryScreen(
         }
     }
 
+    if (showAccountDialog) {
+        val profile = userProfile
+        LiquidGlassDialog(
+            onDismissRequest = { showAccountDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (profile != null && profile.avatarUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = profile.avatarUrl,
+                            contentDescription = profile.username,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .border(1.2.dp, cs.primary.copy(alpha = 0.45f), CircleShape),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = GlassIcons.Account,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = profile?.username ?: stringResource(R.string.account_not_logged_in),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onSurface,
+                        )
+                        Text(
+                            text = profile?.let { stringResource(R.string.account_id_fmt, it.userId) }
+                                ?: stringResource(R.string.account_sign_in_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (profile != null) cs.primary else cs.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (profile == null) {
+                        LiquidGlassChip(
+                            text = stringResource(R.string.account_sign_in),
+                            selected = true,
+                            backdrop = null,
+                            leadingIcon = GlassIcons.Account,
+                            onClick = {
+                                showAccountDialog = false
+                                LoginActivity.onLoginSuccess = { refreshProfileFromHome() }
+                                context.startActivity(Intent(context, LoginActivity::class.java))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        LiquidGlassChip(
+                            text = stringResource(R.string.account_cookie_login),
+                            selected = false,
+                            backdrop = null,
+                            onClick = {
+                                showAccountDialog = false
+                                showCookieDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LiquidGlassChip(
+                            text = stringResource(R.string.action_refresh),
+                            selected = true,
+                            backdrop = null,
+                            leadingIcon = GlassIcons.Refresh,
+                            onClick = {
+                                showAccountDialog = false
+                                refreshProfileFromHome()
+                                if (tabIndex >= LibraryTabs.LIKES) loadOnlineTab(tabIndex)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        LiquidGlassChip(
+                            text = stringResource(R.string.account_cookie_login),
+                            selected = false,
+                            backdrop = null,
+                            onClick = {
+                                showAccountDialog = false
+                                showCookieDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        LiquidGlassChip(
+                            text = stringResource(R.string.account_logout),
+                            selected = false,
+                            backdrop = null,
+                            onClick = {
+                                showAccountDialog = false
+                                network.clearSessionCookies()
+                                if (tabIndex >= LibraryTabs.LIKES) tabIndex = LibraryTabs.FAVORITES
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_close),
+                    onClick = { showAccountDialog = false },
+                    primary = true,
+                )
+            },
+        )
+    }
+
     if (showCookieDialog) {
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { showCookieDialog = false },
-            title = { Text(stringResource(R.string.cookie_dialog_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.cookie_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = cookieInput,
@@ -636,10 +785,13 @@ fun LibraryScreen(
                     placeholder = { Text(stringResource(R.string.cookie_dialog_hint)) },
                     minLines = 3,
                     maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
-                TextButton(
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_confirm),
+                    primary = true,
                     onClick = {
                         if (cookieInput.isNotBlank()) {
                             prefs.updateNetworkSettings { it.copy(loginCookie = cookieInput.trim()) }
@@ -647,14 +799,13 @@ fun LibraryScreen(
                         }
                         showCookieDialog = false
                     },
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showCookieDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { showCookieDialog = false },
+                )
             },
         )
     }

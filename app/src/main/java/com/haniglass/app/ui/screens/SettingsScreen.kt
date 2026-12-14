@@ -15,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +43,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,6 +80,8 @@ import com.haniglass.app.ui.LoginActivity
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
+import com.haniglass.app.ui.glass.LiquidGlassDialog
+import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassDropdownRow
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
@@ -101,6 +102,14 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private const val PROJECT_GITHUB_URL = "https://github.com/Nuni-Zixi/HaniGlass"
+
+private data class PendingSettingConfirm(
+    val titleRes: Int,
+    val optionLabel: String,
+    val prosRes: Int,
+    val consRes: Int,
+    val onConfirm: () -> Unit,
+)
 
 @Composable
 fun SettingsScreen(
@@ -128,6 +137,7 @@ fun SettingsScreen(
     var previewShaderNode by remember { mutableStateOf<ShaderPluginNode?>(null) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showCookieDialog by remember { mutableStateOf(false) }
+    var pendingConfirm by remember { mutableStateOf<PendingSettingConfirm?>(null) }
     var cookieInput by remember { mutableStateOf("") }
     var cacheBytes by remember { mutableLongStateOf(app.computeCacheBytes()) }
 
@@ -436,7 +446,19 @@ fun SettingsScreen(
                                     selectedLabel = presetOptions.firstOrNull { it.first == pluginState.activePresetId }?.second
                                         ?: presetOptions.first().second,
                                     options = presetOptions,
-                                    onSelect = { id -> anime4kManager.selectPreset(id) },
+                                    onSelect = { id ->
+                                        if (id != pluginState.activePresetId) {
+                                            val optLabel = presetOptions.firstOrNull { it.first == id }?.second ?: id
+                                            val (prosRes, consRes) = anime4kProsConsRes(id)
+                                            pendingConfirm = PendingSettingConfirm(
+                                                titleRes = R.string.settings_anime4k_preset,
+                                                optionLabel = optLabel,
+                                                prosRes = prosRes,
+                                                consRes = consRes,
+                                                onConfirm = { anime4kManager.selectPreset(id) },
+                                            )
+                                        }
+                                    },
                                 )
 
                                 Row(
@@ -506,11 +528,14 @@ fun SettingsScreen(
                                         color = cs.primary,
                                     )
                                     pluginState.customChain.forEachIndexed { index, node ->
+                                        val nodeShape = RoundedCornerShape(16.dp)
                                         LiquidGlassSurface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .jellyClickable(isGlassExpand = false) { previewShaderNode = node },
-                                            shape = RoundedCornerShape(16.dp),
+                                                .jellyClickable(isGlassExpand = false, clipShape = nodeShape) {
+                                                    previewShaderNode = node
+                                                },
+                                            shape = nodeShape,
                                             backdrop = null,
                                             elevated = false,
                                         ) {
@@ -610,7 +635,19 @@ fun SettingsScreen(
                                     selectedLabel = hwdecOptions.firstOrNull { it.first == playerSettings.hwdec }?.second
                                         ?: playerSettings.hwdec,
                                     options = hwdecOptions,
-                                    onSelect = { mode -> prefs.updatePlayerSettings { it.copy(hwdec = mode) } },
+                                    onSelect = { mode ->
+                                        if (mode != playerSettings.hwdec) {
+                                            val optLabel = hwdecOptions.firstOrNull { it.first == mode }?.second ?: mode
+                                            val (prosRes, consRes) = hwdecProsConsRes(mode)
+                                            pendingConfirm = PendingSettingConfirm(
+                                                titleRes = R.string.settings_hwdec,
+                                                optionLabel = optLabel,
+                                                prosRes = prosRes,
+                                                consRes = consRes,
+                                                onConfirm = { prefs.updatePlayerSettings { it.copy(hwdec = mode) } },
+                                            )
+                                        }
+                                    },
                                 )
 
                                 val voOptions = listOf(
@@ -622,7 +659,19 @@ fun SettingsScreen(
                                     selectedLabel = voOptions.firstOrNull { it.first == playerSettings.renderer }?.second
                                         ?: playerSettings.renderer,
                                     options = voOptions,
-                                    onSelect = { vo -> prefs.updatePlayerSettings { it.copy(renderer = vo) } },
+                                    onSelect = { vo ->
+                                        if (vo != playerSettings.renderer) {
+                                            val optLabel = voOptions.firstOrNull { it.first == vo }?.second ?: vo
+                                            val (prosRes, consRes) = voProsConsRes(vo)
+                                            pendingConfirm = PendingSettingConfirm(
+                                                titleRes = R.string.settings_renderer,
+                                                optionLabel = optLabel,
+                                                prosRes = prosRes,
+                                                consRes = consRes,
+                                                onConfirm = { prefs.updatePlayerSettings { it.copy(renderer = vo) } },
+                                            )
+                                        }
+                                    },
                                 )
 
                                 val profileOptions = listOf(
@@ -635,7 +684,19 @@ fun SettingsScreen(
                                     selectedLabel = profileOptions.firstOrNull { it.first == playerSettings.profile }?.second
                                         ?: playerSettings.profile,
                                     options = profileOptions,
-                                    onSelect = { p -> prefs.updatePlayerSettings { it.copy(profile = p) } },
+                                    onSelect = { p ->
+                                        if (p != playerSettings.profile) {
+                                            val optLabel = profileOptions.firstOrNull { it.first == p }?.second ?: p
+                                            val (prosRes, consRes) = profileProsConsRes(p)
+                                            pendingConfirm = PendingSettingConfirm(
+                                                titleRes = R.string.settings_profile,
+                                                optionLabel = optLabel,
+                                                prosRes = prosRes,
+                                                consRes = consRes,
+                                                onConfirm = { prefs.updatePlayerSettings { it.copy(profile = p) } },
+                                            )
+                                        }
+                                    },
                                 )
 
                                 val qualityOptions = listOf("4K", "1080P", "720P", "480P").map { it to it }
@@ -710,11 +771,14 @@ fun SettingsScreen(
 
                                 val dirLabel = storageSettings.downloadDirLabel
                                     .ifBlank { stringResource(R.string.download_default_dir) }
+                                val dirInteraction = remember { MutableInteractionSource() }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(16.dp))
-                                        .clickable { downloadDirPicker.launch(null) }
+                                        .clickable(interactionSource = dirInteraction, indication = null) {
+                                            downloadDirPicker.launch(null)
+                                        }
                                         .padding(vertical = 10.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -848,12 +912,13 @@ fun SettingsScreen(
                 item(key = "about_section") {
                     Column {
                         LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_about))
+                        val aboutCardShape = RoundedCornerShape(24.dp)
                         LiquidGlassSurface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .jellyClickable(isGlassExpand = false) { showAboutDialog = true },
-                            shape = RoundedCornerShape(24.dp),
+                                .jellyClickable(isGlassExpand = false, clipShape = aboutCardShape) { showAboutDialog = true },
+                            shape = aboutCardShape,
                             backdrop = null,
                             elevated = false,
                         ) {
@@ -969,11 +1034,110 @@ fun SettingsScreen(
         }
     }
 
-    // Cookie 导入弹窗
+    // 重要设置切换前：液态玻璃优缺点确认弹窗
+    pendingConfirm?.let { item ->
+        LiquidGlassDialog(
+            onDismissRequest = { pendingConfirm = null },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.confirm_change_title, stringResource(item.titleRes)),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                    )
+                    Text(
+                        text = item.optionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.primary,
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        backdrop = null,
+                        elevated = false,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.confirm_pros_label),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary,
+                            )
+                            Text(
+                                text = stringResource(item.prosRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurface,
+                            )
+                        }
+                    }
+
+                    LiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        backdrop = null,
+                        elevated = false,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.confirm_cons_label),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.error,
+                            )
+                            Text(
+                                text = stringResource(item.consRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { pendingConfirm = null },
+                )
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_confirm_switch),
+                    primary = true,
+                    onClick = {
+                        item.onConfirm()
+                        pendingConfirm = null
+                    },
+                )
+            },
+        )
+    }
+
+    // Cookie 导入液态玻璃弹窗
     if (showCookieDialog) {
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { showCookieDialog = false },
-            title = { Text(stringResource(R.string.cookie_dialog_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.cookie_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = cookieInput,
@@ -981,10 +1145,19 @@ fun SettingsScreen(
                     placeholder = { Text(stringResource(R.string.cookie_dialog_hint)) },
                     minLines = 3,
                     maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            dismissButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { showCookieDialog = false },
                 )
             },
             confirmButton = {
-                TextButton(
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_confirm),
+                    primary = true,
                     onClick = {
                         if (cookieInput.isNotBlank()) {
                             prefs.updateNetworkSettings { it.copy(loginCookie = cookieInput.trim()) }
@@ -992,43 +1165,48 @@ fun SettingsScreen(
                         }
                         showCookieDialog = false
                     },
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCookieDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
-    }
-
-    // GLSL 着色器源码预览弹窗
-    previewShaderNode?.let { node ->
-        val codeText = remember(node.absolutePath) { anime4kManager.readShaderPreview(node.absolutePath) }
-        AlertDialog(
-            onDismissRequest = { previewShaderNode = null },
-            title = { Text(node.fileName, style = MaterialTheme.typography.titleMedium) },
-            text = {
-                Text(
-                    text = codeText,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
                 )
             },
-            confirmButton = {
-                TextButton(onClick = { previewShaderNode = null }) {
-                    Text(stringResource(R.string.action_close))
+        )
+    }
+
+    // GLSL 着色器源码预览液态玻璃弹窗
+    previewShaderNode?.let { node ->
+        val codeText = remember(node.absolutePath) { anime4kManager.readShaderPreview(node.absolutePath) }
+        LiquidGlassDialog(
+            onDismissRequest = { previewShaderNode = null },
+            title = {
+                Text(
+                    text = node.fileName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = codeText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = cs.onSurface,
+                    )
                 }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_close),
+                    primary = true,
+                    onClick = { previewShaderNode = null },
+                )
             },
         )
     }
 
-    // 关于 HaniFlow 完整弹窗
+    // 关于 HaniFlow 完整液态玻璃弹窗
     if (showAboutDialog) {
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { showAboutDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1036,15 +1214,16 @@ fun SettingsScreen(
                         painter = painterResource(R.drawable.ic_launcher_fg),
                         contentDescription = null,
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(44.dp)
                             .clip(RoundedCornerShape(12.dp)),
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
+                            color = cs.onSurface,
                         )
                         Text(
                             text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
@@ -1056,7 +1235,9 @@ fun SettingsScreen(
             },
             text = {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .height(380.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
@@ -1078,7 +1259,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
@@ -1094,7 +1275,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
 
                     Text(
                         text = stringResource(R.string.about_credits_title),
@@ -1108,7 +1289,7 @@ fun SettingsScreen(
                         color = cs.onSurfaceVariant,
                     )
 
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
 
                     Text(
                         text = stringResource(R.string.about_license_title),
@@ -1122,7 +1303,7 @@ fun SettingsScreen(
                         color = cs.onSurfaceVariant,
                     )
 
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
 
                     Text(
                         text = stringResource(R.string.about_disclaimer_title),
@@ -1138,12 +1319,42 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showAboutDialog = false }) {
-                    Text(stringResource(R.string.action_close))
-                }
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_close),
+                    primary = true,
+                    onClick = { showAboutDialog = false },
+                )
             },
         )
     }
+}
+
+private fun voProsConsRes(vo: String): Pair<Int, Int> = when (vo) {
+    "gpu-next" -> R.string.pros_vo_gpu_next to R.string.cons_vo_gpu_next
+    else -> R.string.pros_vo_gpu to R.string.cons_vo_gpu
+}
+
+private fun hwdecProsConsRes(mode: String): Pair<Int, Int> = when (mode) {
+    "mediacodec" -> R.string.pros_hwdec_mc to R.string.cons_hwdec_mc
+    "auto-copy" -> R.string.pros_hwdec_auto_copy to R.string.cons_hwdec_auto_copy
+    "vulkan-copy" -> R.string.pros_hwdec_vk_copy to R.string.cons_hwdec_vk_copy
+    "vulkan" -> R.string.pros_hwdec_vk to R.string.cons_hwdec_vk
+    "no" -> R.string.pros_hwdec_sw to R.string.cons_hwdec_sw
+    else -> R.string.pros_hwdec_mc_copy to R.string.cons_hwdec_mc_copy
+}
+
+private fun profileProsConsRes(profile: String): Pair<Int, Int> = when (profile) {
+    "fast" -> R.string.pros_profile_fast to R.string.cons_profile_fast
+    "gpu-hq" -> R.string.pros_profile_hq to R.string.cons_profile_hq
+    else -> R.string.pros_profile_default to R.string.cons_profile_default
+}
+
+private fun anime4kProsConsRes(presetId: String): Pair<Int, Int> = when (presetId) {
+    "off" -> R.string.pros_a4k_off to R.string.cons_a4k_off
+    "lite" -> R.string.pros_a4k_lite to R.string.cons_a4k_lite
+    "fast_a" -> R.string.pros_a4k_fast to R.string.cons_a4k_fast
+    "hq_a" -> R.string.pros_a4k_hq to R.string.cons_a4k_hq
+    else -> R.string.pros_a4k_custom to R.string.cons_a4k_custom
 }
 
 /**
@@ -1157,13 +1368,15 @@ private fun ProfileQuickActionTile(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val tileShape = RoundedCornerShape(18.dp)
     LiquidGlassSurface(
         modifier = modifier
             .defaultMinSize(minHeight = 68.dp)
-            .jellyClickable(isGlassExpand = true, onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+            .jellyClickable(isGlassExpand = true, clipShape = tileShape, onClick = onClick),
+        shape = tileShape,
         backdrop = null,
         elevated = false,
+        contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier

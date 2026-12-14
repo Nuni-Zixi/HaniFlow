@@ -200,4 +200,46 @@
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare Verification</string>
     <string name="cf_subtitle">Complete verification below to sync session cookies automatically</string>
+
+    <!-- Setting Pros & Cons Confirmation -->
+    <string name="confirm_change_title">Switch %1$s?</string>
+    <string name="confirm_pros_label">Pros</string>
+    <string name="confirm_cons_label">Cons &amp; Notes</string>
+    <string name="action_confirm_switch">Switch Now</string>
+
+    <string name="pros_vo_gpu">Best Android compatibility, rock-solid stability, lower power draw, and FULL support for all Anime4K GLSL super-resolution shaders.</string>
+    <string name="cons_vo_gpu">Basic HDR tone-mapping and older scaling pipeline compared to gpu-next.</string>
+    <string name="pros_vo_gpu_next">Next-gen libplacebo rendering pipeline with superior HDR tone-mapping, modern color management, and cleaner anti-ringing scaling.</string>
+    <string name="cons_vo_gpu_next">Poorer compatibility on some trimmed libmpv / Android GPU drivers. Some Anime4K GLSL shaders may NOT take effect, or may cause black screens, crashes, or higher GPU power draw. Keep GPU (OpenGL ES) if you want reliable Anime4K.</string>
+
+    <string name="pros_hwdec_mc_copy">Recommended default. Hardware-decodes on chip and copies frames cleanly to GPU memory so Anime4K &amp; all GLSL shaders work reliably with great battery life.</string>
+    <string name="cons_hwdec_mc_copy">Uses slightly more memory bandwidth than zero-copy on ultra-high-bitrate 4K60 videos.</string>
+    <string name="pros_hwdec_mc">Zero-copy hardware decoding directly to the display surface: lowest CPU load, best battery life, and smoothest 4K playback.</string>
+    <string name="cons_hwdec_mc">Zero-copy bypasses OpenGL shader frame access, so Anime4K GLSL super-resolution cannot run directly (the app automatically switches to mediacodec-copy whenever Anime4K is turned on).</string>
+    <string name="pros_hwdec_auto_copy">Automatically picks the best copy-back hardware decoder for your device while keeping full Anime4K shader compatibility.</string>
+    <string name="cons_hwdec_auto_copy">On rare devices, auto-probing may choose a suboptimal decoder or add slight startup delay.</string>
+    <string name="pros_hwdec_vk_copy">Uses modern Vulkan acceleration with frame copy-back, maintaining Anime4K compatibility on newer flagship SoCs.</string>
+    <string name="cons_hwdec_vk_copy">Incomplete Vulkan video drivers on some Android phones may cause green screens, artifacts, or frame drops.</string>
+    <string name="pros_hwdec_vk">Pure Vulkan zero-copy path with very low latency and overhead on supported modern GPUs.</string>
+    <string name="cons_hwdec_vk">Cannot directly run Anime4K GLSL shaders (auto-falls back to vulkan-copy when Anime4K is enabled) and has weaker compatibility on older devices.</string>
+    <string name="pros_hwdec_sw">100% software decoding compatibility for unusual codecs / 10-bit anime streams, with full shader support.</string>
+    <string name="cons_hwdec_sw">Runs entirely on CPU: significantly higher heat and battery drain, and may drop frames on high-bitrate 1080P/4K videos. Use only for troubleshooting.</string>
+
+    <string name="pros_profile_default">Balanced official MPV profile: stable frame pacing and full Anime4K GLSL shader compatibility.</string>
+    <string name="cons_profile_default">No extra high-order scaling filters beyond what you enable manually.</string>
+    <string name="pros_profile_fast">Strips down GPU passes for minimum heat, lowest battery drain, and smooth playback on older phones.</string>
+    <string name="cons_profile_fast">Reduces scaling quality and bypasses certain shader hooks (auto-switches back to Default when Anime4K is enabled).</string>
+    <string name="pros_profile_hq">Enables high-precision scalers (Spline36), anti-ringing, and smoother color gradients for top visual fidelity.</string>
+    <string name="cons_profile_hq">Noticeably higher GPU load, heat, and power draw; stacking with heavy Anime4K presets may drop frames on mid-range phones.</string>
+
+    <string name="pros_a4k_off">Zero extra GPU shader overhead — coolest temperatures, longest battery life, and maximum native FPS.</string>
+    <string name="cons_a4k_off">Plays original video stream as-is without anime line restoration or super-resolution upscaling.</string>
+    <string name="pros_a4k_lite">Lightweight line sharpening &amp; clarity boost designed for mobile GPUs, with modest power impact.</string>
+    <string name="cons_a4k_lite">Moderate GPU load increase; automatically uses copy-back hardware decoding so shaders execute.</string>
+    <string name="pros_a4k_fast">Stronger anime line restoration + CNN 2x upscaling, noticeably crisper 720P/1080P animation.</string>
+    <string name="cons_a4k_fast">Higher GPU usage and device warmth; older phones may drop frames on 60fps videos.</string>
+    <string name="pros_a4k_hq">Multi-stage Anime4K v4 Mode A (HQ) pipeline delivering maximum sharpness, deblurring, and line reconstruction.</string>
+    <string name="cons_a4k_hq">Heavy GPU compute load, noticeably faster battery drain &amp; heat; recommended for flagship SoCs.</string>
+    <string name="pros_a4k_custom">Runs your own ordered chain of built-in and imported external .glsl shaders for complete control.</string>
+    <string name="cons_a4k_custom">Performance and stability depend on the shaders you enable; incompatible shaders may fail or drop frames.</string>
 </resources>

@@ -24,8 +24,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 
@@ -176,47 +178,69 @@ fun generateCustomMonetScheme(seedColorLong: Long, darkTheme: Boolean): ColorSch
     }
 }
 
+private val CleanPlatformTextStyle = PlatformTextStyle(includeFontPadding = false)
+private val CenteredLineHeightStyle = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None,
+)
+
 private val GlassTypography = Typography(
     headlineSmall = TextStyle(
         fontSize = 23.sp,
         lineHeight = 30.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.2).sp,
+        platformStyle = CleanPlatformTextStyle,
+        lineHeightStyle = CenteredLineHeightStyle,
     ),
     titleLarge = TextStyle(
         fontSize = 19.sp,
         lineHeight = 25.sp,
         fontWeight = FontWeight.SemiBold,
+        platformStyle = CleanPlatformTextStyle,
+        lineHeightStyle = CenteredLineHeightStyle,
     ),
     titleMedium = TextStyle(
         fontSize = 15.5.sp,
         lineHeight = 21.sp,
         fontWeight = FontWeight.Medium,
+        platformStyle = CleanPlatformTextStyle,
+        lineHeightStyle = CenteredLineHeightStyle,
     ),
     bodyMedium = TextStyle(
         fontSize = 14.5.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
+        platformStyle = CleanPlatformTextStyle,
+        lineHeightStyle = CenteredLineHeightStyle,
     ),
     bodySmall = TextStyle(
         fontSize = 12.5.sp,
         lineHeight = 17.sp,
         fontWeight = FontWeight.Normal,
+        platformStyle = CleanPlatformTextStyle,
+        lineHeightStyle = CenteredLineHeightStyle,
     ),
     labelLarge = TextStyle(
         fontSize = 14.sp,
         lineHeight = 18.sp,
         fontWeight = FontWeight.Medium,
+        platformStyle = CleanPlatformTextStyle,
+        lineHeightStyle = CenteredLineHeightStyle,
     ),
     labelMedium = TextStyle(
         fontSize = 13.sp,
         lineHeight = 17.sp,
         fontWeight = FontWeight.Medium,
+        platformStyle = CleanPlatformTextStyle,
+        lineHeightStyle = CenteredLineHeightStyle,
     ),
     labelSmall = TextStyle(
         fontSize = 11.5.sp,
         lineHeight = 15.sp,
         fontWeight = FontWeight.Medium,
+        platformStyle = CleanPlatformTextStyle,
+        lineHeightStyle = CenteredLineHeightStyle,
     ),
 )
 

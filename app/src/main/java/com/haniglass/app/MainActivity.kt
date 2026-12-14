@@ -601,11 +601,12 @@ private fun DrawerShortcutItem(
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val itemShape = RoundedCornerShape(18.dp)
     LiquidGlassSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .jellyClickable(isGlassExpand = false, onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+            .jellyClickable(isGlassExpand = false, clipShape = itemShape, onClick = onClick),
+        shape = itemShape,
         backdrop = null,
         elevated = false,
     ) {

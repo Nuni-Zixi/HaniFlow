@@ -38,14 +38,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +90,8 @@ import com.haniglass.app.ui.components.GlassVideoCard
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
+import com.haniglass.app.ui.glass.LiquidGlassDialog
+import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
@@ -1188,13 +1188,20 @@ fun VideoScreen(
         }
     }
 
-    // 分辨率选择下载弹窗
+    // 分辨率选择液态玻璃下载弹窗
     if (showDownloadDialog && detail != null) {
         val d = detail!!
         val dirDisplay = storageSettings.downloadDirLabel.ifBlank { stringResource(R.string.download_default_dir) }
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { showDownloadDialog = false },
-            title = { Text(stringResource(R.string.download_dialog_title)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.download_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -1205,6 +1212,7 @@ fun VideoScreen(
                     Text(
                         text = stringResource(R.string.download_select_quality),
                         style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurface,
                     )
                     activeStreams.forEach { stream ->
                         LiquidGlassChip(
@@ -1231,9 +1239,10 @@ fun VideoScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDownloadDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { showDownloadDialog = false },
+                )
             },
         )
     }

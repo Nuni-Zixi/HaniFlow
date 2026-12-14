@@ -200,4 +200,45 @@
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare セキュリティ認証</string>
     <string name="cf_subtitle">認証を完了すると Cookie が自動同期されて戻ります</string>
+    <!-- 重要設定の切替確認ダイアログ -->
+    <string name="confirm_change_title">「%1$s」を切り替えますか？</string>
+    <string name="confirm_pros_label">メリット</string>
+    <string name="confirm_cons_label">デメリット・注意点</string>
+    <string name="action_confirm_switch">切り替える</string>
+
+    <string name="pros_vo_gpu">Android での互換性・安定性が最も高く省電力。すべての Anime4K GLSL 超解像シェーダーに完全対応します。</string>
+    <string name="cons_vo_gpu">HDR トーンマッピングや最新の色管理機能は gpu-next より簡素です。</string>
+    <string name="pros_vo_gpu_next">次世代 libplacebo パイプラインにより HDR 階調表現・色管理・スケーリング画質が向上します。</string>
+    <string name="cons_vo_gpu_next">一部の Android GPU ドライバや軽量 libmpv では互換性が低く、Anime4K GLSL シェーダーが効かない・黒画面・高発熱になる場合があります。Anime4K を安定利用する場合は GPU (OpenGL ES) 推奨です。</string>
+
+    <string name="pros_hwdec_mc_copy">【推奨】ハードウェア復号後にフレームを GPU へ渡すため、Anime4K と全 GLSL フィルタに完全対応しつつ省電力です。</string>
+    <string name="cons_hwdec_mc_copy">ゼロコピー方式よりメモリ転送が 1 回多く、高ビットレート 4K60 では帯域負荷がわずかに増えます。</string>
+    <string name="pros_hwdec_mc">ゼロコピー直描画で CPU 負荷最小・最長バッテリー駆動・4K 再生が非常に滑らかです。</string>
+    <string name="cons_hwdec_mc">ゼロコピー経路では OpenGL シェーダーがフレームを読めないため、Anime4K は直接動作しません（Anime4K 有効時は自動で mediacodec-copy に切り替わります）。</string>
+    <string name="pros_hwdec_auto_copy">端末に最適なコピーバック方式ハードウェアデコーダーを自動選択し、Anime4K 互換性を維持します。</string>
+    <string name="cons_hwdec_auto_copy">一部端末では自動判定にわずかな遅延や非最適なデコーダー選択が起きることがあります。</string>
+    <string name="pros_hwdec_vk_copy">Vulkan 経路で高速化しつつコピーバックを行い、最新ハイエンド機で Anime4K と両立できます。</string>
+    <string name="cons_hwdec_vk_copy">Vulkan 動画ドライバが不完全な端末では緑画面やブロックノイズ、コマ落ちが発生することがあります。</string>
+    <string name="pros_hwdec_vk">純粋な Vulkan ゼロコピー描画で低遅延・低負荷です。</string>
+    <string name="cons_hwdec_vk">Anime4K GLSL を直接実行できず（有効時は vulkan-copy へ自動切替）、旧機種では互換性が低いです。</string>
+    <string name="pros_hwdec_sw">CPU ソフトウェア復号により特殊な 10bit アニメ動画でも高い再生互換性と全シェーダー対応を実現します。</string>
+    <string name="cons_hwdec_sw">発熱とバッテリー消費が大きく増加し、高ビットレート 1080P/4K でコマ落ちしやすくなります。トラブル時の切り分け用です。</string>
+
+    <string name="pros_profile_default">バランスの取れた標準プロファイル。安定フレームと Anime4K 完全互換を両立します。</string>
+    <string name="cons_profile_default">追加の高負荷スケーリングフィルタは有効になりません。</string>
+    <string name="pros_profile_fast">GPU パスを簡略化して発熱と消費電力を最小限に抑えます。</string>
+    <string name="cons_profile_fast">スケーリング画質が低下し一部シェーダーフックを省略します（Anime4K 有効時は Default に自動切替）。</string>
+    <string name="pros_profile_hq">高精度スケーラー (Spline36) とアンチリンギングを有効化し、非常に滑らかな映像になります。</string>
+    <string name="cons_profile_hq">GPU 負荷・発熱・消費電力が大きく増加し、重い Anime4K と併用すると中位機種でコマ落ちしやすくなります。</string>
+
+    <string name="pros_a4k_off">追加の GPU 負荷ゼロ。最も省電力・低発熱でネイティブ最高フレームレートを維持します。</string>
+    <string name="cons_a4k_off">元の映像をそのまま再生し、輪郭補正や超解像アップスケールは行いません。</string>
+    <string name="pros_a4k_lite">モバイル GPU 向けに軽量化した輪郭シャープ化＆鮮明化で、負荷を抑えつつ見やすくなります。</string>
+    <string name="cons_a4k_lite">GPU 負荷が少し増え、シェーダー実行のためコピーバック硬解へ自動切替されます。</string>
+    <string name="pros_a4k_fast">強化ライン復元 + CNN 2x 超解像により、720P/1080P アニメがくっきり鮮明になります。</string>
+    <string name="cons_a4k_fast">GPU 使用率と発熱が明確に上がり、60fps 動画では一部端末でコマ落ちする可能性があります。</string>
+    <string name="pros_a4k_hq">公式 Anime4K v4 Mode A (HQ) フル構成。最高レベルのデブラー・輪郭再構成・超解像画質です。</string>
+    <string name="cons_a4k_hq">非常に高い GPU 演算負荷により電池消費と発熱が急増します。ハイエンド SoC 向けです。</string>
+    <string name="pros_a4k_custom">内蔵および外部インポートした .glsl シェーダーを自由な順序で組み合わせられます。</string>
+    <string name="cons_a4k_custom">負荷と安定性は有効化したシェーダー次第となり、非対応シェーダーではコマ落ちや失敗が起きる場合があります。</string>
 </resources>

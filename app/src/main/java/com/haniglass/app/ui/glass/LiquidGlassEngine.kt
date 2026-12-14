@@ -2,9 +2,11 @@ package com.haniglass.app.ui.glass
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -52,9 +57,9 @@ import com.kyant.backdrop.shadow.Shadow
 
 /**
  * 纯净无着色真实光学液态玻璃容器（Kyant0/AndroidLiquidGlass）：
- * - 玻璃本体始终为纯净中性晶透材质，不叠加重度莫奈底色；
- * - 传入真实 [backdrop] 时（悬浮分离式顶栏、滚动分裂分类胶囊、底部折射放大导航栏、播放器 HUD）运行完整光学折射与高光；
- * - 滚动列表内部（[backdrop] == null）使用零离屏 Pass 的硬件合成中性晶透玻璃，保持 120/144Hz 满帧低功耗。
+ * - 玻璃本体始终为纯净中性晶透材质，不叠加莫奈染色；
+ * - 传入真实 [backdrop] 时运行完整光学折射、磨砂与高光；
+ * - 滚动列表内部（[backdrop] == null）使用零离屏 Pass 的硬件合成无色晶透玻璃，保持满帧低功耗。
  */
 @Composable
 fun LiquidGlassSurface(
@@ -67,11 +72,11 @@ fun LiquidGlassSurface(
     refractionAmount: Dp = 24.dp,
     blurRadius: Dp = 7.dp,
     innerGlow: Boolean = false,
+    contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val isDark = LocalIsDarkTheme.current
 
-    // 纯净无色晶透玻璃表面层（仅微弱中性透光，绝不染色）
     val defaultWash = if (isDark) {
         Color(0xFF121418).copy(alpha = if (elevated) 0.34f else 0.26f)
     } else {
@@ -123,10 +128,10 @@ fun LiquidGlassSurface(
                     drawRect(surfaceWash)
                 },
             ),
+            contentAlignment = contentAlignment,
             content = content,
         )
     } else {
-        // 零离屏 Pass 的高性能无色晶透玻璃（用于滚动列表内部卡片与设置面板）
         val glassGrad = remember(isDark, surfaceWash) {
             Brush.verticalGradient(
                 colors = if (isDark) {
@@ -137,9 +142,9 @@ fun LiquidGlassSurface(
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.78f),
-                        Color.White.copy(alpha = 0.56f),
-                        Color.White.copy(alpha = 0.44f),
+                        Color.White.copy(alpha = 0.80f),
+                        Color.White.copy(alpha = 0.58f),
+                        Color.White.copy(alpha = 0.46f),
                     )
                 },
             )
@@ -149,7 +154,7 @@ fun LiquidGlassSurface(
                 colors = if (isDark) {
                     listOf(
                         Color.White.copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.05f),
+                        Color.White.copy(alpha = 0.06f),
                         Color.White.copy(alpha = 0.14f),
                     )
                 } else {
@@ -172,6 +177,7 @@ fun LiquidGlassSurface(
                 .clip(shape)
                 .background(glassGrad)
                 .border(0.85.dp, rimBrush, shape),
+            contentAlignment = contentAlignment,
             content = content,
         )
     }
@@ -184,15 +190,16 @@ fun LiquidGlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val cardShape = RoundedCornerShape(cornerRadius)
     val clickMod = if (onClick != null) {
-        Modifier.jellyClickable(isGlassExpand = false, onClick = onClick)
+        Modifier.jellyClickable(isGlassExpand = false, clipShape = cardShape, onClick = onClick)
     } else {
         Modifier
     }
 
     LiquidGlassSurface(
         modifier = modifier.then(clickMod),
-        shape = RoundedCornerShape(cornerRadius),
+        shape = cardShape,
         backdrop = null,
         elevated = false,
         content = content,
@@ -200,7 +207,7 @@ fun LiquidGlassCard(
 }
 
 /**
- * 悬浮无色真液态玻璃胶囊，大气圆润，带果冻按压回弹。
+ * 悬浮无色真液态玻璃胶囊，按压光斑严格裁切在胶囊轮廓内（无方形闪烁）。
  */
 @Composable
 fun LiquidGlassCapsule(
@@ -215,7 +222,7 @@ fun LiquidGlassCapsule(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val clickMod = if (onClick != null) {
-        Modifier.jellyClickable(isGlassExpand = true, onClick = onClick)
+        Modifier.jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick)
     } else {
         Modifier
     }
@@ -228,12 +235,13 @@ fun LiquidGlassCapsule(
         refractionHeight = refractionHeight,
         refractionAmount = refractionAmount,
         blurRadius = blurRadius,
+        contentAlignment = Alignment.Center,
         content = content,
     )
 }
 
 /**
- * 大气圆形液态玻璃图标按钮（默认 46.dp），玻璃本体保持纯净无色。
+ * 大气圆形无色液态玻璃图标按钮（默认 46.dp），点击光斑严格裁切为正圆。
  */
 @Composable
 fun LiquidGlassIconButton(
@@ -265,7 +273,7 @@ fun LiquidGlassIconButton(
     LiquidGlassSurface(
         modifier = modifier
             .size(size)
-            .jellyClickable(isGlassExpand = true, onClick = onClick),
+            .jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick),
         shape = CircleShape,
         backdrop = backdrop,
         elevated = true,
@@ -273,13 +281,13 @@ fun LiquidGlassIconButton(
         refractionHeight = 12.dp,
         refractionAmount = 20.dp,
         blurRadius = 6.dp,
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = iconTint,
             modifier = Modifier
-                .align(Alignment.Center)
                 .size(iconSize)
                 .graphicsLayer {
                     scaleX = pulseScale
@@ -290,7 +298,7 @@ fun LiquidGlassIconButton(
 }
 
 /**
- * 大气无色液态玻璃胶囊标签/按钮（默认最小高度 42.dp），选中时仅点亮文字/图标与细腻高光描边，不对玻璃染色。
+ * 大气无色液态玻璃分类胶囊按钮：固定高度 42.dp + 绝对几何居中（文字绝不上抬）+ 圆形光斑裁切。
  */
 @Composable
 fun LiquidGlassChip(
@@ -327,9 +335,9 @@ fun LiquidGlassChip(
 
     LiquidGlassSurface(
         modifier = modifier
-            .defaultMinSize(minHeight = 42.dp)
+            .height(42.dp)
             .then(selectedBorder)
-            .jellyClickable(isGlassExpand = true, onClick = onClick),
+            .jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick),
         shape = CircleShape,
         backdrop = backdrop,
         elevated = true,
@@ -337,9 +345,10 @@ fun LiquidGlassChip(
         refractionHeight = 12.dp,
         refractionAmount = 20.dp,
         blurRadius = 6.dp,
+        contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -357,13 +366,144 @@ fun LiquidGlassChip(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
+                maxLines = 1,
             )
         }
     }
 }
 
 /**
- * 设置页单条下拉选项行：大气无色玻璃触发胶囊，点击后直接在下方弹出紧凑选项卡菜单。
+ * 统一全应用液态玻璃弹窗组件（替代默认不透明灰底 AlertDialog），自带晶透无色玻璃壳体、高光描边与大气按钮。
+ */
+@Composable
+fun LiquidGlassDialog(
+    onDismissRequest: () -> Unit,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val dialogShape = RoundedCornerShape(28.dp)
+
+    val glassGrad = remember(isDark) {
+        Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color(0xF01C2029),
+                    Color(0xE813161D),
+                    Color(0xF00F1218),
+                )
+            } else {
+                listOf(
+                    Color(0xF6FFFFFF),
+                    Color(0xEEF6F8FB),
+                    Color(0xF4FFFFFF),
+                )
+            },
+        )
+    }
+    val rimBrush = remember(isDark) {
+        Brush.linearGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color.White.copy(alpha = 0.34f),
+                    Color.White.copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.20f),
+                )
+            } else {
+                listOf(
+                    Color.White,
+                    Color.Black.copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.90f),
+                )
+            },
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .shadow(
+                    elevation = 24.dp,
+                    shape = dialogShape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.16f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.16f),
+                )
+                .clip(dialogShape)
+                .background(glassGrad)
+                .border(1.dp, rimBrush, dialogShape)
+                .padding(horizontal = 22.dp, vertical = 22.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                title()
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    text()
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (dismissButton != null) {
+                        dismissButton()
+                    }
+                    confirmButton()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 弹窗专用大气无色液态玻璃按钮。
+ */
+@Composable
+fun LiquidGlassDialogButton(
+    text: String,
+    onClick: () -> Unit,
+    primary: Boolean = false,
+    destructive: Boolean = false,
+) {
+    val cs = MaterialTheme.colorScheme
+    val textColor = when {
+        destructive -> cs.error
+        primary -> cs.primary
+        else -> cs.onSurface
+    }
+    val borderMod = if (primary || destructive) {
+        Modifier.border(1.1.dp, textColor.copy(alpha = 0.45f), CircleShape)
+    } else {
+        Modifier
+    }
+
+    LiquidGlassCapsule(
+        modifier = borderMod,
+        backdrop = null,
+        elevated = false,
+        onClick = onClick,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp),
+        )
+    }
+}
+
+/**
+ * 设置页单条下拉选项行：无方形点击波纹闪框，弹出晶透无色玻璃选项卡菜单。
  */
 @Composable
 fun <T> LiquidGlassDropdownRow(
@@ -377,13 +517,17 @@ fun <T> LiquidGlassDropdownRow(
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
     var expanded by remember { mutableStateOf(false) }
+    val rowInteraction = remember { MutableInteractionSource() }
 
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .clickable { expanded = true }
+                .clickable(
+                    interactionSource = rowInteraction,
+                    indication = null,
+                ) { expanded = true }
                 .padding(vertical = 10.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -439,8 +583,12 @@ fun <T> LiquidGlassDropdownRow(
                 DropdownMenu(
                     expanded = expanded,
                     onDismissRequest = { expanded = false },
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = cs.surfaceContainerHigh,
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = if (isDark) Color(0xF0171A22) else Color(0xF6FFFFFF),
+                    border = BorderStroke(
+                        width = 0.9.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f),
+                    ),
                 ) {
                     options.forEach { (value, label) ->
                         DropdownMenuItem(

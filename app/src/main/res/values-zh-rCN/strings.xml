@@ -200,4 +200,45 @@
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare 安全验证</string>
     <string name="cf_subtitle">请在下方完成人机验证，通过后自动同步 Cookie 返回</string>
+    <!-- 重要设置切换优缺点提示 -->
+    <string name="confirm_change_title">切换「%1$s」？</string>
+    <string name="confirm_pros_label">优点</string>
+    <string name="confirm_cons_label">缺点与注意事项</string>
+    <string name="action_confirm_switch">确认切换</string>
+
+    <string name="pros_vo_gpu">Android 兼容性最好、稳定性最高、功耗更低，且【完整支持所有 Anime4K GLSL 超分辨率着色器】。</string>
+    <string name="cons_vo_gpu">HDR 色调映射与高阶色彩管理能力弱于 gpu-next，缩放管线相对传统。</string>
+    <string name="pros_vo_gpu_next">基于新一代 libplacebo 渲染引擎，HDR 色彩映射、色域管理、抗振铃与缩放画质更现代精准。</string>
+    <string name="cons_vo_gpu_next">在部分精简 libmpv 与 Android GPU 驱动上兼容性较弱，【可能导致 Anime4K GLSL 超分不生效、黑屏、闪退或更高 GPU 功耗】。如需稳定使用 Anime4K 超分，建议保持 GPU (OpenGL ES)。</string>
+
+    <string name="pros_hwdec_mc_copy">【推荐默认】调用芯片硬解并回传帧缓冲，完美兼容 Anime4K 超分与全部 GLSL 滤镜，流畅度与续航最均衡。</string>
+    <string name="cons_hwdec_mc_copy">比零拷贝多一次内存回传，超高码率 4K60 片源下会略微增加一点内存带宽开销。</string>
+    <string name="pros_hwdec_mc">零拷贝硬解直出渲染表面：CPU 占用最低、最省电发热少，高码率 4K 极其顺滑。</string>
+    <string name="cons_hwdec_mc">零拷贝会绕过 OpenGL 帧读取，【无法直接运行 Anime4K GLSL 超分】（开启超分时应用会自动回退至 mediacodec-copy 才能生效）。</string>
+    <string name="pros_hwdec_auto_copy">自动探测设备最佳硬解后端并保持帧回传，省心且完整兼容 Anime4K 超分。</string>
+    <string name="cons_hwdec_auto_copy">极少数冷门机型自动探测可能较慢或选到次优解码器。</string>
+    <string name="pros_hwdec_vk_copy">使用 Vulkan 通道加速并回传帧缓冲，新一代旗舰芯片下兼顾流畅度与 Anime4K 超分。</string>
+    <string name="cons_hwdec_vk_copy">部分 Android 机型 Vulkan 视频驱动不完善，可能出现绿屏、花屏或掉帧。</string>
+    <string name="pros_hwdec_vk">纯 Vulkan 零拷贝渲染，在驱动完善的新旗舰设备上延迟与开销极低。</string>
+    <string name="cons_hwdec_vk">【不支持直接运行 Anime4K GLSL 超分】（开启超分时会自动切换为 vulkan-copy），且旧设备兼容性较差。</string>
+    <string name="pros_hwdec_sw">纯 CPU 软解，对冷门编码与 10bit 动漫片源兼容性接近 100%，完整支持全部滤镜与超分。</string>
+    <string name="cons_hwdec_sw">【发热量大、耗电显著飙升】，高码率 1080P/4K 容易掉帧卡顿，仅建议硬解异常时排查使用。</string>
+
+    <string name="pros_profile_default">官方均衡配置：帧率稳定、功耗适中，完整兼容 Anime4K 超分着色器。</string>
+    <string name="cons_profile_default">未开启额外高阶缩放滤镜，画质增强主要依赖 Anime4K 插件。</string>
+    <string name="pros_profile_fast">精简渲染管线，大幅降低 GPU 负载，最省电、不发热，适合老旧设备。</string>
+    <string name="cons_profile_fast">会降低缩放精度并绕过部分着色器挂钩（开启 Anime4K 时需自动切回 Default 才能生效）。</string>
+    <string name="pros_profile_hq">启用高质量缩放算法（Spline36）、抗振铃与更平滑的色彩过渡，原生观感最细腻。</string>
+    <string name="cons_profile_hq">【GPU 负载、发热与功耗显著提高】，叠加高档 Anime4K 超分时中低端手机容易掉帧。</string>
+
+    <string name="pros_a4k_off">零额外 GPU 着色器负载：最省电、机身最凉爽、保持最高原生播放帧率。</string>
+    <string name="cons_a4k_off">直接播放原片，不进行二次元线条修复、去模糊与超分辨率放大。</string>
+    <string name="pros_a4k_lite">专为移动端 GPU 优化的轻量线条锐化与清晰度增强，画质提升明显且功耗温和。</string>
+    <string name="cons_a4k_lite">会增加一定 GPU 占用，并自动启用 Copy 模式硬解以保证着色器生效。</string>
+    <string name="pros_a4k_fast">增强版线条修复 + CNN 2x 超分重建，720P/1080P 动漫观感大幅清晰锐利。</string>
+    <string name="cons_a4k_fast">GPU 负载与机身温升明显提高，中低端机型播放高帧率视频可能掉帧。</string>
+    <string name="pros_a4k_hq">多级官方 Anime4K v4 Mode A (HQ) 完整管线，去模糊、线条重构与超分画质达到顶级。</string>
+    <string name="cons_a4k_hq">【极高 GPU 算力消耗】，续航下降快、发热显著，仅建议旗舰芯片短时高画质体验使用。</string>
+    <string name="pros_a4k_custom">按自定义顺序串联内置与外部导入的 .glsl 着色器，可玩性与自由度最高。</string>
+    <string name="cons_a4k_custom">功耗与稳定性完全取决于你启用的着色器组合，不兼容的外部着色器可能失效或卡顿。</string>
 </resources>
