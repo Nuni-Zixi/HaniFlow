@@ -52,7 +52,7 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .okHttpClient { network.okHttpClient() }
             .memoryCache {
-                MemoryCache.Builder()
+                MemoryCache.Builder(this)
                     .maxSizeBytes(28 * 1024 * 1024)
                     .build()
             }
