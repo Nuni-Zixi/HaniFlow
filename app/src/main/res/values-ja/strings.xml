@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">HaniGlass</string>
+    <string name="app_name">HaniFlow</string>
 
     <!-- Tabs -->
     <string name="tab_home">ホーム</string>
@@ -16,6 +16,8 @@
     <string name="action_retry">再試行</string>
     <string name="action_clear">クリア</string>
     <string name="action_delete">削除</string>
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_confirm">確定</string>
     <string name="featured_badge">おすすめ</string>
     <string name="loading_default">読み込み中…</string>
     <string name="loading_home">hanime1.me に接続中…</string>
@@ -48,12 +50,42 @@
     <string name="sort_monthly_rank">月間ランキング</string>
     <string name="sort_most_views">再生回数順</string>
 
-    <!-- Library -->
+    <!-- Library, Account & Downloads -->
     <string name="library_favorites">お気に入り (%1$d)</string>
     <string name="library_history">履歴 (%1$d)</string>
+    <string name="library_downloads">ダウンロード (%1$d)</string>
+    <string name="library_online_likes">いいね</string>
+    <string name="library_online_later">後で見る</string>
+    <string name="library_online_playlists">プレイリスト</string>
     <string name="library_favorites_empty">お気に入りはまだありません</string>
     <string name="library_history_empty">再生履歴はありません。再生位置は自動保存されます</string>
+    <string name="library_downloads_empty">ダウンロード済みの動画はありません</string>
+    <string name="library_online_empty">コンテンツがありません</string>
     <string name="library_resume_at">続きから %1$s</string>
+    <string name="library_playlist_count">%1$d 本の動画</string>
+
+    <string name="account_not_logged_in">未ログイン</string>
+    <string name="account_sign_in_hint">公式アカウントにログインしていいね・後で見る・プレイリストを同期</string>
+    <string name="account_sign_in">公式ログイン</string>
+    <string name="account_cookie_login">Cookie 読込</string>
+    <string name="account_logout">ログアウト</string>
+    <string name="account_id_fmt">UID: %1$s</string>
+    <string name="login_title">公式アカウントログイン</string>
+    <string name="login_subtitle">下の公式画面でログインすると自動的にセッションが同期されます</string>
+    <string name="cookie_dialog_title">Cookie 手動インポート</string>
+    <string name="cookie_dialog_hint">hanime1.me の Cookie 文字列を貼り付け…</string>
+
+    <!-- Download -->
+    <string name="action_download">ダウンロード</string>
+    <string name="download_dialog_title">動画をダウンロード</string>
+    <string name="download_select_quality">解像度を選択</string>
+    <string name="download_save_to">保存先：%1$s</string>
+    <string name="download_default_dir">既定 (Movies/HaniFlow)</string>
+    <string name="download_started">ダウンロードを開始しました（%1$s）</string>
+    <string name="download_status_running">ダウンロード中 %1$d%%</string>
+    <string name="download_status_done">完了 · タップしてオフライン再生</string>
+    <string name="download_status_failed">失敗：%1$s</string>
+    <string name="download_status_canceled">キャンセル済み</string>
 
     <!-- Video & Player -->
     <string name="player_preparing">MPV ハードウェアデコーダを準備中…</string>
@@ -61,9 +93,14 @@
     <string name="player_retry">再生を再試行</string>
     <string name="player_quality">画質選択</string>
     <string name="player_speed">再生速度</string>
-    <string name="player_anime4k_live">Anime4K リアルタイム注入</string>
-    <string name="player_anime4k_live_desc">再読み込みなしで GLSL シェーダーを即時切替</string>
+    <string name="player_anime4k_live">Anime4K リアルタイム超解像</string>
+    <string name="player_anime4k_live_desc">GLSL パイプラインを即時切替（有効時は互換デコードに自動切替）</string>
     <string name="player_manage_plugins">外部 .glsl プラグインを管理 →</string>
+    <string name="player_boost_badge">▶▶ %1$.1fx 倍速再生中</string>
+    <string name="player_brightness_fmt">明るさ %1$d%%</string>
+    <string name="player_volume_fmt">音量 %1$d%%</string>
+    <string name="player_paused">一時停止</string>
+    <string name="player_playing">再生中</string>
     <string name="video_views_fmt">再生 %1$s</string>
     <string name="video_tab_details">シリーズ・関連</string>
     <string name="video_tab_comments">コメント</string>
@@ -72,11 +109,13 @@
     <string name="video_related">関連動画</string>
     <string name="video_comments_empty">コメントはまだありません</string>
     <string name="video_comments_loading">コメントを読み込み中…</string>
+    <string name="video_comments_load_more">さらにコメントを読み込む</string>
+    <string name="video_replies_fmt">%1$d 件の返信</string>
 
     <!-- Anime4K Presets -->
     <string name="a4k_preset_off_name">オフ</string>
     <string name="a4k_preset_off_desc">オリジナル画質出力（追加 GPU 負荷ゼロ）</string>
-    <string name="a4k_preset_eco_name">超軽量 (省電力)</string>
+    <string name="a4k_preset_eco_name">超軽量 (ECO)</string>
     <string name="a4k_preset_eco_desc">ハイライト保護 + CNN-S 修復で低発熱・高フレームレート</string>
     <string name="a4k_preset_lite_name">バランス (Mode A+A)</string>
     <string name="a4k_preset_lite_desc">モバイル推奨の輪郭強調＆2倍超解像パイプライン</string>
@@ -86,52 +125,68 @@
     <string name="a4k_preset_custom_desc">内蔵・外部 .glsl プラグインを自由に組み合わせ</string>
 
     <!-- Settings -->
-    <string name="settings_title">プラグインと設定</string>
-    <string name="settings_sec_anime4k">Anime4K シェーダープラグイン注入</string>
-    <string name="settings_anime4k_desc">libmpv GLSL パイプラインで Anime4K v4 や外部 .glsl プラグインをリアルタイム注入します。</string>
+    <string name="settings_title">設定とプラグイン</string>
+    <string name="settings_sec_anime4k">Anime4K 超解像プラグイン注入</string>
+    <string name="settings_anime4k_preset">現在の超解像プリセット</string>
+    <string name="settings_anime4k_desc">libmpv GLSL パイプラインで Anime4K v4 や外部 .glsl プラグインをリアルタイム注入します（既定オフ）。</string>
     <string name="settings_import_glsl">外部 .glsl プラグインをインポート</string>
     <string name="settings_reset_chain">チェーンをリセット</string>
-    <string name="settings_custom_chain_title">カスタムチェーン（%1$d ノード・上から順に実行）</string>
+    <string name="settings_custom_chain_title">カスタムチェーン（%1$d ノード）</string>
     <string name="settings_shader_builtin">内蔵</string>
     <string name="settings_shader_external">外部</string>
     <string name="toast_shader_imported">プラグインを注入しました：%1$s</string>
     <string name="toast_shader_import_failed">インポート失敗：%1$s</string>
     <string name="toast_chain_reset">公式 A+A チェーンにリセットしました</string>
 
-    <string name="settings_sec_appearance">外観・ダイナミックカラー・Liquid Glass</string>
+    <string name="settings_sec_appearance">外観・モーション</string>
     <string name="settings_theme_mode">テーマモード</string>
     <string name="theme_system">システムに従う</string>
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="settings_monet_title">モネ ダイナミックカラー (Material You)</string>
     <string name="settings_monet_desc">Android 壁紙から配色を自動抽出（Android 12+）</string>
-    <string name="settings_glass_quality">Liquid Glass 光学屈折レベル</string>
-    <string name="glass_quality_full">フル屈折・光影</string>
-    <string name="glass_quality_full_desc">リアルタイム背景屈折 + 色収差 + ブラー + 鏡面ハイライト＆影</string>
-    <string name="glass_quality_balanced">ライト屈折</string>
-    <string name="glass_quality_balanced_desc">エッジ屈折と光影を維持し色収差を省いて負荷軽減</string>
-    <string name="glass_quality_eco">省電力フロスト</string>
-    <string name="glass_quality_eco_desc">リアルタイム背景ブラーと縁ハイライトのみ（最小負荷）</string>
     <string name="settings_language">表示言語</string>
     <string name="lang_system">システムに従う</string>
     <string name="settings_motion_title">グローバル ゼリー＆流体モーション</string>
-    <string name="settings_motion_desc">押下時のゼリー弾性、タッチ鏡面グロウ、スライドレンズ＆滑らかな画面遷移</string>
+    <string name="settings_motion_desc">押下時のゼリー弾性、タッチ鏡面グロウ＆滑らかな画面遷移</string>
 
-    <string name="settings_sec_mpv">MPV ハードウェア再生</string>
-    <string name="settings_hwdec">ハードウェアデコード（Anime4K は mediacodec-copy 推奨）</string>
+    <string name="settings_sec_mpv">MPV デコード・レンダリング</string>
+    <string name="settings_hwdec">ハードウェアデコード</string>
+    <string name="settings_renderer">動画レンダラー (VO)</string>
+    <string name="settings_profile">GPU 品質プロファイル</string>
     <string name="settings_default_quality">既定の画質</string>
-    <string name="settings_framedrop">高負荷時の自動フレームドロップ (framedrop=vo)</string>
-    <string name="settings_framedrop_desc">Anime4K 使用時も音ズレを防止</string>
-    <string name="settings_gpu_next">gpu-next レンダラーを有効化</string>
-    <string name="settings_gpu_next_desc">実験的な libplacebo バックエンド</string>
+    <string name="settings_long_press_speed">長押し倍速</string>
+    <string name="settings_framedrop">高負荷時の自動フレームドロップ</string>
+    <string name="settings_framedrop_desc">超解像時も音ズレを防止</string>
     <string name="settings_deband">デバンドフィルター (Deband)</string>
-    <string name="settings_deband_desc">暗部のカラーバンディングを軽減（GPU負荷増）</string>
+    <string name="settings_deband_desc">暗部のカラーバンディングを軽減</string>
 
-    <string name="settings_sec_network">ネットワーク・ミラー</string>
+    <string name="settings_sec_storage">キャッシュ・ダウンロード保存先</string>
+    <string name="settings_image_cache_limit">画像ディスクキャッシュ上限</string>
+    <string name="settings_mpv_buffer">動画バッファ時間</string>
+    <string name="settings_page_cache">ページキャッシュを保持</string>
+    <string name="settings_page_cache_desc">動画から戻ってもホーム/検索を再読み込みしない</string>
+    <string name="settings_download_dir">ダウンロード保存先フォルダ</string>
+    <string name="settings_clear_cache">キャッシュを削除 (%1$s)</string>
+    <string name="toast_cache_cleared">キャッシュを削除しました</string>
+
+    <string name="settings_sec_network">ネットワーク・アカウント</string>
     <string name="settings_mirror_domain">ドメイン</string>
     <string name="settings_backup_cdn">予備メディア CDN を使用</string>
     <string name="settings_backup_cdn_desc">vdownload.hembed.com を cdn77 予備ノードへ切替</string>
-    <string name="settings_open_cf">Cloudflare 認証画面を開く</string>
+    <string name="settings_open_cf">Cloudflare セキュリティ認証</string>
+
+    <!-- About -->
+    <string name="settings_sec_about">アプリについて</string>
+    <string name="settings_about_entry">HaniFlow について</string>
+    <string name="about_tagline">hanime1.me 向けの軽量 Liquid Glass Android クライアント。libmpv と Anime4K リアルタイムプラグイン注入に対応。</string>
+    <string name="about_repo">プロジェクトリポジトリ (GitHub)</string>
+    <string name="about_license_title">オープンソースライセンス</string>
+    <string name="about_license_body">Apache License 2.0 · オープンソースソフトウェア</string>
+    <string name="about_credits_title">参考・謝辞プロジェクト</string>
+    <string name="about_credits_body">• misaka10032w/Han1meViewer &amp; YenalyLiew/Han1meViewer（DOM解析・軽量MPV・アカウント/コメントAPI参考、Apache-2.0）\n• Kyant0/AndroidLiquidGlass（Backdrop 光学 Liquid Glass 屈折エンジン、Apache-2.0）\n• bloc97/Anime4K（リアルタイム超解像 GLSL シェーダー、MIT）\n• mpv-android / libmpv / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
+    <string name="about_disclaimer_title">免責事項</string>
+    <string name="about_disclaimer_body">HaniFlow は独立したオープンソースのサードパーティクライアントであり、hanime1.me およびその運営元とは一切の提携・関連・公式認可関係にありません。すべての動画・画像・テキストの著作権は権利者に帰属します。本アプリはメディアファイルを保存・再配布せず、技術研究とモバイル視聴体験向上を目的としています。18歳以上のみご利用ください。</string>
 
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare セキュリティ認証</string>

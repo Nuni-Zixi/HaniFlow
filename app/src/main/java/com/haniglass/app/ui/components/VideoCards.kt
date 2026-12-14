@@ -1,6 +1,7 @@
 package com.haniglass.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -37,10 +39,6 @@ import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
 import com.haniglass.app.ui.glass.LiquidGlassSurface
-import com.haniglass.app.ui.glass.LocalIsDarkTheme
-import com.haniglass.app.ui.glass.jellyClickable
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 @Composable
 fun HeroGlassBanner(
@@ -48,7 +46,6 @@ fun HeroGlassBanner(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bannerBackdrop = rememberLayerBackdrop()
     val cs = MaterialTheme.colorScheme
 
     LiquidGlassCard(
@@ -60,47 +57,34 @@ fun HeroGlassBanner(
         onClick = if (banner.videoCode != null) onClick else null,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // 供卡片内液态玻璃角标与底栏实时折射的封面层
+            AsyncImage(
+                model = banner.picUrl,
+                contentDescription = banner.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(bannerBackdrop),
-            ) {
-                AsyncImage(
-                    model = banner.picUrl,
-                    contentDescription = banner.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.55f to Color(0x22000000),
-                                1.0f to Color(0x99000000),
-                            ),
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.50f to Color(0x22000000),
+                            1.0f to Color(0xCC000000),
                         ),
-                )
-            }
+                    ),
+            )
 
-            // 左上角液态玻璃精选胶囊（实时折射封面画面）
-            LiquidGlassCapsule(
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(12.dp),
-                backdrop = bannerBackdrop,
-                elevated = false,
-                tint = cs.primary.copy(alpha = 0.24f),
-                refractionHeight = 9.dp,
-                refractionAmount = 18.dp,
-                blurRadius = 5.dp,
+                    .padding(12.dp)
+                    .clip(CircleShape)
+                    .background(cs.primary.copy(alpha = 0.72f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = GlassIcons.Sparkles,
                         contentDescription = null,
@@ -116,21 +100,17 @@ fun HeroGlassBanner(
                 }
             }
 
-            // 底部悬浮液态玻璃标题栏（直接折射封面底部的画面色彩与边缘高光）
-            LiquidGlassSurface(
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(10.dp),
-                shape = RoundedCornerShape(18.dp),
-                backdrop = bannerBackdrop,
-                elevated = false,
-                tint = Color(0x550C1018),
-                refractionHeight = 12.dp,
-                refractionAmount = 22.dp,
-                blurRadius = 8.dp,
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0x8A0D111A))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Column {
                     Text(
                         text = banner.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -156,9 +136,8 @@ fun HeroGlassBanner(
 }
 
 /**
- * 全局真液态玻璃视频流卡片：
- * - 外壳使用真实液态玻璃折射（采样莫奈底布 + 方向性高光 + 投影）；
- * - 封面图延展至卡片底部并在底部由真液态玻璃信息层覆盖折射，封面上的播放量/时长也采用液态玻璃胶囊，零实色贴图。
+ * 120/144Hz 满帧低功耗晶透玻璃视频卡片：
+ * 零逐卡片离屏 Backdrop 渲染，保留晶透玻璃外壳、高光边框与按压果冻弹性。
  */
 @Composable
 fun GlassVideoCard(
@@ -167,8 +146,6 @@ fun GlassVideoCard(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
-    val isDark = LocalIsDarkTheme.current
-    val coverBackdrop = rememberLayerBackdrop()
 
     LiquidGlassCard(
         modifier = modifier,
@@ -180,74 +157,69 @@ fun GlassVideoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(if (item.isSimplified) 0.72f else 16f / 10f)
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
+                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .background(cs.surfaceVariant),
             ) {
+                AsyncImage(
+                    model = item.coverUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .layerBackdrop(coverBackdrop),
-                ) {
-                    AsyncImage(
-                        model = item.coverUrl,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color(0x9E000000)),
+                            ),
+                        ),
+                )
 
                 if (item.duration.isNotBlank()) {
-                    LiquidGlassCapsule(
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(7.dp),
-                        backdrop = coverBackdrop,
-                        elevated = false,
-                        tint = Color(0x52090D16),
-                        refractionHeight = 7.dp,
-                        refractionAmount = 14.dp,
-                        blurRadius = 5.dp,
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x940A0E16))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = item.duration,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         )
                     }
                 }
 
                 if (item.views.isNotBlank()) {
-                    LiquidGlassCapsule(
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(7.dp),
-                        backdrop = coverBackdrop,
-                        elevated = false,
-                        tint = Color(0x47090D16),
-                        refractionHeight = 7.dp,
-                        refractionAmount = 14.dp,
-                        blurRadius = 5.dp,
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x800A0E16))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = item.views,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.94f),
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         )
                     }
                 }
             }
 
-            // 透明液态玻璃标题区（透出卡片外层的真实液态玻璃折射底与莫奈微光）
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        if (isDark) Color(0xFF141822).copy(alpha = 0.22f)
-                        else Color.White.copy(alpha = 0.26f),
-                    )
-                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
             ) {
                 Text(
                     text = item.title,
@@ -288,6 +260,7 @@ fun GlassLoadingBox(
     ) {
         LiquidGlassSurface(
             shape = RoundedCornerShape(24.dp),
+            backdrop = null,
             elevated = true,
         ) {
             Column(
@@ -327,6 +300,7 @@ fun GlassErrorPanel(
         LiquidGlassSurface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
+            backdrop = null,
             elevated = true,
         ) {
             Column(
@@ -355,7 +329,8 @@ fun GlassErrorPanel(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LiquidGlassCapsule(
                         onClick = onRetry,
-                        tint = cs.primaryContainer.copy(alpha = 0.56f),
+                        backdrop = null,
+                        tint = cs.primaryContainer.copy(alpha = 0.85f),
                     ) {
                         Text(
                             text = stringResource(R.string.action_retry),
@@ -367,7 +342,8 @@ fun GlassErrorPanel(
                     if (onOpenCf != null) {
                         LiquidGlassCapsule(
                             onClick = onOpenCf,
-                            tint = cs.secondaryContainer.copy(alpha = 0.52f),
+                            backdrop = null,
+                            tint = cs.secondaryContainer.copy(alpha = 0.85f),
                         ) {
                             Text(
                                 text = stringResource(R.string.action_cf_verify),

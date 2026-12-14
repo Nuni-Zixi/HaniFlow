@@ -430,4 +430,69 @@ object GlassIcons {
             }
         }
     }
+
+    val Download: ImageVector by lazy {
+        icon("Download") {
+            strokePath {
+                moveTo(12f, 4f)
+                verticalLineTo(15f)
+                moveTo(7.5f, 10.5f)
+                lineTo(12f, 15.2f)
+                lineTo(16.5f, 10.5f)
+                moveTo(5f, 19f)
+                horizontalLineTo(19f)
+            }
+        }
+    }
+
+    val Account: ImageVector by lazy {
+        icon("Account") {
+            strokePath {
+                moveTo(12f, 4.5f)
+                arcTo(3.5f, 3.5f, 0f, true, false, 12f, 11.5f)
+                arcTo(3.5f, 3.5f, 0f, true, false, 12f, 4.5f)
+                moveTo(5.5f, 19.5f)
+                curveTo(6.2f, 15.8f, 8.8f, 14.2f, 12f, 14.2f)
+                curveTo(15.2f, 14.2f, 17.8f, 15.8f, 18.5f, 19.5f)
+            }
+        }
+    }
+
+    val Info: ImageVector by lazy {
+        icon("Info") {
+            strokePath {
+                moveTo(12f, 3.5f)
+                arcTo(8.5f, 8.5f, 0f, true, false, 12f, 20.5f)
+                arcTo(8.5f, 8.5f, 0f, true, false, 12f, 3.5f)
+                moveTo(12f, 11f)
+                verticalLineTo(16f)
+                moveTo(12f, 8f)
+                verticalLineTo(8.4f)
+            }
+        }
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        icon("ChevronDown") {
+            strokePath {
+                moveTo(6f, 9f)
+                lineTo(12f, 15f)
+                lineTo(18f, 9f)
+            }
+        }
+    }
+
+    val Folder: ImageVector by lazy {
+        icon("Folder") {
+            strokePath {
+                moveTo(3.5f, 7f)
+                horizontalLineTo(9.5f)
+                lineTo(11.5f, 9f)
+                horizontalLineTo(20.5f)
+                verticalLineTo(18.5f)
+                horizontalLineTo(3.5f)
+                close()
+            }
+        }
+    }
 }

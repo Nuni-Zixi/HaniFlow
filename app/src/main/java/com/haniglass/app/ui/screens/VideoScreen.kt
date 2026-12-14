@@ -1,7 +1,10 @@
 package com.haniglass.app.ui.screens
 
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.media.AudioManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -11,7 +14,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,12 +38,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -72,6 +79,7 @@ import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.VideoComment
 import com.haniglass.app.data.VideoDetail
+import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.data.VideoItem
 import com.haniglass.app.data.VideoStream
 import com.haniglass.app.player.Anime4KPluginManager
@@ -88,17 +96,23 @@ import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LiquidSprings
+import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.jellyClickable
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 
-private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+data class VideoLaunchTarget(
+    val videoCode: String,
+    val localUri: String? = null,
+    val localTitle: String? = null,
+)
+
+private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
 
 private enum class PlayerDrawer { NONE, ANIME4K, QUALITY, SPEED }
+private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME }
 
 fun anime4kPresetLabelRes(presetId: String): Int = when (presetId) {
     "off" -> R.string.a4k_preset_off_name
@@ -119,42 +133,56 @@ fun anime4kPresetDescRes(presetId: String): Int = when (presetId) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoScreen(
-    videoCode: String,
+    launchTarget: VideoLaunchTarget,
     network: HanimeNetwork,
     prefs: AppPrefs,
     anime4kManager: Anime4KPluginManager,
+    downloader: VideoDownloader,
     onBack: () -> Unit,
     onOpenVideo: (String) -> Unit,
     onSearchTag: (String) -> Unit,
     onOpenPluginSettings: () -> Unit,
 ) {
+    val videoCode = launchTarget.videoCode
+    val isLocalPlayback = !launchTarget.localUri.isNullOrBlank()
     val context = LocalContext.current
     val activity = context as? Activity
+    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
-    val playerBackdrop = rememberLayerBackdrop()
 
-    val engine = remember(videoCode) { MpvPlayerEngine(context, prefs, anime4kManager) }
+    val engine = remember(launchTarget) { MpvPlayerEngine(context, prefs, anime4kManager) }
     val playerState by engine.state.collectAsState()
     val pluginState by anime4kManager.state.collectAsState()
+    val playerSettings by prefs.playerSettings.collectAsState()
+    val storageSettings by prefs.storageSettings.collectAsState()
     val favorites by prefs.favorites.collectAsState()
     val movableSurface = rememberMovableMpvSurface(engine)
 
-    var detail by remember(videoCode) { mutableStateOf<VideoDetail?>(null) }
-    var isLoading by remember(videoCode) { mutableStateOf(true) }
-    var errorMsg by remember(videoCode) { mutableStateOf<String?>(null) }
+    var detail by remember(launchTarget) { mutableStateOf<VideoDetail?>(null) }
+    var isLoading by remember(launchTarget) { mutableStateOf(!isLocalPlayback) }
+    var errorMsg by remember(launchTarget) { mutableStateOf<String?>(null) }
 
-    var selectedVersionKey by remember(videoCode) { mutableStateOf<String?>(null) }
-    var selectedStream by remember(videoCode) { mutableStateOf<VideoStream?>(null) }
-    var isFullscreen by remember { mutableStateOf(false) }
+    var selectedVersionKey by remember(launchTarget) { mutableStateOf<String?>(null) }
+    var selectedStream by remember(launchTarget) { mutableStateOf<VideoStream?>(null) }
+    var isFullscreen by remember { mutableStateOf(isLocalPlayback) }
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var activeDrawer by remember { mutableStateOf(PlayerDrawer.NONE) }
-    var seekFeedbackText by remember { mutableStateOf<String?>(null) }
-    var seekFeedbackSeq by remember { mutableIntStateOf(0) }
-    var selectedInfoTab by remember(videoCode) { mutableIntStateOf(0) }
-    var comments by remember(videoCode) { mutableStateOf<List<VideoComment>>(emptyList()) }
-    var commentsLoaded by remember(videoCode) { mutableStateOf(false) }
+    var showDownloadDialog by remember { mutableStateOf(false) }
+
+    // 手势交互反馈（双击暂停/快进、长按倍速、左右拖进度、左亮度、右音量）
+    var gestureHudText by remember { mutableStateOf<String?>(null) }
+    var gestureHudSeq by remember { mutableIntStateOf(0) }
+    var isLongPressBoosting by remember { mutableStateOf(false) }
+    var preBoostSpeed by remember { mutableFloatStateOf(1.0f) }
+
+    var selectedInfoTab by remember(launchTarget) { mutableIntStateOf(0) }
+    var comments by remember(launchTarget) { mutableStateOf<List<VideoComment>>(emptyList()) }
+    var commentsHasMore by remember(launchTarget) { mutableStateOf(false) }
+    var commentsNextOffset by remember(launchTarget) { mutableStateOf<Int?>(null) }
+    var commentsLoaded by remember(launchTarget) { mutableStateOf(false) }
+    var commentsLoadingMore by remember(launchTarget) { mutableStateOf(false) }
 
     DisposableEffect(isFullscreen) {
         if (activity != null) {
@@ -172,7 +200,7 @@ fun VideoScreen(
         onDispose {}
     }
 
-    DisposableEffect(engine, videoCode) {
+    DisposableEffect(engine, launchTarget) {
         onDispose {
             detail?.let { d ->
                 prefs.recordHistory(
@@ -195,8 +223,9 @@ fun VideoScreen(
 
     BackHandler {
         when {
+            showDownloadDialog -> showDownloadDialog = false
             activeDrawer != PlayerDrawer.NONE -> activeDrawer = PlayerDrawer.NONE
-            isFullscreen -> isFullscreen = false
+            isFullscreen && !isLocalPlayback -> isFullscreen = false
             else -> onBack()
         }
     }
@@ -208,10 +237,10 @@ fun VideoScreen(
         }
     }
 
-    LaunchedEffect(seekFeedbackSeq) {
-        if (seekFeedbackText != null) {
-            delay(750)
-            seekFeedbackText = null
+    LaunchedEffect(gestureHudSeq) {
+        if (gestureHudText != null) {
+            delay(900)
+            gestureHudText = null
         }
     }
 
@@ -241,6 +270,10 @@ fun VideoScreen(
     }
 
     fun loadVideoDetail() {
+        if (isLocalPlayback) {
+            engine.prepare(launchTarget.localUri!!, emptyMap(), startPositionMs = 0L)
+            return
+        }
         scope.launch {
             isLoading = true
             errorMsg = null
@@ -268,17 +301,35 @@ fun VideoScreen(
         }
     }
 
-    LaunchedEffect(videoCode) {
+    fun loadCommentsPage(offset: Int?) {
+        scope.launch {
+            if (offset != null) commentsLoadingMore = true
+            network.fetchComments(videoCode, offset)
+                .onSuccess { page ->
+                    comments = if (offset == null) {
+                        page.comments
+                    } else {
+                        (comments + page.comments).distinctBy { it.id }
+                    }
+                    commentsHasMore = page.hasMore
+                    commentsNextOffset = page.nextOffset
+                    commentsLoaded = true
+                    commentsLoadingMore = false
+                }
+                .onFailure {
+                    commentsLoaded = true
+                    commentsLoadingMore = false
+                }
+        }
+    }
+
+    LaunchedEffect(launchTarget) {
         loadVideoDetail()
     }
 
-    LaunchedEffect(selectedInfoTab, videoCode) {
-        if (selectedInfoTab == 1 && !commentsLoaded) {
-            network.fetchComments(videoCode)
-                .onSuccess {
-                    comments = it
-                    commentsLoaded = true
-                }
+    LaunchedEffect(selectedInfoTab, launchTarget) {
+        if (selectedInfoTab == 1 && !commentsLoaded && !isLocalPlayback) {
+            loadCommentsPage(offset = null)
         }
     }
 
@@ -297,627 +348,834 @@ fun VideoScreen(
             .aspectRatio(16f / 9f)
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        // 播放器区域（底层 TextureView 接入 layerBackdrop 供 HUD 与 Anime4K 抽屉实时光学折射）
-        Box(
-            modifier = playerModifier
-                .background(Color.Black)
-                .pointerInput(isLocked) {
-                    detectTapGestures(
-                        onTap = {
-                            if (activeDrawer != PlayerDrawer.NONE) {
-                                activeDrawer = PlayerDrawer.NONE
-                            } else {
-                                showControls = !showControls
-                            }
-                        },
-                        onDoubleTap = { offset ->
-                            if (isLocked) return@detectTapGestures
-                            val w = size.width
-                            when {
-                                offset.x < w * 0.33f -> {
-                                    engine.seekRelative(-10_000L)
-                                    seekFeedbackText = "-10s"
-                                    seekFeedbackSeq++
-                                }
-                                offset.x > w * 0.67f -> {
-                                    engine.seekRelative(10_000L)
-                                    seekFeedbackText = "+10s"
-                                    seekFeedbackSeq++
-                                }
-                                else -> engine.togglePlayPause()
-                            }
-                        },
-                    )
-                },
-        ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        MonetGlassCanvas(modifier = Modifier.fillMaxSize())
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 播放器主区域（完整手势：单击 HUD、双击中暂停/左右±10s、长按2x/3x加速、横滑进度、左亮度、右音量）
+            var dragMode by remember { mutableStateOf(DragMode.NONE) }
+            var dragStartPosMs by remember { mutableLongStateOf(0L) }
+            var dragTargetPosMs by remember { mutableLongStateOf(0L) }
+            var dragAccumX by remember { mutableFloatStateOf(0f) }
+            var dragAccumY by remember { mutableFloatStateOf(0f) }
+            var dragStartBrightness by remember { mutableFloatStateOf(0.5f) }
+            var dragStartVolume by remember { mutableFloatStateOf(0.5f) }
+
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(playerBackdrop),
+                modifier = playerModifier
+                    .background(Color.Black)
+                    .pointerInput(isLocked, playerSettings.longPressSpeed) {
+                        detectTapGestures(
+                            onTap = {
+                                if (activeDrawer != PlayerDrawer.NONE) {
+                                    activeDrawer = PlayerDrawer.NONE
+                                } else {
+                                    showControls = !showControls
+                                }
+                            },
+                            onDoubleTap = { offset ->
+                                if (isLocked) return@detectTapGestures
+                                val w = size.width
+                                when {
+                                    offset.x < w * 0.30f -> {
+                                        engine.seekRelative(-10_000L)
+                                        gestureHudText = "-10s"
+                                        gestureHudSeq++
+                                    }
+                                    offset.x > w * 0.70f -> {
+                                        engine.seekRelative(10_000L)
+                                        gestureHudText = "+10s"
+                                        gestureHudSeq++
+                                    }
+                                    else -> {
+                                        val nowPlaying = engine.togglePlayPause()
+                                        gestureHudText = context.getString(
+                                            if (nowPlaying) R.string.player_playing else R.string.player_paused,
+                                        )
+                                        gestureHudSeq++
+                                    }
+                                }
+                            },
+                            onLongPress = {
+                                if (isLocked) return@detectTapGestures
+                                preBoostSpeed = engine.state.value.speed
+                                isLongPressBoosting = true
+                                engine.setSpeed(playerSettings.longPressSpeed)
+                            },
+                            onPress = {
+                                tryAwaitRelease()
+                                if (isLongPressBoosting) {
+                                    isLongPressBoosting = false
+                                    engine.setSpeed(preBoostSpeed)
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(isLocked) {
+                        detectDragGestures(
+                            onDragStart = { startOffset ->
+                                if (isLocked) return@detectDragGestures
+                                dragMode = DragMode.NONE
+                                dragAccumX = 0f
+                                dragAccumY = 0f
+                                dragStartPosMs = engine.state.value.positionMs
+                                dragTargetPosMs = dragStartPosMs
+                                val curBright = activity?.window?.attributes?.screenBrightness ?: 0.5f
+                                dragStartBrightness = if (curBright < 0f) 0.5f else curBright
+                                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                dragStartVolume = curVol.toFloat() / maxVol.toFloat()
+                                if (startOffset.x < 0f) dragMode = DragMode.NONE
+                            },
+                            onDragEnd = {
+                                if (dragMode == DragMode.SEEK) {
+                                    engine.seekTo(dragTargetPosMs)
+                                }
+                                dragMode = DragMode.NONE
+                            },
+                            onDragCancel = {
+                                dragMode = DragMode.NONE
+                            },
+                            onDrag = { change, dragAmount ->
+                                if (isLocked || isLongPressBoosting) return@detectDragGestures
+                                dragAccumX += dragAmount.x
+                                dragAccumY += dragAmount.y
+                                if (dragMode == DragMode.NONE && (abs(dragAccumX) > 18f || abs(dragAccumY) > 18f)) {
+                                    dragMode = if (abs(dragAccumX) > abs(dragAccumY)) {
+                                        DragMode.SEEK
+                                    } else if (change.position.x < size.width * 0.5f) {
+                                        DragMode.BRIGHTNESS
+                                    } else {
+                                        DragMode.VOLUME
+                                    }
+                                }
+                                when (dragMode) {
+                                    DragMode.SEEK -> {
+                                        val dur = engine.state.value.durationMs.coerceAtLeast(1L)
+                                        val deltaMs = ((dragAccumX / size.width.coerceAtLeast(1)) * 90_000f).toLong()
+                                        dragTargetPosMs = (dragStartPosMs + deltaMs).coerceIn(0L, dur)
+                                        val sign = if (deltaMs >= 0) "+" else ""
+                                        gestureHudText = "${formatTimeMs(dragTargetPosMs)} / ${formatTimeMs(dur)} ($sign${deltaMs / 1000}s)"
+                                        gestureHudSeq++
+                                    }
+                                    DragMode.BRIGHTNESS -> {
+                                        val nextB = (dragStartBrightness - dragAccumY / size.height.coerceAtLeast(1)).coerceIn(0.02f, 1f)
+                                        activity?.window?.let { win ->
+                                            win.attributes = win.attributes.apply { screenBrightness = nextB }
+                                        }
+                                        gestureHudText = context.getString(R.string.player_brightness_fmt, (nextB * 100).toInt())
+                                        gestureHudSeq++
+                                    }
+                                    DragMode.VOLUME -> {
+                                        val nextV = (dragStartVolume - dragAccumY / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (nextV * maxVol).toInt(), 0)
+                                        gestureHudText = context.getString(R.string.player_volume_fmt, (nextV * 100).toInt())
+                                        gestureHudSeq++
+                                    }
+                                    DragMode.NONE -> Unit
+                                }
+                            },
+                        )
+                    },
             ) {
                 movableSurface(Modifier.fillMaxSize())
-            }
 
-            if (playerState.isPreparing || playerState.isBuffering) {
-                Box(modifier = Modifier.align(Alignment.Center)) {
-                    LiquidGlassCapsule(
-                        backdrop = playerBackdrop,
-                        tint = Color(0x770A0E16),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CircularProgressIndicator(
-                                color = cs.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(
-                                    if (playerState.isPreparing) R.string.player_preparing else R.string.player_buffering,
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
-            }
-
-            playerState.error?.let { pErr ->
-                Box(modifier = Modifier.align(Alignment.Center).padding(16.dp)) {
-                    LiquidGlassSurface(
-                        shape = RoundedCornerShape(18.dp),
-                        backdrop = playerBackdrop,
-                        elevated = true,
-                        tint = Color(0x990A0E16),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(pErr, color = Color.White, style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.height(8.dp))
-                            LiquidGlassChip(
-                                text = stringResource(R.string.player_retry),
-                                selected = true,
-                                backdrop = playerBackdrop,
-                                onClick = {
-                                    selectedStream?.let { s ->
-                                        engine.prepare(s.url, network.mediaHeaders(), playerState.positionMs)
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 双击快进/快退液态玻璃果冻反馈胶囊
-            androidx.compose.animation.AnimatedVisibility(
-                visible = seekFeedbackText != null,
-                enter = fadeIn() + scaleIn(initialScale = 0.72f, animationSpec = LiquidSprings.JellyBounce),
-                exit = fadeOut() + scaleOut(targetScale = 0.85f),
-                modifier = Modifier.align(Alignment.Center),
-            ) {
-                LiquidGlassCapsule(
-                    backdrop = playerBackdrop,
-                    tint = cs.primaryContainer.copy(alpha = 0.55f),
-                ) {
-                    Text(
-                        text = seekFeedbackText.orEmpty(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                    )
-                }
-            }
-
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showControls,
-                enter = fadeIn() + scaleIn(initialScale = 0.98f, animationSpec = LiquidSprings.SoftJelly),
-                exit = fadeOut(),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                PlayerLiquidGlassHud(
-                    backdrop = playerBackdrop,
-                    title = detail?.title.orEmpty(),
-                    playerState = playerState,
-                    activeQuality = selectedStream?.quality ?: "AUTO",
-                    activeAnime4KBadge = pluginState.activePreset.badge,
-                    injectedCount = pluginState.lastInjectedCount,
-                    isFullscreen = isFullscreen,
-                    isLocked = isLocked,
-                    onBack = {
-                        if (isFullscreen) isFullscreen = false else onBack()
-                    },
-                    onToggleLock = { isLocked = !isLocked },
-                    onTogglePlay = { engine.togglePlayPause() },
-                    onSeekTo = { engine.seekTo(it) },
-                    onSeekRelative = { engine.seekRelative(it) },
-                    onToggleFullscreen = { isFullscreen = !isFullscreen },
-                    onOpenAnime4K = { activeDrawer = PlayerDrawer.ANIME4K },
-                    onOpenQuality = { activeDrawer = PlayerDrawer.QUALITY },
-                    onOpenSpeed = { activeDrawer = PlayerDrawer.SPEED },
-                )
-            }
-
-            androidx.compose.animation.AnimatedVisibility(
-                visible = activeDrawer != PlayerDrawer.NONE,
-                enter = slideInHorizontally(
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-                ) { it } + fadeIn(),
-                exit = slideOutHorizontally(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
-                ) { it } + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .padding(10.dp),
-            ) {
-                LiquidGlassSurface(
+                // 长按加速悬浮胶囊
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isLongPressBoosting,
+                    enter = fadeIn() + scaleIn(initialScale = 0.8f, animationSpec = LiquidSprings.JellyBounce),
+                    exit = fadeOut(),
                     modifier = Modifier
-                        .width(244.dp)
-                        .fillMaxHeight(),
-                    shape = RoundedCornerShape(22.dp),
-                    backdrop = playerBackdrop,
-                    elevated = true,
-                    tint = Color(0x990A0E16),
+                        .align(Alignment.TopCenter)
+                        .padding(top = 18.dp),
                 ) {
-                    LazyColumn(
-                        contentPadding = PaddingValues(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    LiquidGlassCapsule(
+                        backdrop = null,
+                        tint = cs.primary.copy(alpha = 0.78f),
                     ) {
-                        when (activeDrawer) {
-                            PlayerDrawer.ANIME4K -> {
-                                item {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.player_anime4k_live),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White,
-                                        )
-                                        LiquidGlassIconButton(
-                                            icon = GlassIcons.Close,
-                                            contentDescription = stringResource(R.string.action_close),
-                                            onClick = { activeDrawer = PlayerDrawer.NONE },
-                                            backdrop = playerBackdrop,
-                                            size = 28.dp,
-                                            forceDarkSurface = true,
-                                        )
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.player_anime4k_live_desc),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.72f),
-                                    )
-                                }
-                                items(pluginState.presets, key = { it.id }) { preset ->
-                                    val selected = preset.id == pluginState.activePresetId
-                                    LiquidGlassSurface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .jellyClickable(isGlassExpand = true) {
-                                                anime4kManager.selectPreset(preset.id)
-                                                engine.injectCurrentAnime4KShaders()
-                                            },
-                                        shape = RoundedCornerShape(14.dp),
-                                        backdrop = playerBackdrop,
-                                        elevated = selected,
-                                        tint = if (selected) cs.primary.copy(alpha = 0.34f) else Color(0x441A202C),
-                                    ) {
-                                        Column(modifier = Modifier.padding(10.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Text(
-                                                    text = stringResource(anime4kPresetLabelRes(preset.id)),
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = Color.White,
-                                                )
-                                                Text(
-                                                    text = preset.badge,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = cs.primary,
-                                                )
-                                            }
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                text = stringResource(anime4kPresetDescRes(preset.id)),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White.copy(alpha = 0.70f),
-                                            )
-                                        }
-                                    }
-                                }
-                                item {
-                                    LiquidGlassChip(
-                                        text = stringResource(R.string.player_manage_plugins),
-                                        selected = false,
-                                        backdrop = playerBackdrop,
-                                        forceDarkSurface = true,
-                                        onClick = {
-                                            activeDrawer = PlayerDrawer.NONE
-                                            isFullscreen = false
-                                            onOpenPluginSettings()
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
+                        Text(
+                            text = stringResource(R.string.player_boost_badge, playerSettings.longPressSpeed),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+
+                // 缓冲指示器
+                if (playerState.isPreparing || playerState.isBuffering) {
+                    Box(modifier = Modifier.align(Alignment.Center)) {
+                        LiquidGlassCapsule(backdrop = null, tint = Color(0x990A0E16)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = cs.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = stringResource(
+                                        if (playerState.isPreparing) R.string.player_preparing else R.string.player_buffering,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                )
                             }
-                            PlayerDrawer.QUALITY -> {
-                                item {
-                                    Text(
-                                        text = stringResource(R.string.player_quality),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = Color.White,
-                                    )
-                                }
-                                items(activeStreams, key = { it.quality }) { stream ->
-                                    val selected = selectedStream?.url == stream.url
-                                    LiquidGlassChip(
-                                        text = stream.quality,
-                                        selected = selected,
-                                        backdrop = playerBackdrop,
-                                        forceDarkSurface = true,
-                                        onClick = {
-                                            selectedStream = stream
-                                            engine.prepare(
-                                                stream.url,
-                                                network.mediaHeaders(),
-                                                startPositionMs = playerState.positionMs,
-                                            )
-                                            activeDrawer = PlayerDrawer.NONE
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
-                            PlayerDrawer.SPEED -> {
-                                item {
-                                    Text(
-                                        text = stringResource(R.string.player_speed),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = Color.White,
-                                    )
-                                }
-                                items(SPEED_OPTIONS, key = { it.toString() }) { spd ->
-                                    LiquidGlassChip(
-                                        text = "${spd}x",
-                                        selected = playerState.speed == spd,
-                                        backdrop = playerBackdrop,
-                                        forceDarkSurface = true,
-                                        onClick = {
-                                            engine.setSpeed(spd)
-                                            activeDrawer = PlayerDrawer.NONE
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
-                            PlayerDrawer.NONE -> Unit
                         }
                     }
                 }
-            }
-        }
 
-        if (!isFullscreen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                when {
-                    isLoading && detail == null -> GlassLoadingBox(stringResource(R.string.loading_video))
-                    errorMsg != null && detail == null -> GlassErrorPanel(
-                        message = errorMsg.orEmpty(),
-                        onRetry = ::loadVideoDetail,
-                    )
-                    detail != null -> {
-                        val d = detail!!
-                        val isFav = favorites.any { it.videoCode == d.videoCode }
-
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                // 播放错误提示
+                playerState.error?.let { pErr ->
+                    Box(modifier = Modifier.align(Alignment.Center).padding(16.dp)) {
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            backdrop = null,
+                            elevated = true,
+                            tint = Color(0xCC0A0E16),
                         ) {
-                            item(key = "header") {
-                                LiquidGlassSurface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    shape = RoundedCornerShape(22.dp),
-                                    elevated = false,
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.Top,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = d.title,
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    color = cs.onSurface,
-                                                )
-                                                d.chineseTitle?.let { cn ->
-                                                    if (cn != d.title) {
-                                                        Spacer(Modifier.height(4.dp))
-                                                        Text(
-                                                            text = cn,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = cs.onSurfaceVariant,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Spacer(Modifier.width(10.dp))
-                                            LiquidGlassIconButton(
-                                                icon = if (isFav) GlassIcons.HeartFilled else GlassIcons.Heart,
-                                                contentDescription = stringResource(R.string.library_favorites, favorites.size),
-                                                highlighted = isFav,
-                                                onClick = {
-                                                    prefs.toggleFavorite(
-                                                        VideoItem(
-                                                            videoCode = d.videoCode,
-                                                            title = d.title,
-                                                            coverUrl = d.coverUrl,
-                                                            views = d.views.orEmpty(),
-                                                            artist = d.artist?.name.orEmpty(),
-                                                            uploadTime = d.uploadTime.orEmpty(),
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                        }
-
-                                        Spacer(Modifier.height(10.dp))
-                                        val viewsFormatted = d.views?.let { stringResource(R.string.video_views_fmt, it) }
-                                        val metaLine = listOfNotNull(
-                                            viewsFormatted,
-                                            d.uploadTime,
-                                            if (playerState.videoWidth > 0) "${playerState.videoWidth}×${playerState.videoHeight}" else null,
-                                            if (playerState.fps > 1.0) String.format(Locale.US, "%.1f FPS", playerState.fps) else null,
-                                        ).joinToString("  •  ")
-                                        if (metaLine.isNotBlank()) {
-                                            Text(
-                                                text = metaLine,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = cs.primary,
-                                            )
-                                        }
-
-                                        Spacer(Modifier.height(12.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            LiquidGlassChip(
-                                                text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
-                                                selected = pluginState.activePresetId != "off",
-                                                leadingIcon = GlassIcons.Sparkles,
-                                                onClick = { activeDrawer = PlayerDrawer.ANIME4K },
-                                            )
-                                            LiquidGlassChip(
-                                                text = selectedStream?.quality ?: stringResource(R.string.player_quality),
-                                                selected = false,
-                                                onClick = { activeDrawer = PlayerDrawer.QUALITY },
-                                            )
-                                        }
-
-                                        if (d.versions.size > 1) {
-                                            Spacer(Modifier.height(10.dp))
-                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                items(d.versions, key = { it.key }) { ver ->
-                                                    LiquidGlassChip(
-                                                        text = ver.title,
-                                                        selected = ver.key == selectedVersionKey,
-                                                        onClick = {
-                                                            selectedVersionKey = ver.key
-                                                            val s = pickDefaultStream(ver.streams)
-                                                            if (s != null) {
-                                                                selectedStream = s
-                                                                engine.prepare(s.url, network.mediaHeaders(), 0L)
-                                                            }
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        d.artist?.let { artist ->
-                                            Spacer(Modifier.height(12.dp))
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (artist.avatarUrl.isNotBlank()) {
-                                                    AsyncImage(
-                                                        model = artist.avatarUrl,
-                                                        contentDescription = artist.name,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier
-                                                            .size(34.dp)
-                                                            .clip(CircleShape),
-                                                    )
-                                                    Spacer(Modifier.width(10.dp))
-                                                }
-                                                Column {
-                                                    Text(
-                                                        text = artist.name,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        color = cs.onSurface,
-                                                    )
-                                                    if (artist.genre.isNotBlank()) {
-                                                        Text(
-                                                            text = artist.genre,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = cs.onSurfaceVariant,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        d.introduction?.let { intro ->
-                                            Spacer(Modifier.height(10.dp))
-                                            Text(
-                                                text = intro,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = cs.onSurfaceVariant,
-                                            )
-                                        }
-
-                                        if (d.tags.isNotEmpty()) {
-                                            Spacer(Modifier.height(12.dp))
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                d.tags.forEach { tag ->
-                                                    LiquidGlassChip(
-                                                        text = "# $tag",
-                                                        selected = false,
-                                                        onClick = { onSearchTag(tag) },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            item(key = "tabs") {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    LiquidGlassChip(
-                                        text = stringResource(R.string.video_tab_details),
-                                        selected = selectedInfoTab == 0,
-                                        onClick = { selectedInfoTab = 0 },
-                                    )
-                                    LiquidGlassChip(
-                                        text = if (d.commentCount > 0) {
-                                            stringResource(R.string.video_tab_comments_count, d.commentCount)
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(pErr, color = Color.White, style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.height(8.dp))
+                                LiquidGlassChip(
+                                    text = stringResource(R.string.player_retry),
+                                    selected = true,
+                                    backdrop = null,
+                                    onClick = {
+                                        if (isLocalPlayback) {
+                                            engine.prepare(launchTarget.localUri!!, emptyMap(), playerState.positionMs)
                                         } else {
-                                            stringResource(R.string.video_tab_comments)
-                                        },
-                                        selected = selectedInfoTab == 1,
-                                        onClick = { selectedInfoTab = 1 },
-                                    )
-                                }
+                                            selectedStream?.let { s ->
+                                                engine.prepare(s.url, network.mediaHeaders(), playerState.positionMs)
+                                            }
+                                        }
+                                    },
+                                )
                             }
+                        }
+                    }
+                }
 
-                            if (selectedInfoTab == 0) {
-                                if (d.playlistVideos.isNotEmpty()) {
-                                    item(key = "playlist") {
-                                        Column {
-                                            LiquidGlassSectionHeader(
-                                                title = d.playlistTitle ?: stringResource(R.string.video_series_default),
-                                            )
-                                            Spacer(Modifier.height(6.dp))
-                                            LazyRow(
-                                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            ) {
-                                                items(d.playlistVideos, key = { "pl_${it.videoCode}" }) { item ->
-                                                    GlassVideoCard(
-                                                        item = item,
-                                                        onClick = { onOpenVideo(item.videoCode) },
-                                                        modifier = Modifier.width(168.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                // 手势中央果冻反馈胶囊（暂停/继续、±10s、拖动进度、亮度、音量）
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = gestureHudText != null,
+                    enter = fadeIn() + scaleIn(initialScale = 0.78f, animationSpec = LiquidSprings.JellyBounce),
+                    exit = fadeOut() + scaleOut(targetScale = 0.88f),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    LiquidGlassCapsule(
+                        backdrop = null,
+                        tint = Color(0xBA0C111C),
+                    ) {
+                        Text(
+                            text = gestureHudText.orEmpty(),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        )
+                    }
+                }
 
-                                if (d.relatedVideos.isNotEmpty()) {
-                                    item(key = "related_header") {
-                                        LiquidGlassSectionHeader(title = stringResource(R.string.video_related))
-                                    }
-                                    items(d.relatedVideos.chunked(2)) { pair ->
+                // 播放器 HUD 播控层
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showControls,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    PlayerLiquidGlassHud(
+                        title = detail?.title ?: launchTarget.localTitle.orEmpty(),
+                        playerState = playerState,
+                        activeQuality = if (isLocalPlayback) "LOCAL" else (selectedStream?.quality ?: "AUTO"),
+                        activeAnime4KBadge = pluginState.activePreset.badge,
+                        injectedCount = playerState.activeShaderCount,
+                        isFullscreen = isFullscreen,
+                        isLocked = isLocked,
+                        onBack = {
+                            if (isFullscreen && !isLocalPlayback) isFullscreen = false else onBack()
+                        },
+                        onToggleLock = { isLocked = !isLocked },
+                        onTogglePlay = { engine.togglePlayPause() },
+                        onSeekTo = { engine.seekTo(it) },
+                        onSeekRelative = { engine.seekRelative(it) },
+                        onToggleFullscreen = { isFullscreen = !isFullscreen },
+                        onOpenAnime4K = { activeDrawer = PlayerDrawer.ANIME4K },
+                        onOpenQuality = { if (!isLocalPlayback) activeDrawer = PlayerDrawer.QUALITY },
+                        onOpenSpeed = { activeDrawer = PlayerDrawer.SPEED },
+                    )
+                }
+
+                // 右侧 Anime4K / 画质 / 倍速抽屉
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeDrawer != PlayerDrawer.NONE,
+                    enter = slideInHorizontally(
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                    ) { it } + fadeIn(),
+                    exit = slideOutHorizontally(
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+                    ) { it } + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(10.dp),
+                ) {
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .width(248.dp)
+                            .fillMaxHeight(),
+                        shape = RoundedCornerShape(22.dp),
+                        backdrop = null,
+                        elevated = true,
+                        tint = Color(0xDC0C111C),
+                    ) {
+                        LazyColumn(
+                            contentPadding = PaddingValues(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            when (activeDrawer) {
+                                PlayerDrawer.ANIME4K -> {
+                                    item {
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            pair.forEach { item ->
-                                                GlassVideoCard(
-                                                    item = item,
-                                                    onClick = { onOpenVideo(item.videoCode) },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            }
-                                            if (pair.size == 1) {
-                                                Spacer(Modifier.weight(1f))
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                if (comments.isEmpty()) {
-                                    item(key = "comments_empty") {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(24.dp),
-                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = stringResource(
-                                                    if (commentsLoaded) R.string.video_comments_empty else R.string.video_comments_loading,
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = cs.onSurfaceVariant,
+                                                text = stringResource(R.string.player_anime4k_live),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = Color.White,
+                                            )
+                                            LiquidGlassIconButton(
+                                                icon = GlassIcons.Close,
+                                                contentDescription = stringResource(R.string.action_close),
+                                                onClick = { activeDrawer = PlayerDrawer.NONE },
+                                                backdrop = null,
+                                                size = 28.dp,
+                                                forceDarkSurface = true,
                                             )
                                         }
+                                        Text(
+                                            text = stringResource(R.string.player_anime4k_live_desc),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.72f),
+                                        )
                                     }
-                                } else {
-                                    items(comments, key = { it.id }) { comment ->
+                                    items(pluginState.presets, key = { it.id }) { preset ->
+                                        val selected = preset.id == pluginState.activePresetId
                                         LiquidGlassSurface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 16.dp),
-                                            shape = RoundedCornerShape(18.dp),
-                                            elevated = false,
+                                                .jellyClickable(isGlassExpand = true) {
+                                                    anime4kManager.selectPreset(preset.id)
+                                                    engine.injectCurrentAnime4KShaders()
+                                                },
+                                            shape = RoundedCornerShape(14.dp),
+                                            backdrop = null,
+                                            elevated = selected,
+                                            tint = if (selected) cs.primary.copy(alpha = 0.42f) else Color(0x661C2434),
                                         ) {
-                                            Column(modifier = Modifier.padding(14.dp)) {
+                                            Column(modifier = Modifier.padding(10.dp)) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                 ) {
                                                     Text(
-                                                        text = comment.author,
+                                                        text = stringResource(anime4kPresetLabelRes(preset.id)),
                                                         style = MaterialTheme.typography.labelMedium,
+                                                        color = Color.White,
+                                                    )
+                                                    Text(
+                                                        text = preset.badge,
+                                                        style = MaterialTheme.typography.labelSmall,
                                                         color = cs.primary,
                                                     )
-                                                    if (comment.date.isNotBlank()) {
-                                                        Text(
-                                                            text = comment.date,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = cs.onSurfaceVariant,
+                                                }
+                                                Spacer(Modifier.height(2.dp))
+                                                Text(
+                                                    text = stringResource(anime4kPresetDescRes(preset.id)),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White.copy(alpha = 0.72f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    item {
+                                        LiquidGlassChip(
+                                            text = stringResource(R.string.player_manage_plugins),
+                                            selected = false,
+                                            backdrop = null,
+                                            forceDarkSurface = true,
+                                            onClick = {
+                                                activeDrawer = PlayerDrawer.NONE
+                                                isFullscreen = false
+                                                onOpenPluginSettings()
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                                PlayerDrawer.QUALITY -> {
+                                    item {
+                                        Text(
+                                            text = stringResource(R.string.player_quality),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color.White,
+                                        )
+                                    }
+                                    items(activeStreams, key = { it.quality }) { stream ->
+                                        val selected = selectedStream?.url == stream.url
+                                        LiquidGlassChip(
+                                            text = stream.quality,
+                                            selected = selected,
+                                            backdrop = null,
+                                            forceDarkSurface = true,
+                                            onClick = {
+                                                selectedStream = stream
+                                                engine.prepare(
+                                                    stream.url,
+                                                    network.mediaHeaders(),
+                                                    startPositionMs = playerState.positionMs,
+                                                )
+                                                activeDrawer = PlayerDrawer.NONE
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                                PlayerDrawer.SPEED -> {
+                                    item {
+                                        Text(
+                                            text = stringResource(R.string.player_speed),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color.White,
+                                        )
+                                    }
+                                    items(SPEED_OPTIONS, key = { it.toString() }) { spd ->
+                                        LiquidGlassChip(
+                                            text = "${spd}x",
+                                            selected = playerState.speed == spd,
+                                            backdrop = null,
+                                            forceDarkSurface = true,
+                                            onClick = {
+                                                engine.setSpeed(spd)
+                                                activeDrawer = PlayerDrawer.NONE
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                                PlayerDrawer.NONE -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 下方视频详情、下载入口、剧集、推荐与完整评论区
+            if (!isFullscreen && !isLocalPlayback) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    when {
+                        isLoading && detail == null -> GlassLoadingBox(stringResource(R.string.loading_video))
+                        errorMsg != null && detail == null -> GlassErrorPanel(
+                            message = errorMsg.orEmpty(),
+                            onRetry = ::loadVideoDetail,
+                        )
+                        detail != null -> {
+                            val d = detail!!
+                            val isFav = favorites.any { it.videoCode == d.videoCode }
+
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                item(key = "header") {
+                                    LiquidGlassSurface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        shape = RoundedCornerShape(22.dp),
+                                        backdrop = null,
+                                        elevated = false,
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = d.title,
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                        color = cs.onSurface,
+                                                    )
+                                                    d.chineseTitle?.let { cn ->
+                                                        if (cn != d.title) {
+                                                            Spacer(Modifier.height(4.dp))
+                                                            Text(
+                                                                text = cn,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = cs.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(Modifier.width(8.dp))
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    if (activeStreams.isNotEmpty()) {
+                                                        LiquidGlassIconButton(
+                                                            icon = GlassIcons.Download,
+                                                            contentDescription = stringResource(R.string.action_download),
+                                                            backdrop = null,
+                                                            onClick = { showDownloadDialog = true },
+                                                        )
+                                                    }
+                                                    LiquidGlassIconButton(
+                                                        icon = if (isFav) GlassIcons.HeartFilled else GlassIcons.Heart,
+                                                        contentDescription = stringResource(R.string.library_favorites, favorites.size),
+                                                        highlighted = isFav,
+                                                        backdrop = null,
+                                                        onClick = {
+                                                            prefs.toggleFavorite(
+                                                                VideoItem(
+                                                                    videoCode = d.videoCode,
+                                                                    title = d.title,
+                                                                    coverUrl = d.coverUrl,
+                                                                    views = d.views.orEmpty(),
+                                                                    artist = d.artist?.name.orEmpty(),
+                                                                    uploadTime = d.uploadTime.orEmpty(),
+                                                                ),
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(Modifier.height(10.dp))
+                                            val viewsFormatted = d.views?.let { stringResource(R.string.video_views_fmt, it) }
+                                            val metaLine = listOfNotNull(
+                                                viewsFormatted,
+                                                d.uploadTime,
+                                                if (playerState.videoWidth > 0) "${playerState.videoWidth}×${playerState.videoHeight}" else null,
+                                                if (playerState.fps > 1.0) String.format(Locale.US, "%.1f FPS", playerState.fps) else null,
+                                                playerState.activeHwdec.takeIf { it.isNotBlank() },
+                                                if (playerState.activeShaderCount > 0) "A4K:${playerState.activeShaderCount}" else null,
+                                            ).joinToString("  •  ")
+                                            if (metaLine.isNotBlank()) {
+                                                Text(
+                                                    text = metaLine,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = cs.primary,
+                                                )
+                                            }
+
+                                            Spacer(Modifier.height(12.dp))
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                LiquidGlassChip(
+                                                    text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
+                                                    selected = pluginState.activePresetId != "off",
+                                                    backdrop = null,
+                                                    leadingIcon = GlassIcons.Sparkles,
+                                                    onClick = { activeDrawer = PlayerDrawer.ANIME4K },
+                                                )
+                                                LiquidGlassChip(
+                                                    text = selectedStream?.quality ?: stringResource(R.string.player_quality),
+                                                    selected = false,
+                                                    backdrop = null,
+                                                    onClick = { activeDrawer = PlayerDrawer.QUALITY },
+                                                )
+                                                if (activeStreams.isNotEmpty()) {
+                                                    LiquidGlassChip(
+                                                        text = stringResource(R.string.action_download),
+                                                        selected = false,
+                                                        backdrop = null,
+                                                        leadingIcon = GlassIcons.Download,
+                                                        onClick = { showDownloadDialog = true },
+                                                    )
+                                                }
+                                            }
+
+                                            if (d.versions.size > 1) {
+                                                Spacer(Modifier.height(10.dp))
+                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    items(d.versions, key = { it.key }) { ver ->
+                                                        LiquidGlassChip(
+                                                            text = ver.title,
+                                                            selected = ver.key == selectedVersionKey,
+                                                            backdrop = null,
+                                                            onClick = {
+                                                                selectedVersionKey = ver.key
+                                                                val s = pickDefaultStream(ver.streams)
+                                                                if (s != null) {
+                                                                    selectedStream = s
+                                                                    engine.prepare(s.url, network.mediaHeaders(), 0L)
+                                                                }
+                                                            },
                                                         )
                                                     }
                                                 }
-                                                Spacer(Modifier.height(6.dp))
+                                            }
+
+                                            d.artist?.let { artist ->
+                                                Spacer(Modifier.height(12.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    if (artist.avatarUrl.isNotBlank()) {
+                                                        AsyncImage(
+                                                            model = artist.avatarUrl,
+                                                            contentDescription = artist.name,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .size(34.dp)
+                                                                .clip(CircleShape),
+                                                        )
+                                                        Spacer(Modifier.width(10.dp))
+                                                    }
+                                                    Column {
+                                                        Text(
+                                                            text = artist.name,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            color = cs.onSurface,
+                                                        )
+                                                        if (artist.genre.isNotBlank()) {
+                                                            Text(
+                                                                text = artist.genre,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = cs.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            d.introduction?.let { intro ->
+                                                Spacer(Modifier.height(10.dp))
                                                 Text(
-                                                    text = comment.content,
+                                                    text = intro,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = cs.onSurface,
+                                                    color = cs.onSurfaceVariant,
                                                 )
+                                            }
+
+                                            if (d.tags.isNotEmpty()) {
+                                                Spacer(Modifier.height(12.dp))
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    d.tags.forEach { tag ->
+                                                        LiquidGlassChip(
+                                                            text = "# $tag",
+                                                            selected = false,
+                                                            backdrop = null,
+                                                            onClick = { onSearchTag(tag) },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                item(key = "tabs") {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        LiquidGlassChip(
+                                            text = stringResource(R.string.video_tab_details),
+                                            selected = selectedInfoTab == 0,
+                                            backdrop = null,
+                                            onClick = { selectedInfoTab = 0 },
+                                        )
+                                        LiquidGlassChip(
+                                            text = if (d.commentCount > 0) {
+                                                stringResource(R.string.video_tab_comments_count, d.commentCount)
+                                            } else {
+                                                stringResource(R.string.video_tab_comments)
+                                            },
+                                            selected = selectedInfoTab == 1,
+                                            backdrop = null,
+                                            onClick = { selectedInfoTab = 1 },
+                                        )
+                                    }
+                                }
+
+                                if (selectedInfoTab == 0) {
+                                    if (d.playlistVideos.isNotEmpty()) {
+                                        item(key = "playlist") {
+                                            Column {
+                                                LiquidGlassSectionHeader(
+                                                    title = d.playlistTitle ?: stringResource(R.string.video_series_default),
+                                                )
+                                                Spacer(Modifier.height(6.dp))
+                                                LazyRow(
+                                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    items(d.playlistVideos, key = { "pl_${it.videoCode}" }) { item ->
+                                                        GlassVideoCard(
+                                                            item = item,
+                                                            onClick = { onOpenVideo(item.videoCode) },
+                                                            modifier = Modifier.width(168.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (d.relatedVideos.isNotEmpty()) {
+                                        item(key = "related_header") {
+                                            LiquidGlassSectionHeader(title = stringResource(R.string.video_related))
+                                        }
+                                        items(d.relatedVideos.chunked(2)) { pair ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                pair.forEach { item ->
+                                                    GlassVideoCard(
+                                                        item = item,
+                                                        onClick = { onOpenVideo(item.videoCode) },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                                if (pair.size == 1) {
+                                                    Spacer(Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if (comments.isEmpty()) {
+                                        item(key = "comments_empty") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(24.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        if (commentsLoaded) R.string.video_comments_empty else R.string.video_comments_loading,
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = cs.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        items(comments, key = { it.id }) { comment ->
+                                            LiquidGlassSurface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp),
+                                                shape = RoundedCornerShape(18.dp),
+                                                backdrop = null,
+                                                elevated = false,
+                                            ) {
+                                                Row(modifier = Modifier.padding(14.dp)) {
+                                                    if (comment.avatarUrl.isNotBlank()) {
+                                                        AsyncImage(
+                                                            model = comment.avatarUrl,
+                                                            contentDescription = comment.author,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .size(34.dp)
+                                                                .clip(CircleShape),
+                                                        )
+                                                        Spacer(Modifier.width(10.dp))
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                        ) {
+                                                            Text(
+                                                                text = comment.author,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = cs.primary,
+                                                            )
+                                                            if (comment.date.isNotBlank()) {
+                                                                Text(
+                                                                    text = comment.date,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = cs.onSurfaceVariant,
+                                                                )
+                                                            }
+                                                        }
+                                                        Spacer(Modifier.height(5.dp))
+                                                        Text(
+                                                            text = comment.content,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = cs.onSurface,
+                                                        )
+                                                        if (comment.likes > 0 || comment.replyCount > 0) {
+                                                            Spacer(Modifier.height(6.dp))
+                                                            val sub = buildList {
+                                                                if (comment.likes > 0) add("♥ ${comment.likes}")
+                                                                if (comment.replyCount > 0) {
+                                                                    add(stringResource(R.string.video_replies_fmt, comment.replyCount))
+                                                                }
+                                                            }.joinToString("  •  ")
+                                                            Text(
+                                                                text = sub,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = cs.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (commentsHasMore && commentsNextOffset != null) {
+                                            item(key = "comments_more") {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    if (commentsLoadingMore) {
+                                                        CircularProgressIndicator(
+                                                            color = cs.primary,
+                                                            strokeWidth = 2.dp,
+                                                            modifier = Modifier.size(24.dp),
+                                                        )
+                                                    } else {
+                                                        LiquidGlassCapsule(
+                                                            onClick = { loadCommentsPage(commentsNextOffset) },
+                                                            backdrop = null,
+                                                            tint = cs.primaryContainer.copy(alpha = 0.72f),
+                                                        ) {
+                                                            Text(
+                                                                text = stringResource(R.string.video_comments_load_more),
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = cs.onPrimaryContainer,
+                                                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -929,11 +1187,60 @@ fun VideoScreen(
             }
         }
     }
+
+    // 分辨率选择下载弹窗
+    if (showDownloadDialog && detail != null) {
+        val d = detail!!
+        val dirDisplay = storageSettings.downloadDirLabel.ifBlank { stringResource(R.string.download_default_dir) }
+        AlertDialog(
+            onDismissRequest = { showDownloadDialog = false },
+            title = { Text(stringResource(R.string.download_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.download_save_to, dirDisplay),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.download_select_quality),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    activeStreams.forEach { stream ->
+                        LiquidGlassChip(
+                            text = "${stream.quality}  •  MP4",
+                            selected = selectedStream?.url == stream.url,
+                            backdrop = null,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                downloader.startDownload(
+                                    videoCode = d.videoCode,
+                                    title = d.title,
+                                    coverUrl = d.coverUrl,
+                                    stream = stream,
+                                )
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.download_started, stream.quality),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                showDownloadDialog = false
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDownloadDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable
 private fun PlayerLiquidGlassHud(
-    backdrop: Backdrop,
     title: String,
     playerState: PlayerState,
     activeQuality: String,
@@ -980,7 +1287,7 @@ private fun PlayerLiquidGlassHud(
                 icon = GlassIcons.Lock,
                 contentDescription = "Unlock",
                 onClick = onToggleLock,
-                backdrop = backdrop,
+                backdrop = null,
                 highlighted = true,
                 forceDarkSurface = true,
                 modifier = Modifier.align(Alignment.CenterStart),
@@ -988,7 +1295,6 @@ private fun PlayerLiquidGlassHud(
             return@Box
         }
 
-        // 顶部真液态玻璃控制条
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1004,7 +1310,7 @@ private fun PlayerLiquidGlassHud(
                     icon = GlassIcons.Back,
                     contentDescription = stringResource(R.string.action_back),
                     onClick = onBack,
-                    backdrop = backdrop,
+                    backdrop = null,
                     size = 34.dp,
                     forceDarkSurface = true,
                 )
@@ -1023,11 +1329,9 @@ private fun PlayerLiquidGlassHud(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LiquidGlassCapsule(
                     onClick = onOpenAnime4K,
-                    backdrop = backdrop,
+                    backdrop = null,
                     elevated = injectedCount > 0,
-                    tint = if (injectedCount > 0) cs.primary.copy(alpha = 0.32f) else Color(0x660C1018),
-                    refractionHeight = 8.dp,
-                    refractionAmount = 16.dp,
+                    tint = if (injectedCount > 0) cs.primary.copy(alpha = 0.55f) else Color(0x880C1018),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1036,7 +1340,7 @@ private fun PlayerLiquidGlassHud(
                         Icon(
                             imageVector = GlassIcons.Sparkles,
                             contentDescription = null,
-                            tint = if (injectedCount > 0) cs.primary else Color.White,
+                            tint = Color.White,
                             modifier = Modifier.size(13.dp),
                         )
                         Spacer(Modifier.width(4.dp))
@@ -1050,10 +1354,8 @@ private fun PlayerLiquidGlassHud(
 
                 LiquidGlassCapsule(
                     onClick = onOpenQuality,
-                    backdrop = backdrop,
-                    tint = Color(0x660C1018),
-                    refractionHeight = 8.dp,
-                    refractionAmount = 16.dp,
+                    backdrop = null,
+                    tint = Color(0x880C1018),
                 ) {
                     Text(
                         text = activeQuality,
@@ -1065,10 +1367,8 @@ private fun PlayerLiquidGlassHud(
 
                 LiquidGlassCapsule(
                     onClick = onOpenSpeed,
-                    backdrop = backdrop,
-                    tint = Color(0x660C1018),
-                    refractionHeight = 8.dp,
-                    refractionAmount = 16.dp,
+                    backdrop = null,
+                    tint = Color(0x880C1018),
                 ) {
                     Text(
                         text = "${playerState.speed}x",
@@ -1080,7 +1380,6 @@ private fun PlayerLiquidGlassHud(
             }
         }
 
-        // 中央播控液态玻璃圆钮
         Row(
             modifier = Modifier.align(Alignment.Center),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -1090,7 +1389,7 @@ private fun PlayerLiquidGlassHud(
                 icon = GlassIcons.Replay10,
                 contentDescription = "-10s",
                 onClick = { onSeekRelative(-10_000L) },
-                backdrop = backdrop,
+                backdrop = null,
                 size = 42.dp,
                 forceDarkSurface = true,
             )
@@ -1098,7 +1397,7 @@ private fun PlayerLiquidGlassHud(
                 icon = if (playerState.isPlaying) GlassIcons.Pause else GlassIcons.Play,
                 contentDescription = "Play/Pause",
                 onClick = onTogglePlay,
-                backdrop = backdrop,
+                backdrop = null,
                 size = 54.dp,
                 highlighted = true,
                 forceDarkSurface = true,
@@ -1107,7 +1406,7 @@ private fun PlayerLiquidGlassHud(
                 icon = GlassIcons.Forward10,
                 contentDescription = "+10s",
                 onClick = { onSeekRelative(10_000L) },
-                backdrop = backdrop,
+                backdrop = null,
                 size = 42.dp,
                 forceDarkSurface = true,
             )
@@ -1118,22 +1417,19 @@ private fun PlayerLiquidGlassHud(
                 icon = GlassIcons.Unlock,
                 contentDescription = "Lock",
                 onClick = onToggleLock,
-                backdrop = backdrop,
+                backdrop = null,
                 size = 36.dp,
                 forceDarkSurface = true,
                 modifier = Modifier.align(Alignment.CenterStart),
             )
         }
 
-        // 底部真液态玻璃进度胶囊
         LiquidGlassCapsule(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter),
-            backdrop = backdrop,
-            tint = Color(0x660C1018),
-            refractionHeight = 10.dp,
-            refractionAmount = 20.dp,
+            backdrop = null,
+            tint = Color(0x990C1018),
         ) {
             Row(
                 modifier = Modifier
@@ -1176,7 +1472,7 @@ private fun PlayerLiquidGlassHud(
                     icon = if (isFullscreen) GlassIcons.FullscreenExit else GlassIcons.Fullscreen,
                     contentDescription = "Fullscreen",
                     onClick = onToggleFullscreen,
-                    backdrop = backdrop,
+                    backdrop = null,
                     size = 32.dp,
                     forceDarkSurface = true,
                 )

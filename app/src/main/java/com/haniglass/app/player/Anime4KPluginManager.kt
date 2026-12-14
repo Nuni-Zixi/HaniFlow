@@ -125,6 +125,7 @@ class Anime4KPluginManager(
     )
     val state: StateFlow<Anime4KPluginState> = _state.asStateFlow()
 
+    @Synchronized
     fun ensureAssetsExtracted() {
         builtInDir.mkdirs()
         customDir.mkdirs()
@@ -236,8 +237,12 @@ class Anime4KPluginManager(
 
     /**
      * 解析当前生效的 `glsl-shaders` 参数字符串（冒号分隔的绝对路径列表，空串表示清空）。
+     * 调用前自动确保内置着色器已完整解压，彻底杜绝首次播放找不到 .glsl 文件的问题。
      */
     fun resolveActiveShaderPaths(): String {
+        if (!builtInDir.exists() || builtInDir.list().isNullOrEmpty()) {
+            ensureAssetsExtracted()
+        }
         val current = _state.value
         val files: List<String> = when (current.activePresetId) {
             "off" -> emptyList()

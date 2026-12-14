@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">HaniGlass</string>
+    <string name="app_name">HaniFlow</string>
 
     <!-- Tabs -->
     <string name="tab_home">首页</string>
@@ -16,6 +16,8 @@
     <string name="action_retry">重新加载</string>
     <string name="action_clear">清除</string>
     <string name="action_delete">删除</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确定</string>
     <string name="featured_badge">精选推荐</string>
     <string name="loading_default">正在加载…</string>
     <string name="loading_home">正在连接 hanime1.me…</string>
@@ -48,12 +50,42 @@
     <string name="sort_monthly_rank">本月排行</string>
     <string name="sort_most_views">最多观看</string>
 
-    <!-- Library -->
+    <!-- Library, Account & Downloads -->
     <string name="library_favorites">收藏 (%1$d)</string>
     <string name="library_history">历史 (%1$d)</string>
+    <string name="library_downloads">下载 (%1$d)</string>
+    <string name="library_online_likes">云端喜欢</string>
+    <string name="library_online_later">稍后观看</string>
+    <string name="library_online_playlists">播放列表</string>
     <string name="library_favorites_empty">还没有收藏任何影片</string>
     <string name="library_history_empty">暂无观看历史，播放影片后自动记录断点</string>
+    <string name="library_downloads_empty">暂无下载任务，可在视频详情页选择画质下载</string>
+    <string name="library_online_empty">这里暂时没有内容</string>
     <string name="library_resume_at">续播进度 %1$s</string>
+    <string name="library_playlist_count">%1$d 部影片</string>
+
+    <string name="account_not_logged_in">未登录官方账号</string>
+    <string name="account_sign_in_hint">登录 hanime1.me 官方账号以查看喜欢、稍后观看与播放列表</string>
+    <string name="account_sign_in">官方登录</string>
+    <string name="account_cookie_login">Cookie 导入</string>
+    <string name="account_logout">退出登录</string>
+    <string name="account_id_fmt">UID: %1$s</string>
+    <string name="login_title">官方账号登录</string>
+    <string name="login_subtitle">请在下方官方页面完成登录，成功后自动同步会话</string>
+    <string name="cookie_dialog_title">手动导入 Cookie</string>
+    <string name="cookie_dialog_hint">粘贴 hanime1.me 的完整 Cookie 字符串…</string>
+
+    <!-- Download -->
+    <string name="action_download">下载</string>
+    <string name="download_dialog_title">下载视频</string>
+    <string name="download_select_quality">选择下载分辨率</string>
+    <string name="download_save_to">保存目录：%1$s</string>
+    <string name="download_default_dir">默认目录 (Movies/HaniFlow)</string>
+    <string name="download_started">已开始下载（%1$s）</string>
+    <string name="download_status_running">下载中 %1$d%%</string>
+    <string name="download_status_done">已完成 · 点击离线播放</string>
+    <string name="download_status_failed">下载失败：%1$s</string>
+    <string name="download_status_canceled">已取消</string>
 
     <!-- Video & Player -->
     <string name="player_preparing">MPV 硬件解码准备中…</string>
@@ -61,9 +93,14 @@
     <string name="player_retry">重试播放</string>
     <string name="player_quality">选择清晰度</string>
     <string name="player_speed">播放倍速</string>
-    <string name="player_anime4k_live">Anime4K 实时注入</string>
-    <string name="player_anime4k_live_desc">实时切换 GLSL 管线，无需重载视频</string>
+    <string name="player_anime4k_live">Anime4K 实时超分注入</string>
+    <string name="player_anime4k_live_desc">实时热切换 GLSL 管线，开启时自动切换兼容硬解</string>
     <string name="player_manage_plugins">管理外部 .glsl 插件 →</string>
+    <string name="player_boost_badge">▶▶ %1$.1fx 加速播放中</string>
+    <string name="player_brightness_fmt">亮度 %1$d%%</string>
+    <string name="player_volume_fmt">音量 %1$d%%</string>
+    <string name="player_paused">已暂停</string>
+    <string name="player_playing">继续播放</string>
     <string name="video_views_fmt">播放 %1$s</string>
     <string name="video_tab_details">剧集与推荐</string>
     <string name="video_tab_comments">评论</string>
@@ -72,11 +109,13 @@
     <string name="video_related">相关推荐</string>
     <string name="video_comments_empty">暂无评论</string>
     <string name="video_comments_loading">正在加载评论…</string>
+    <string name="video_comments_load_more">加载更多评论</string>
+    <string name="video_replies_fmt">%1$d 条回复</string>
 
     <!-- Anime4K Presets -->
     <string name="a4k_preset_off_name">关闭超分</string>
     <string name="a4k_preset_off_desc">原生画面直出，零额外 GPU 开销</string>
-    <string name="a4k_preset_eco_name">极速轻量 (低功耗)</string>
+    <string name="a4k_preset_eco_name">极速轻量 (ECO)</string>
     <string name="a4k_preset_eco_desc">高光保护 + CNN-S 修复，低发热高帧率</string>
     <string name="a4k_preset_lite_name">效率均衡 (Mode A+A)</string>
     <string name="a4k_preset_lite_desc">官方推荐移动均衡管线，锐利线条与 2x 超分兼顾</string>
@@ -86,52 +125,68 @@
     <string name="a4k_preset_custom_desc">自由组合内置与外部导入的 .glsl 插件</string>
 
     <!-- Settings -->
-    <string name="settings_title">插件与设置</string>
-    <string name="settings_sec_anime4k">Anime4K 着色器插件注入中心</string>
-    <string name="settings_anime4k_desc">基于 libmpv GLSL 管线实时注入 Anime4K v4 超分与修复着色器，支持导入任意外部 .glsl 插件。</string>
+    <string name="settings_title">设置与插件</string>
+    <string name="settings_sec_anime4k">Anime4K 超分插件注入</string>
+    <string name="settings_anime4k_preset">当前超分档位</string>
+    <string name="settings_anime4k_desc">基于 libmpv GLSL 管线实时注入 Anime4K v4 超分着色器，默认关闭，支持导入外部 .glsl 插件。</string>
     <string name="settings_import_glsl">导入外部 .glsl 插件</string>
     <string name="settings_reset_chain">重置管线</string>
-    <string name="settings_custom_chain_title">自定义插件链（共 %1$d 个节点，按顺序执行）</string>
+    <string name="settings_custom_chain_title">自定义插件链（共 %1$d 个节点）</string>
     <string name="settings_shader_builtin">内置</string>
     <string name="settings_shader_external">外部插件</string>
     <string name="toast_shader_imported">已注入外部插件：%1$s</string>
     <string name="toast_shader_import_failed">导入失败：%1$s</string>
     <string name="toast_chain_reset">已重置为官方 A+A 管线</string>
 
-    <string name="settings_sec_appearance">外观、莫奈取色与液态玻璃</string>
+    <string name="settings_sec_appearance">外观与灵动动效</string>
     <string name="settings_theme_mode">深浅色模式</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
     <string name="settings_monet_title">莫奈动态取色 (Material You)</string>
-    <string name="settings_monet_desc">自动提取系统壁纸主色（Android 12+）</string>
-    <string name="settings_glass_quality">液态玻璃光学折射档位</string>
-    <string name="glass_quality_full">完整折射光影</string>
-    <string name="glass_quality_full_desc">实时背景采集 + 透镜折射 + 色散 + 磨砂模糊 + 动态高光与投影</string>
-    <string name="glass_quality_balanced">轻量光学折射</string>
-    <string name="glass_quality_balanced_desc">保留真实边缘透镜折射与光影，关闭色散降低中端机 GPU 负载</string>
-    <string name="glass_quality_eco">省电磨砂</string>
-    <string name="glass_quality_eco_desc">仅实时背景模糊与高光描边，关闭透镜形变，最低功耗</string>
+    <string name="settings_monet_desc">自动提取系统壁纸主题色（Android 12+）</string>
     <string name="settings_language">应用语言</string>
     <string name="lang_system">跟随系统</string>
     <string name="settings_motion_title">全局果冻按压与灵动动效</string>
-    <string name="settings_motion_desc">按压果冻形变回弹、触控镜面光斑、滑动液态胶囊与丝滑页面过渡</string>
+    <string name="settings_motion_desc">按压果冻回弹、触控镜面光斑与丝滑页面过渡</string>
 
-    <string name="settings_sec_mpv">MPV 硬件解码与画质</string>
-    <string name="settings_hwdec">硬件解码模式（启用 Anime4K 推荐 mediacodec-copy）</string>
+    <string name="settings_sec_mpv">MPV 解码与渲染</string>
+    <string name="settings_hwdec">硬件解码方式</string>
+    <string name="settings_renderer">视频渲染后端 (VO)</string>
+    <string name="settings_profile">GPU 画质配置</string>
     <string name="settings_default_quality">默认清晰度</string>
-    <string name="settings_framedrop">GPU 繁忙时自动丢帧 (framedrop=vo)</string>
-    <string name="settings_framedrop_desc">开启 Anime4K 时保持音画同步不卡顿</string>
-    <string name="settings_gpu_next">启用 gpu-next 渲染器</string>
-    <string name="settings_gpu_next_desc">实验性 libplacebo 后端</string>
+    <string name="settings_long_press_speed">长按倍速倍率</string>
+    <string name="settings_framedrop">GPU 繁忙时自动丢帧</string>
+    <string name="settings_framedrop_desc">开启超分时保持音画同步不卡顿</string>
     <string name="settings_deband">去色带滤镜 (Deband)</string>
-    <string name="settings_deband_desc">减少暗场色块断层（略增 GPU 负载）</string>
+    <string name="settings_deband_desc">减少暗场色块断层</string>
 
-    <string name="settings_sec_network">网络与镜像站点</string>
+    <string name="settings_sec_storage">缓存与下载存储</string>
+    <string name="settings_image_cache_limit">图片磁盘缓存上限</string>
+    <string name="settings_mpv_buffer">视频缓冲时长</string>
+    <string name="settings_page_cache">保持页面缓存</string>
+    <string name="settings_page_cache_desc">进视频返回主页时直接复用缓存，不重复加载</string>
+    <string name="settings_download_dir">自定义下载保存目录</string>
+    <string name="settings_clear_cache">清理应用缓存 (%1$s)</string>
+    <string name="toast_cache_cleared">缓存已清理</string>
+
+    <string name="settings_sec_network">网络与账号</string>
     <string name="settings_mirror_domain">站点域名</string>
     <string name="settings_backup_cdn">启用备用媒体 CDN</string>
     <string name="settings_backup_cdn_desc">将 vdownload.hembed.com 切换为 cdn77 备用节点</string>
-    <string name="settings_open_cf">手动打开 Cloudflare 验证页</string>
+    <string name="settings_open_cf">Cloudflare 安全验证</string>
+
+    <!-- About -->
+    <string name="settings_sec_about">关于</string>
+    <string name="settings_about_entry">关于 HaniFlow</string>
+    <string name="about_tagline">轻量级液态玻璃 Android 客户端，适配 hanime1.me，内置精简 libmpv 与 Anime4K 插件热注入。</string>
+    <string name="about_repo">项目开源地址 (GitHub)</string>
+    <string name="about_license_title">开源协议</string>
+    <string name="about_license_body">Apache License 2.0 · 自由开源软件</string>
+    <string name="about_credits_title">借鉴与致谢项目</string>
+    <string name="about_credits_body">• misaka10032w/Han1meViewer 与 YenalyLiew/Han1meViewer（页面解析、精简 MPV、登录与评论接口参考，Apache-2.0）\n• Kyant0/AndroidLiquidGlass（Backdrop 真实光学液态玻璃折射引擎，Apache-2.0）\n• bloc97/Anime4K（实时动漫超分辨率 GLSL 着色器，MIT）\n• mpv-android / libmpv / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
+    <string name="about_disclaimer_title">免责声明</string>
+    <string name="about_disclaimer_body">HaniFlow 为独立开源第三方客户端，与 hanime1.me 及其运营方无任何隶属、合作或官方授权关系。所有视频、封面及文字版权均归原网站及原作者所有。本软件不存储、不分发任何版权媒体内容，仅用于技术研究与移动端播放体验优化。仅限年满 18 周岁成年人使用，请自觉遵守当地法律法规。</string>
 
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare 安全验证</string>

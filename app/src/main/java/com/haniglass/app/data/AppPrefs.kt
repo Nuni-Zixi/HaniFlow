@@ -23,18 +23,28 @@ object HanimeMirrors {
 }
 
 data class PlayerSettings(
-    val hwdec: String = "mediacodec-copy",
-    val gpuNext: Boolean = false,
+    val hwdec: String = "mediacodec-copy", // auto-copy / mediacodec-copy / mediacodec / vulkan-copy / vulkan / no
+    val renderer: String = "gpu",          // gpu / gpu-next
+    val profile: String = "default",       // default / fast / gpu-hq
     val framedrop: Boolean = true,
     val deband: Boolean = false,
     val cacheSecs: Int = 30,
     val defaultQuality: String = "1080P",
+    val longPressSpeed: Float = 2.0f,
+)
+
+data class StorageSettings(
+    val imageCacheMb: Int = 64,
+    val keepPageCache: Boolean = true,
+    val downloadTreeUri: String = "",
+    val downloadDirLabel: String = "",
 )
 
 data class NetworkSettings(
     val baseUrl: String = HanimeMirrors.URLS.first(),
     val useBackupCdn: Boolean = false,
     val cloudflareCookie: String = "",
+    val loginCookie: String = "",
     val httpProxyHost: String = "",
     val httpProxyPort: Int = 0,
 )
@@ -53,8 +63,14 @@ class AppPrefs(context: Context) {
     private val _playerSettings = MutableStateFlow(loadPlayerSettings())
     val playerSettings: StateFlow<PlayerSettings> = _playerSettings.asStateFlow()
 
+    private val _storageSettings = MutableStateFlow(loadStorageSettings())
+    val storageSettings: StateFlow<StorageSettings> = _storageSettings.asStateFlow()
+
     private val _networkSettings = MutableStateFlow(loadNetworkSettings())
     val networkSettings: StateFlow<NetworkSettings> = _networkSettings.asStateFlow()
+
+    private val _userProfile = MutableStateFlow(loadUserProfile())
+    val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
 
     private val _favorites = MutableStateFlow(loadFavorites())
     val favorites: StateFlow<List<VideoItem>> = _favorites.asStateFlow()
@@ -62,13 +78,18 @@ class AppPrefs(context: Context) {
     private val _history = MutableStateFlow(loadHistory())
     val history: StateFlow<List<WatchHistoryEntry>> = _history.asStateFlow()
 
+    // Anime4K 默认关闭，按需开启，避免默认额外 GPU 负载
     var anime4kPresetId: String
-        get() = sp.getString("anime4k_preset", "lite") ?: "lite"
-        set(value) = sp.edit().putString("anime4k_preset", value).apply()
+        get() = sp.getString("anime4k_preset_v2", "off") ?: "off"
+        set(value) = sp.edit().putString("anime4k_preset_v2", value).apply()
 
     var customShaderChainJson: String
         get() = sp.getString("anime4k_custom_chain", "[]") ?: "[]"
         set(value) = sp.edit().putString("anime4k_custom_chain", value).apply()
+
+    var downloadsJson: String
+        get() = sp.getString("local_downloads", "[]") ?: "[]"
+        set(value) = sp.edit().putString("local_downloads", value).apply()
 
     private fun loadGlassConfig(): GlassConfig {
         val tmName = sp.getString("theme_mode", ThemeMode.SYSTEM.name)
@@ -91,11 +112,13 @@ class AppPrefs(context: Context) {
 
     private fun loadPlayerSettings(): PlayerSettings = PlayerSettings(
         hwdec = sp.getString("mpv_hwdec", "mediacodec-copy") ?: "mediacodec-copy",
-        gpuNext = sp.getBoolean("mpv_gpu_next", false),
+        renderer = sp.getString("mpv_vo", "gpu") ?: "gpu",
+        profile = sp.getString("mpv_profile", "default") ?: "default",
         framedrop = sp.getBoolean("mpv_framedrop", true),
         deband = sp.getBoolean("mpv_deband", false),
         cacheSecs = sp.getInt("mpv_cache_secs", 30),
         defaultQuality = sp.getString("default_quality", "1080P") ?: "1080P",
+        longPressSpeed = sp.getFloat("long_press_speed", 2.0f),
     )
 
     fun updatePlayerSettings(transform: (PlayerSettings) -> PlayerSettings) {
@@ -103,11 +126,31 @@ class AppPrefs(context: Context) {
         _playerSettings.value = next
         sp.edit()
             .putString("mpv_hwdec", next.hwdec)
-            .putBoolean("mpv_gpu_next", next.gpuNext)
+            .putString("mpv_vo", next.renderer)
+            .putString("mpv_profile", next.profile)
             .putBoolean("mpv_framedrop", next.framedrop)
             .putBoolean("mpv_deband", next.deband)
             .putInt("mpv_cache_secs", next.cacheSecs)
             .putString("default_quality", next.defaultQuality)
+            .putFloat("long_press_speed", next.longPressSpeed)
+            .apply()
+    }
+
+    private fun loadStorageSettings(): StorageSettings = StorageSettings(
+        imageCacheMb = sp.getInt("storage_img_cache_mb", 64),
+        keepPageCache = sp.getBoolean("storage_keep_page_cache", true),
+        downloadTreeUri = sp.getString("storage_dl_tree_uri", "") ?: "",
+        downloadDirLabel = sp.getString("storage_dl_dir_label", "") ?: "",
+    )
+
+    fun updateStorageSettings(transform: (StorageSettings) -> StorageSettings) {
+        val next = transform(_storageSettings.value)
+        _storageSettings.value = next
+        sp.edit()
+            .putInt("storage_img_cache_mb", next.imageCacheMb)
+            .putBoolean("storage_keep_page_cache", next.keepPageCache)
+            .putString("storage_dl_tree_uri", next.downloadTreeUri)
+            .putString("storage_dl_dir_label", next.downloadDirLabel)
             .apply()
     }
 
@@ -116,6 +159,7 @@ class AppPrefs(context: Context) {
             ?: HanimeMirrors.URLS.first(),
         useBackupCdn = sp.getBoolean("net_backup_cdn", false),
         cloudflareCookie = sp.getString("net_cf_cookie", "") ?: "",
+        loginCookie = sp.getString("net_login_cookie", "") ?: "",
         httpProxyHost = sp.getString("net_proxy_host", "") ?: "",
         httpProxyPort = sp.getInt("net_proxy_port", 0),
     )
@@ -127,9 +171,31 @@ class AppPrefs(context: Context) {
             .putString("net_base_url", next.baseUrl)
             .putBoolean("net_backup_cdn", next.useBackupCdn)
             .putString("net_cf_cookie", next.cloudflareCookie)
+            .putString("net_login_cookie", next.loginCookie)
             .putString("net_proxy_host", next.httpProxyHost)
             .putInt("net_proxy_port", next.httpProxyPort)
             .apply()
+    }
+
+    private fun loadUserProfile(): UserProfile? {
+        val uid = sp.getString("user_id", "") ?: ""
+        val name = sp.getString("user_name", "") ?: ""
+        val avatar = sp.getString("user_avatar", "") ?: ""
+        return if (uid.isNotBlank() && name.isNotBlank()) UserProfile(uid, name, avatar) else null
+    }
+
+    fun updateUserProfile(profile: UserProfile?) {
+        _userProfile.value = profile
+        sp.edit()
+            .putString("user_id", profile?.userId.orEmpty())
+            .putString("user_name", profile?.username.orEmpty())
+            .putString("user_avatar", profile?.avatarUrl.orEmpty())
+            .apply()
+    }
+
+    fun clearLoginSession() {
+        updateUserProfile(null)
+        updateNetworkSettings { it.copy(loginCookie = "") }
     }
 
     fun toggleFavorite(item: VideoItem): Boolean {

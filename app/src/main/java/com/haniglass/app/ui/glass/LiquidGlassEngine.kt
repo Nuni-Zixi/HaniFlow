@@ -3,9 +3,12 @@ package com.haniglass.app.ui.glass
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -15,19 +18,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
@@ -40,9 +51,11 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 
 /**
- * 全局完整版真实光学液态玻璃容器（Kyant0/AndroidLiquidGlass）：
- * 无档位阉割、无实色贴图边框，始终运行完整光学管线：
- * `vibrancy + blur + lens(refraction, depthEffect = true, chromaticAberration = true) + Highlight.Default + Shadow.Default`。
+ * 真实光学液态玻璃容器（Kyant0/AndroidLiquidGlass）：
+ * - 当传入真实 [backdrop] 时（悬浮顶栏、固定分类分裂胶囊、底部折射放大导航栏、播放器 HUD 等），
+ *   运行完整 `vibrancy + blur + lens(depthEffect, chromaticAberration) + Highlight.Default + Shadow`；
+ * - 当在滚动列表内部使用（[backdrop] == null）时，使用零离屏 Pass 的硬件合成晶透玻璃层，
+ *   兼顾视觉统一与 120/144Hz 满帧低功耗运行。
  */
 @Composable
 fun LiquidGlassSurface(
@@ -59,24 +72,23 @@ fun LiquidGlassSurface(
 ) {
     val isDark = LocalIsDarkTheme.current
 
-    // 通透低不透明度洗色（参考视频中的晶透液态质感，让折射与高光自然显现）
     val defaultWash = if (isDark) {
-        Color(0xFF141822).copy(alpha = if (elevated) 0.36f else 0.26f)
+        Color(0xFF151923).copy(alpha = if (elevated) 0.42f else 0.30f)
     } else {
-        Color(0xFFFAFAFA).copy(alpha = if (elevated) 0.42f else 0.32f)
+        Color(0xFFFAFAFA).copy(alpha = if (elevated) 0.48f else 0.36f)
     }
     val surfaceWash = tint ?: defaultWash
 
     if (backdrop != null) {
         val shadow = if (elevated) {
             Shadow(
-                radius = 18.dp,
+                radius = 16.dp,
                 color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.09f),
             )
         } else {
             Shadow(
-                radius = 10.dp,
-                color = Color.Black.copy(alpha = if (isDark) 0.20f else 0.06f),
+                radius = 8.dp,
+                color = Color.Black.copy(alpha = if (isDark) 0.18f else 0.05f),
             )
         }
         val inner = if (innerGlow) {
@@ -114,24 +126,65 @@ fun LiquidGlassSurface(
             content = content,
         )
     } else {
-        // 极端兜底（理论上根部 LocalBackdrop 始终存在，不会走这里）
+        // 零离屏 Pass 的高性能晶透玻璃（用于滚动列表内部面板与卡片，避免 60+ 嵌套离屏渲染掉帧耗电）
+        val glassGrad = remember(isDark, surfaceWash) {
+            Brush.verticalGradient(
+                colors = if (isDark) {
+                    listOf(
+                        Color.White.copy(alpha = 0.09f),
+                        surfaceWash,
+                        Color(0xFF0E121B).copy(alpha = 0.56f),
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.72f),
+                        surfaceWash,
+                        Color.White.copy(alpha = 0.46f),
+                    )
+                },
+            )
+        }
+        val rimBrush = remember(isDark) {
+            Brush.linearGradient(
+                colors = if (isDark) {
+                    listOf(
+                        Color.White.copy(alpha = 0.26f),
+                        Color.White.copy(alpha = 0.06f),
+                        Color.White.copy(alpha = 0.14f),
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.92f),
+                        Color.Black.copy(alpha = 0.06f),
+                        Color.White.copy(alpha = 0.75f),
+                    )
+                },
+            )
+        }
         Box(
             modifier = modifier
+                .shadow(
+                    elevation = if (elevated) 6.dp else 2.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.10f),
+                )
                 .clip(shape)
-                .background(surfaceWash),
+                .background(glassGrad)
+                .border(0.85.dp, rimBrush, shape),
             content = content,
         )
     }
 }
 
 /**
- * 全局真实液态玻璃卡片：始终采样底层莫奈光学画布（或指定 backdrop），带完整透镜折射、自然高光与柔和投影，无实色贴图。
+ * 面向 120/144Hz 满帧滚动优化的晶透玻璃卡片：
+ * 无逐卡片离屏 Backdrop 渲染，彻底根治滑动掉帧与发热，同时保持高光边缘、通透感与果冻按压回弹。
  */
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 20.dp,
-    backdrop: Backdrop? = LocalBackdrop.current,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -144,17 +197,14 @@ fun LiquidGlassCard(
     LiquidGlassSurface(
         modifier = modifier.then(clickMod),
         shape = RoundedCornerShape(cornerRadius),
-        backdrop = backdrop,
+        backdrop = null,
         elevated = false,
-        refractionHeight = 12.dp,
-        refractionAmount = 20.dp,
-        blurRadius = 6.dp,
         content = content,
     )
 }
 
 /**
- * 悬浮真实液态玻璃胶囊（顶栏、底部导航、播放器 HUD、操作胶囊按钮），完整光学折射 + 按压果冻弹性。
+ * 悬浮真实液态玻璃胶囊（顶栏、底部导航、播放器 HUD、操作胶囊按钮），带按压果冻弹性。
  */
 @Composable
 fun LiquidGlassCapsule(
@@ -212,8 +262,8 @@ fun LiquidGlassIconButton(
         label = "icon_tint",
     )
     val washTint = when {
-        highlighted -> cs.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.50f)
-        forceDarkSurface -> Color(0x4D0D111A)
+        highlighted -> cs.primaryContainer.copy(alpha = if (isDark) 0.44f else 0.56f)
+        forceDarkSurface -> Color(0x520D111A)
         else -> null
     }
 
@@ -258,9 +308,9 @@ fun LiquidGlassChip(
     val isDark = LocalIsDarkTheme.current
 
     val targetTint = when {
-        selected -> cs.primaryContainer.copy(alpha = if (isDark) 0.46f else 0.56f)
-        forceDarkSurface -> Color(0x4D0D111A)
-        else -> if (isDark) Color(0xFF161B26).copy(alpha = 0.34f) else Color(0xFFFAFAFA).copy(alpha = 0.38f)
+        selected -> cs.primaryContainer.copy(alpha = if (isDark) 0.52f else 0.64f)
+        forceDarkSurface -> Color(0x520D111A)
+        else -> if (isDark) Color(0xFF161B26).copy(alpha = 0.36f) else Color(0xFFFAFAFA).copy(alpha = 0.42f)
     }
     val animatedTint by animateColorAsState(
         targetValue = targetTint,
@@ -313,6 +363,98 @@ fun LiquidGlassChip(
     }
 }
 
+/**
+ * 设置页单条下拉选项行：点击后直接在当前项下方弹出精致小选项卡菜单。
+ */
+@Composable
+fun <T> LiquidGlassDropdownRow(
+    title: String,
+    subtitle: String? = null,
+    selectedLabel: String,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { expanded = true }
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurface,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Box {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(cs.primaryContainer.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = selectedLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = GlassIcons.ChevronDown,
+                        contentDescription = null,
+                        tint = cs.onPrimaryContainer,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = cs.surfaceContainerHigh,
+                ) {
+                    options.forEach { (value, label) ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (label == selectedLabel) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (label == selectedLabel) cs.primary else cs.onSurface,
+                                )
+                            },
+                            onClick = {
+                                expanded = false
+                                onSelect(value)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun LiquidGlassSectionHeader(
     title: String,
@@ -346,10 +488,8 @@ fun LiquidGlassSectionHeader(
         if (actionText != null && onActionClick != null) {
             LiquidGlassCapsule(
                 onClick = onActionClick,
+                backdrop = null,
                 elevated = false,
-                refractionHeight = 7.dp,
-                refractionAmount = 12.dp,
-                blurRadius = 4.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

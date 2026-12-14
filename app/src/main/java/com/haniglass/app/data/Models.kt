@@ -32,14 +32,23 @@ data class HomeSection(
 )
 
 @Immutable
+data class UserProfile(
+    val userId: String,
+    val username: String,
+    val avatarUrl: String,
+)
+
+@Immutable
 data class HomePageData(
     val banner: HomeBanner?,
     val sections: List<HomeSection>,
+    val userProfile: UserProfile? = null,
+    val fetchedAtMs: Long = System.currentTimeMillis(),
 )
 
 @Immutable
 data class VideoStream(
-    val quality: String, // "4K", "1080P", "720P", "480P"
+    val quality: String,
     val height: Int,
     val url: String,
 )
@@ -87,6 +96,22 @@ data class VideoComment(
     val date: String,
     val content: String,
     val likes: Int,
+    val replyCount: Int = 0,
+)
+
+@Immutable
+data class CommentsPage(
+    val comments: List<VideoComment>,
+    val hasMore: Boolean,
+    val nextOffset: Int?,
+)
+
+@Immutable
+data class UserPlaylist(
+    val listCode: String,
+    val title: String,
+    val count: Int,
+    val coverUrl: String,
 )
 
 @Immutable
@@ -114,4 +139,29 @@ data class WatchHistoryEntry(
     val positionMs: Long,
     val durationMs: Long,
     val watchedAt: Long,
+)
+
+enum class DownloadStatus {
+    RUNNING,
+    COMPLETED,
+    FAILED,
+    CANCELED,
+}
+
+@Immutable
+data class DownloadRecord(
+    val id: String,
+    val videoCode: String,
+    val title: String,
+    val coverUrl: String,
+    val quality: String,
+    val sourceUrl: String,
+    val savedUri: String,
+    val fileName: String,
+    val progress: Int = 0,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val status: DownloadStatus = DownloadStatus.RUNNING,
+    val error: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
 )

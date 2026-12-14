@@ -21,7 +21,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * 轻量级 OkHttp 网络层，参考 Han1meViewer 的 Cookie / Cloudflare / Referer 处理。
+ * 轻量级 OkHttp 网络层，支持官方登录会话 Cookie、Cloudflare 验证与站点镜像切换。
  */
 class HanimeNetwork(
     private val context: Context,
@@ -43,9 +43,12 @@ class HanimeNetwork(
                 .sortedByDescending { it.path.length }
                 .forEach { merged.putIfAbsent(it.name, it) }
 
-            val cfRaw = prefs.networkSettings.value.cloudflareCookie
-            if (cfRaw.isNotBlank()) {
-                parseCookieHeader(cfRaw, url.host).forEach { merged.putIfAbsent(it.name, it) }
+            val net = prefs.networkSettings.value
+            if (net.cloudflareCookie.isNotBlank()) {
+                parseCookieHeader(net.cloudflareCookie, url.host).forEach { merged.putIfAbsent(it.name, it) }
+            }
+            if (net.loginCookie.isNotBlank()) {
+                parseCookieHeader(net.loginCookie, url.host).forEach { merged.putIfAbsent(it.name, it) }
             }
 
             runCatching {
@@ -54,6 +57,11 @@ class HanimeNetwork(
 
             return merged.values.toList()
         }
+    }
+
+    fun clearSessionCookies() {
+        serverCookies.clear()
+        prefs.clearLoginSession()
     }
 
     private val userAgentAndRefererInterceptor = Interceptor { chain ->
@@ -117,7 +125,7 @@ class HanimeNetwork(
         val builder = OkHttpClient.Builder()
             .cookieJar(cookieJar)
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .addInterceptor(userAgentAndRefererInterceptor)
@@ -149,7 +157,11 @@ class HanimeNetwork(
         runCatching {
             val baseUrl = currentBaseUrl()
             val html = executeGet(baseUrl)
-            HanimeParser.parseHomePage(html, baseUrl, ::rewriteMediaCdn)
+            val data = HanimeParser.parseHomePage(html, baseUrl, ::rewriteMediaCdn)
+            if (data.userProfile != null) {
+                prefs.updateUserProfile(data.userProfile)
+            }
+            data
         }
     }
 
@@ -185,17 +197,52 @@ class HanimeNetwork(
     suspend fun fetchComments(
         videoCode: String,
         offset: Int? = null,
-    ): Result<List<VideoComment>> = withContext(Dispatchers.IO) {
+    ): Result<CommentsPage> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = currentBaseUrl()
             val urlBuilder = "${baseUrl}loadComment".toHttpUrl().newBuilder()
                 .addQueryParameter("type", "video")
                 .addQueryParameter("id", videoCode)
-            if (offset != null && offset > 0) {
+            val isPaged = offset != null && offset > 0
+            if (isPaged) {
                 urlBuilder.addQueryParameter("offset", offset.toString())
             }
             val body = executeGet(urlBuilder.build().toString())
-            HanimeParser.parseComments(body, baseUrl)
+            HanimeParser.parseComments(body, baseUrl, isPaged = isPaged)
+        }
+    }
+
+    suspend fun fetchUserList(
+        userId: String,
+        listType: String, // "likes" | "saves" | "histories"
+        page: Int = 1,
+    ): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = currentBaseUrl()
+            val html = executeGet("${baseUrl}user/$userId/$listType?page=$page")
+            HanimeParser.parseUserVideoList(html, baseUrl, ::rewriteMediaCdn)
+        }
+    }
+
+    suspend fun fetchUserPlaylists(
+        userId: String,
+        page: Int = 1,
+    ): Result<List<UserPlaylist>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = currentBaseUrl()
+            val html = executeGet("${baseUrl}user/$userId/playlists?page=$page")
+            HanimeParser.parseUserPlaylists(html, baseUrl, ::rewriteMediaCdn)
+        }
+    }
+
+    suspend fun fetchPlaylistVideos(
+        listCode: String,
+        page: Int = 1,
+    ): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = currentBaseUrl()
+            val html = executeGet("${baseUrl}playlist?list=$listCode&page=$page")
+            HanimeParser.parseUserVideoList(html, baseUrl, ::rewriteMediaCdn)
         }
     }
 

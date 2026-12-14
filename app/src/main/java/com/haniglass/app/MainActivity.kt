@@ -1,6 +1,7 @@
 package com.haniglass.app
 
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -41,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -72,7 +72,6 @@ import com.haniglass.app.data.SearchFilter
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.HaniGlassTheme
 import com.haniglass.app.ui.glass.LiquidSprings
-import com.haniglass.app.ui.glass.LocalBackdrop
 import com.haniglass.app.ui.glass.LocalGlassConfig
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
@@ -81,6 +80,7 @@ import com.haniglass.app.ui.screens.HomeScreen
 import com.haniglass.app.ui.screens.LibraryScreen
 import com.haniglass.app.ui.screens.SearchScreen
 import com.haniglass.app.ui.screens.SettingsScreen
+import com.haniglass.app.ui.screens.VideoLaunchTarget
 import com.haniglass.app.ui.screens.VideoScreen
 import com.haniglass.app.util.LocaleHelper
 import com.kyant.backdrop.Backdrop
@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestMaxDisplayRefreshRate()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
@@ -143,138 +144,154 @@ class MainActivity : ComponentActivity() {
 
                 var currentTab by remember { mutableStateOf(MainTab.HOME) }
                 var searchFilter by remember { mutableStateOf(SearchFilter()) }
-                val videoBackStack = remember { mutableStateListOf<String>() }
-                val activeVideoCode = videoBackStack.lastOrNull()
+                val videoBackStack = remember { mutableStateListOf<VideoLaunchTarget>() }
+                val activeVideo = videoBackStack.lastOrNull()
 
-                if (activeVideoCode == null && currentTab != MainTab.HOME) {
+                if (activeVideo == null && currentTab != MainTab.HOME) {
                     BackHandler { currentTab = MainTab.HOME }
                 }
 
-                // 全局莫奈光学画布层：为页面内每一张卡片、按钮、芯片提供真实液态玻璃采样源
-                val canvasBackdrop = rememberLayerBackdrop()
-                // 根页面采集层：为底部悬浮液态玻璃导航胶囊 & 折射放大指示液滴提供实时滚动采样源
-                val rootBackdrop = rememberLayerBackdrop()
+                // 单一共享内容 Backdrop：每帧仅录制一次（彻底消除三层嵌套离屏渲染卡顿与功耗异常）
+                val sharedContentBackdrop = rememberLayerBackdrop()
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 1. 底层纯净莫奈光学画布（无花哨霓虹，供全 App 卡片与按钮实时光学折射）
-                    MonetGlassCanvas(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .layerBackdrop(canvasBackdrop),
-                    )
-
-                    CompositionLocalProvider(LocalBackdrop provides canvasBackdrop) {
-                        AnimatedContent(
-                            targetState = activeVideoCode,
-                            transitionSpec = {
-                                if (!motionEnabled) {
-                                    fadeIn(tween(80)) togetherWith fadeOut(tween(80))
-                                } else if (targetState != null) {
-                                    (fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
-                                        (fadeOut(tween(180)) + scaleOut(targetScale = 1.03f, animationSpec = tween(180)))
-                                } else {
-                                    (fadeIn(tween(220)) + scaleIn(initialScale = 1.03f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
-                                        (fadeOut(tween(180)) + scaleOut(targetScale = 0.94f, animationSpec = tween(180)))
-                                }
-                            },
-                            label = "root_video_transition",
-                        ) { videoCode ->
-                            if (videoCode != null) {
-                                VideoScreen(
-                                    videoCode = videoCode,
-                                    network = app.network,
-                                    prefs = app.prefs,
-                                    anime4kManager = app.anime4kManager,
-                                    onBack = {
-                                        if (videoBackStack.isNotEmpty()) {
-                                            videoBackStack.removeAt(videoBackStack.lastIndex)
-                                        }
-                                    },
-                                    onOpenVideo = { nextCode ->
-                                        if (nextCode != videoCode) {
-                                            videoBackStack.add(nextCode)
-                                        }
-                                    },
-                                    onSearchTag = { tag ->
-                                        videoBackStack.clear()
-                                        searchFilter = SearchFilter(tag = tag)
-                                        currentTab = MainTab.SEARCH
-                                    },
-                                    onOpenPluginSettings = {
-                                        videoBackStack.clear()
-                                        currentTab = MainTab.SETTINGS
-                                    },
-                                )
+                    AnimatedContent(
+                        targetState = activeVideo,
+                        transitionSpec = {
+                            if (!motionEnabled) {
+                                fadeIn(tween(80)) togetherWith fadeOut(tween(80))
+                            } else if (targetState != null) {
+                                (fadeIn(tween(220)) + scaleIn(initialScale = 0.95f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
+                                    fadeOut(tween(160))
                             } else {
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .layerBackdrop(rootBackdrop),
-                                    ) {
-                                        // 底层画布与内容一起进入 rootBackdrop 供底栏完整采样
-                                        MonetGlassCanvas(modifier = Modifier.fillMaxSize())
+                                fadeIn(tween(180)) togetherWith
+                                    (fadeOut(tween(160)) + scaleOut(targetScale = 0.95f, animationSpec = tween(160)))
+                            }
+                        },
+                        label = "root_video_transition",
+                    ) { target ->
+                        if (target != null) {
+                            VideoScreen(
+                                launchTarget = target,
+                                network = app.network,
+                                prefs = app.prefs,
+                                anime4kManager = app.anime4kManager,
+                                downloader = app.downloader,
+                                onBack = {
+                                    if (videoBackStack.isNotEmpty()) {
+                                        videoBackStack.removeAt(videoBackStack.lastIndex)
+                                    }
+                                },
+                                onOpenVideo = { nextCode ->
+                                    if (nextCode != target.videoCode) {
+                                        videoBackStack.add(VideoLaunchTarget(videoCode = nextCode))
+                                    }
+                                },
+                                onSearchTag = { tag ->
+                                    videoBackStack.clear()
+                                    searchFilter = SearchFilter(tag = tag)
+                                    currentTab = MainTab.SEARCH
+                                },
+                                onOpenPluginSettings = {
+                                    videoBackStack.clear()
+                                    currentTab = MainTab.SETTINGS
+                                },
+                            )
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                // 单次 Backdrop 采集层：捕获底布 + 滚动页面，同时供顶栏、分类分裂栏与底部放大导航栏实时折射
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .layerBackdrop(sharedContentBackdrop),
+                                ) {
+                                    MonetGlassCanvas(modifier = Modifier.fillMaxSize())
 
-                                        AnimatedContent(
-                                            targetState = currentTab,
-                                            transitionSpec = {
-                                                if (!motionEnabled) {
-                                                    fadeIn(tween(80)) togetherWith fadeOut(tween(80))
-                                                } else {
-                                                    val forward = targetState.ordinal >= initialState.ordinal
-                                                    val enterSlide = slideInHorizontally(
-                                                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
-                                                    ) { w -> if (forward) w / 9 else -w / 9 }
-                                                    val exitSlide = slideOutHorizontally(
-                                                        animationSpec = tween(170),
-                                                    ) { w -> if (forward) -w / 12 else w / 12 }
-                                                    (enterSlide + fadeIn(tween(220)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220)))
-                                                        .togetherWith(exitSlide + fadeOut(tween(150)))
-                                                        .using(SizeTransform(clip = false))
-                                                }
-                                            },
-                                            label = "main_tab_transition",
-                                        ) { tab ->
-                                            when (tab) {
-                                                MainTab.HOME -> HomeScreen(
-                                                    network = app.network,
-                                                    activeAnime4KBadge = pluginState.activePreset.badge,
-                                                    onOpenVideo = { code -> videoBackStack.add(code) },
-                                                    onOpenGenreSearch = { genre ->
-                                                        searchFilter = SearchFilter(genre = genre)
-                                                        currentTab = MainTab.SEARCH
-                                                    },
-                                                    onOpenSearch = { currentTab = MainTab.SEARCH },
-                                                    onOpenPlugins = { currentTab = MainTab.SETTINGS },
-                                                )
-                                                MainTab.SEARCH -> SearchScreen(
-                                                    network = app.network,
-                                                    initialFilter = searchFilter,
-                                                    onOpenVideo = { code -> videoBackStack.add(code) },
-                                                )
-                                                MainTab.LIBRARY -> LibraryScreen(
-                                                    prefs = app.prefs,
-                                                    onOpenVideo = { code -> videoBackStack.add(code) },
-                                                )
-                                                MainTab.SETTINGS -> SettingsScreen(
-                                                    prefs = app.prefs,
-                                                    anime4kManager = app.anime4kManager,
-                                                )
+                                    AnimatedContent(
+                                        targetState = currentTab,
+                                        transitionSpec = {
+                                            if (!motionEnabled) {
+                                                fadeIn(tween(80)) togetherWith fadeOut(tween(80))
+                                            } else {
+                                                val forward = targetState.ordinal >= initialState.ordinal
+                                                val enterSlide = slideInHorizontally(
+                                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+                                                ) { w -> if (forward) w / 10 else -w / 10 }
+                                                val exitSlide = slideOutHorizontally(
+                                                    animationSpec = tween(150),
+                                                ) { w -> if (forward) -w / 14 else w / 14 }
+                                                (enterSlide + fadeIn(tween(200)))
+                                                    .togetherWith(exitSlide + fadeOut(tween(130)))
+                                                    .using(SizeTransform(clip = false))
                                             }
+                                        },
+                                        label = "main_tab_transition",
+                                    ) { tab ->
+                                        when (tab) {
+                                            MainTab.HOME -> HomeScreen(
+                                                network = app.network,
+                                                prefs = app.prefs,
+                                                pageCache = app.pageCache,
+                                                sharedBackdrop = sharedContentBackdrop,
+                                                activeAnime4KBadge = pluginState.activePreset.badge,
+                                                onOpenVideo = { code ->
+                                                    videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                },
+                                                onOpenGenreSearch = { genre ->
+                                                    searchFilter = SearchFilter(genre = genre)
+                                                    currentTab = MainTab.SEARCH
+                                                },
+                                                onOpenSearch = { currentTab = MainTab.SEARCH },
+                                                onOpenPlugins = { currentTab = MainTab.SETTINGS },
+                                            )
+                                            MainTab.SEARCH -> SearchScreen(
+                                                network = app.network,
+                                                prefs = app.prefs,
+                                                pageCache = app.pageCache,
+                                                sharedBackdrop = sharedContentBackdrop,
+                                                initialFilter = searchFilter,
+                                                onOpenVideo = { code ->
+                                                    videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                },
+                                            )
+                                            MainTab.LIBRARY -> LibraryScreen(
+                                                prefs = app.prefs,
+                                                network = app.network,
+                                                downloader = app.downloader,
+                                                sharedBackdrop = sharedContentBackdrop,
+                                                onOpenVideo = { code ->
+                                                    videoBackStack.add(VideoLaunchTarget(videoCode = code))
+                                                },
+                                                onPlayLocalDownload = { rec ->
+                                                    videoBackStack.add(
+                                                        VideoLaunchTarget(
+                                                            videoCode = rec.videoCode,
+                                                            localUri = rec.savedUri,
+                                                            localTitle = rec.title,
+                                                        ),
+                                                    )
+                                                },
+                                            )
+                                            MainTab.SETTINGS -> SettingsScreen(
+                                                app = app,
+                                                prefs = app.prefs,
+                                                anime4kManager = app.anime4kManager,
+                                                sharedBackdrop = sharedContentBackdrop,
+                                            )
                                         }
                                     }
-
-                                    // 视频同款：真液态玻璃悬浮底栏 + 实时光学折射放大液滴指示器
-                                    FloatingLiquidGlassNavBar(
-                                        backdrop = rootBackdrop,
-                                        currentTab = currentTab,
-                                        onSelectTab = { currentTab = it },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .navigationBarsPadding()
-                                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                                    )
                                 }
+
+                                // 底部真液态玻璃悬浮导航胶囊 + 实时光学折射放大液滴指示器
+                                FloatingLiquidGlassNavBar(
+                                    backdrop = sharedContentBackdrop,
+                                    currentTab = currentTab,
+                                    onSelectTab = { currentTab = it },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding()
+                                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                                )
                             }
                         }
                     }
@@ -282,14 +299,26 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * 主动请求当前屏幕物理分辨率下的最高刷新率（90/120/144Hz），避免系统将视频/Compose 页面降频至 60Hz。
+     */
+    private fun requestMaxDisplayRefreshRate() {
+        runCatching {
+            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else null
+            val currentMode = disp?.mode ?: return
+            val best = disp.supportedModes
+                .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+            if (best != null && best.modeId != currentMode.modeId) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = best.modeId
+                }
+            }
+        }
+    }
 }
 
-/**
- * 1:1 复刻 Kyant0/AndroidLiquidGlass LiquidBottomTabs 光学架构：
- * - 外壳为晶透液态玻璃胶囊（vibrancy + blur + lens + 自然高光 + 投影，无实色边框）；
- * - 激活滑动指示器本身是一颗真折射放大液态玻璃液滴（rememberCombinedBackdrop），
- *   拖动或切页时液滴膨胀、按速度果冻拉伸，实时光学放大折射下方图标与文字并呈莫奈主色！
- */
 @Composable
 private fun FloatingLiquidGlassNavBar(
     backdrop: Backdrop,
@@ -309,9 +338,9 @@ private fun FloatingLiquidGlassNavBar(
     val combinedLensBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
     val containerColor = if (isDark) {
-        Color(0xFF141822).copy(alpha = 0.40f)
+        Color(0xFF141822).copy(alpha = 0.42f)
     } else {
-        Color(0xFFFAFAFA).copy(alpha = 0.42f)
+        Color(0xFFFAFAFA).copy(alpha = 0.44f)
     }
 
     val indicatorPos = remember { Animatable(currentTab.ordinal.toFloat()) }
@@ -352,12 +381,10 @@ private fun FloatingLiquidGlassNavBar(
         val distToRest = abs(indicatorPos.value - indicatorPos.value.roundToInt())
         val activeMotion = (pressProgress + (distToRest * 1.4f)).fastCoerceIn(0f, 1f)
 
-        // 1. 外层晶透液态玻璃底座 + 常规未选中态图标
+        // 1. 外层晶透液态玻璃底座
         Row(
             modifier = Modifier
-                .graphicsLayer {
-                    translationX = panelOffset
-                }
+                .graphicsLayer { translationX = panelOffset }
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
@@ -365,8 +392,8 @@ private fun FloatingLiquidGlassNavBar(
                         vibrancy()
                         blur(8.dp.toPx())
                         lens(
-                            refractionHeight = 22.dp.toPx(),
-                            refractionAmount = 24.dp.toPx(),
+                            refractionHeight = 20.dp.toPx(),
+                            refractionAmount = 22.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true,
                         )
@@ -374,12 +401,12 @@ private fun FloatingLiquidGlassNavBar(
                     highlight = { Highlight.Default },
                     shadow = {
                         Shadow(
-                            radius = 22.dp,
+                            radius = 20.dp,
                             color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.11f),
                         )
                     },
                     layerBlock = {
-                        val s = lerp(1f, 1f + 14.dp.toPx() / size.width.coerceAtLeast(1f), pressProgress)
+                        val s = lerp(1f, 1f + 12.dp.toPx() / size.width.coerceAtLeast(1f), pressProgress)
                         scaleX = s
                         scaleY = s
                     },
@@ -430,15 +457,13 @@ private fun FloatingLiquidGlassNavBar(
             }
         }
 
-        // 2. 隐藏高亮着色副本（写入 tabsBackdrop 供上方液态透镜实时放大折射）
+        // 2. 高亮着色副本（供放大折射液滴采样）
         Row(
             modifier = Modifier
                 .clearAndSetSemantics {}
                 .alpha(0f)
                 .layerBackdrop(tabsBackdrop)
-                .graphicsLayer {
-                    translationX = panelOffset
-                }
+                .graphicsLayer { translationX = panelOffset }
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
@@ -446,8 +471,8 @@ private fun FloatingLiquidGlassNavBar(
                         vibrancy()
                         blur(8.dp.toPx())
                         lens(
-                            refractionHeight = 20.dp.toPx(),
-                            refractionAmount = 22.dp.toPx(),
+                            refractionHeight = 18.dp.toPx(),
+                            refractionAmount = 20.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true,
                         )
@@ -493,7 +518,7 @@ private fun FloatingLiquidGlassNavBar(
             }
         }
 
-        // 3. 悬浮滑动真液态玻璃放大透镜液滴（支持拖曳切页 + 果冻弹性拉伸 + 色散高光）
+        // 3. 悬浮滑动真液态玻璃放大透镜液滴
         Box(
             modifier = Modifier
                 .padding(horizontal = 4.dp)
@@ -534,7 +559,6 @@ private fun FloatingLiquidGlassNavBar(
                     backdrop = combinedLensBackdrop,
                     shape = { CircleShape },
                     effects = {
-                        // 静止态保留细腻光学折射，拖曳/滑动时瞬间增强为视频同款放大透镜与色散
                         val lensStrength = lerp(0.55f, 1.0f, activeMotion)
                         lens(
                             refractionHeight = 11.dp.toPx() * lensStrength,
@@ -543,9 +567,7 @@ private fun FloatingLiquidGlassNavBar(
                             chromaticAberration = true,
                         )
                     },
-                    highlight = {
-                        Highlight.Default.copy(alpha = lerp(0.75f, 1.0f, activeMotion))
-                    },
+                    highlight = { Highlight.Default.copy(alpha = lerp(0.75f, 1.0f, activeMotion)) },
                     shadow = {
                         Shadow(
                             radius = lerp(10f, 20f, activeMotion).dp,
@@ -554,10 +576,7 @@ private fun FloatingLiquidGlassNavBar(
                         )
                     },
                     innerShadow = {
-                        InnerShadow(
-                            radius = 8.dp * activeMotion,
-                            alpha = activeMotion,
-                        )
+                        InnerShadow(radius = 8.dp * activeMotion, alpha = activeMotion)
                     },
                     layerBlock = {
                         val popScale = lerp(1f, 1.24f, pressProgress)
@@ -570,7 +589,6 @@ private fun FloatingLiquidGlassNavBar(
                         scaleY = popScale * (1f - velocityStretch * 0.35f)
                     },
                     onDrawSurface = {
-                        // 极清透液滴洗色：绝不覆盖成实色块，保留下方折射放大后的清晰文字与图标
                         drawRect(
                             if (isDark) Color.White.copy(alpha = lerp(0.10f, 0.04f, activeMotion))
                             else Color.Black.copy(alpha = lerp(0.06f, 0.02f, activeMotion)),

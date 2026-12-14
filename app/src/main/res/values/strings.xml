@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">HaniGlass</string>
+    <string name="app_name">HaniFlow</string>
 
     <!-- Tabs -->
     <string name="tab_home">Home</string>
@@ -16,6 +16,8 @@
     <string name="action_retry">Retry</string>
     <string name="action_clear">Clear</string>
     <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_confirm">Confirm</string>
     <string name="featured_badge">Featured</string>
     <string name="loading_default">Loading…</string>
     <string name="loading_home">Connecting to hanime1.me…</string>
@@ -48,12 +50,42 @@
     <string name="sort_monthly_rank">Monthly Top</string>
     <string name="sort_most_views">Most Viewed</string>
 
-    <!-- Library -->
+    <!-- Library, Account & Downloads -->
     <string name="library_favorites">Favorites (%1$d)</string>
     <string name="library_history">History (%1$d)</string>
+    <string name="library_downloads">Downloads (%1$d)</string>
+    <string name="library_online_likes">Likes</string>
+    <string name="library_online_later">Watch Later</string>
+    <string name="library_online_playlists">Playlists</string>
     <string name="library_favorites_empty">No favorite videos yet</string>
     <string name="library_history_empty">No watch history yet. Progress is saved automatically.</string>
+    <string name="library_downloads_empty">No downloaded videos yet. Tap Download on any video page.</string>
+    <string name="library_online_empty">Nothing here yet</string>
     <string name="library_resume_at">Resume %1$s</string>
+    <string name="library_playlist_count">%1$d videos</string>
+
+    <string name="account_not_logged_in">Not Signed In</string>
+    <string name="account_sign_in_hint">Sign in to official hanime1.me to sync Likes, Watch Later &amp; Playlists</string>
+    <string name="account_sign_in">Official Login</string>
+    <string name="account_cookie_login">Cookie Login</string>
+    <string name="account_logout">Sign Out</string>
+    <string name="account_id_fmt">UID: %1$s</string>
+    <string name="login_title">Official Account Login</string>
+    <string name="login_subtitle">Sign in on the official page below; session syncs automatically</string>
+    <string name="cookie_dialog_title">Manual Cookie Import</string>
+    <string name="cookie_dialog_hint">Paste your hanime1.me Cookie header string…</string>
+
+    <!-- Download -->
+    <string name="action_download">Download</string>
+    <string name="download_dialog_title">Download Video</string>
+    <string name="download_select_quality">Select Resolution</string>
+    <string name="download_save_to">Save folder: %1$s</string>
+    <string name="download_default_dir">App Movies / HaniFlow</string>
+    <string name="download_started">Download started (%1$s)</string>
+    <string name="download_status_running">Downloading %1$d%%</string>
+    <string name="download_status_done">Completed · Tap to play offline</string>
+    <string name="download_status_failed">Failed: %1$s</string>
+    <string name="download_status_canceled">Canceled</string>
 
     <!-- Video & Player -->
     <string name="player_preparing">Preparing MPV hardware decoder…</string>
@@ -62,8 +94,13 @@
     <string name="player_quality">Quality</string>
     <string name="player_speed">Playback Speed</string>
     <string name="player_anime4k_live">Anime4K Live Injection</string>
-    <string name="player_anime4k_live_desc">Hot-swap GLSL shaders without reloading the stream</string>
+    <string name="player_anime4k_live_desc">Hot-swap GLSL shaders live; auto-uses copy hwdec when enabled</string>
     <string name="player_manage_plugins">Manage External .glsl Plugins →</string>
+    <string name="player_boost_badge">▶▶ %1$.1fx Speed Boost</string>
+    <string name="player_brightness_fmt">Brightness %1$d%%</string>
+    <string name="player_volume_fmt">Volume %1$d%%</string>
+    <string name="player_paused">Paused</string>
+    <string name="player_playing">Playing</string>
     <string name="video_views_fmt">Views %1$s</string>
     <string name="video_tab_details">Episodes &amp; Related</string>
     <string name="video_tab_comments">Comments</string>
@@ -72,6 +109,8 @@
     <string name="video_related">Related Videos</string>
     <string name="video_comments_empty">No comments yet</string>
     <string name="video_comments_loading">Loading comments…</string>
+    <string name="video_comments_load_more">Load more comments</string>
+    <string name="video_replies_fmt">%1$d replies</string>
 
     <!-- Anime4K Presets -->
     <string name="a4k_preset_off_name">Off</string>
@@ -86,52 +125,68 @@
     <string name="a4k_preset_custom_desc">Mix built-in and imported external .glsl shaders</string>
 
     <!-- Settings -->
-    <string name="settings_title">Plugins &amp; Settings</string>
+    <string name="settings_title">Settings &amp; Plugins</string>
     <string name="settings_sec_anime4k">Anime4K Shader Plugin Injector</string>
+    <string name="settings_anime4k_preset">Active Anime4K Preset</string>
     <string name="settings_anime4k_desc">Real-time libmpv GLSL pipeline supporting Anime4K v4 presets and custom external .glsl shader plugins.</string>
     <string name="settings_import_glsl">Import External .glsl Plugin</string>
     <string name="settings_reset_chain">Reset Chain</string>
-    <string name="settings_custom_chain_title">Custom Shader Chain (%1$d nodes, executed in order)</string>
+    <string name="settings_custom_chain_title">Custom Shader Chain (%1$d nodes)</string>
     <string name="settings_shader_builtin">Built-in</string>
     <string name="settings_shader_external">External</string>
     <string name="toast_shader_imported">Imported plugin: %1$s</string>
     <string name="toast_shader_import_failed">Import failed: %1$s</string>
     <string name="toast_chain_reset">Reset to official Mode A+A chain</string>
 
-    <string name="settings_sec_appearance">Appearance &amp; Liquid Glass</string>
+    <string name="settings_sec_appearance">Appearance &amp; Motion</string>
     <string name="settings_theme_mode">Theme Mode</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="settings_monet_title">Monet Dynamic Color</string>
-    <string name="settings_monet_desc">Adapt accent colors from your Android wallpaper (Android 12+)</string>
-    <string name="settings_glass_quality">Liquid Glass Optical Quality</string>
-    <string name="glass_quality_full">Full Refraction</string>
-    <string name="glass_quality_full_desc">Real backdrop lens refraction, chromatic dispersion, blur &amp; specular lighting</string>
-    <string name="glass_quality_balanced">Light Refraction</string>
-    <string name="glass_quality_balanced_desc">Real edge lens refraction &amp; blur without dispersion, smoother on mid-range GPUs</string>
-    <string name="glass_quality_eco">Eco Frosted</string>
-    <string name="glass_quality_eco_desc">Frosted backdrop blur &amp; specular edge without lens distortion, lowest power</string>
+    <string name="settings_monet_desc">Extract accent palette from Android wallpaper (Android 12+)</string>
     <string name="settings_language">Language</string>
     <string name="lang_system">Follow System</string>
     <string name="settings_motion_title">Global Jelly &amp; Fluid Motion</string>
-    <string name="settings_motion_desc">Squishy jelly press physics, touch specular glow, sliding lens pill &amp; fluid transitions</string>
+    <string name="settings_motion_desc">Jelly press physics, touch specular glow &amp; fluid transitions</string>
 
-    <string name="settings_sec_mpv">MPV Hardware Player</string>
-    <string name="settings_hwdec">Hardware Decoder (mediacodec-copy recommended for Anime4K)</string>
-    <string name="settings_default_quality">Default Quality</string>
-    <string name="settings_framedrop">Frame Drop on Busy GPU (framedrop=vo)</string>
-    <string name="settings_framedrop_desc">Keep audio/video in sync when running heavy shaders</string>
-    <string name="settings_gpu_next">Enable gpu-next Renderer</string>
-    <string name="settings_gpu_next_desc">Experimental libplacebo backend</string>
+    <string name="settings_sec_mpv">MPV Decoding &amp; Rendering</string>
+    <string name="settings_hwdec">Hardware Decoder</string>
+    <string name="settings_renderer">Video Renderer (VO)</string>
+    <string name="settings_profile">GPU Quality Profile</string>
+    <string name="settings_default_quality">Default Resolution</string>
+    <string name="settings_long_press_speed">Long-Press Boost Speed</string>
+    <string name="settings_framedrop">Frame Drop on Busy GPU</string>
+    <string name="settings_framedrop_desc">Keep A/V sync smooth during heavy shaders</string>
     <string name="settings_deband">Deband Filter</string>
-    <string name="settings_deband_desc">Reduce color banding in dark scenes (extra GPU cost)</string>
+    <string name="settings_deband_desc">Reduce color banding in dark scenes</string>
 
-    <string name="settings_sec_network">Network &amp; Mirrors</string>
+    <string name="settings_sec_storage">Cache &amp; Download Storage</string>
+    <string name="settings_image_cache_limit">Image Disk Cache Limit</string>
+    <string name="settings_mpv_buffer">Video Buffer Cache</string>
+    <string name="settings_page_cache">Keep Page Cache</string>
+    <string name="settings_page_cache_desc">Do not reload Home/Search when returning from video</string>
+    <string name="settings_download_dir">Download Save Directory</string>
+    <string name="settings_clear_cache">Clear App Cache (%1$s)</string>
+    <string name="toast_cache_cleared">Cache cleared</string>
+
+    <string name="settings_sec_network">Network &amp; Account</string>
     <string name="settings_mirror_domain">Site Domain</string>
     <string name="settings_backup_cdn">Use Backup Media CDN</string>
     <string name="settings_backup_cdn_desc">Rewrite vdownload.hembed.com to cdn77 fallback host</string>
-    <string name="settings_open_cf">Open Cloudflare Verification Page</string>
+    <string name="settings_open_cf">Cloudflare Verification</string>
+
+    <!-- About -->
+    <string name="settings_sec_about">About</string>
+    <string name="settings_about_entry">About HaniFlow</string>
+    <string name="about_tagline">Lightweight Liquid Glass Android client for hanime1.me with libmpv &amp; Anime4K GLSL plugin injection.</string>
+    <string name="about_repo">Project Repository (GitHub)</string>
+    <string name="about_license_title">Open Source License</string>
+    <string name="about_license_body">Apache License 2.0 · Free &amp; Open Source Software</string>
+    <string name="about_credits_title">Acknowledgements &amp; Tributes</string>
+    <string name="about_credits_body">• misaka10032w/Han1meViewer &amp; YenalyLiew/Han1meViewer (DOM parser, trimmed MPV &amp; API reference, Apache-2.0)\n• Kyant0/AndroidLiquidGlass (Real optical Backdrop Liquid Glass refraction engine, Apache-2.0)\n• bloc97/Anime4K (Real-time anime upscaling GLSL shaders, MIT)\n• mpv-android / libmpv / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
+    <string name="about_disclaimer_title">Disclaimer</string>
+    <string name="about_disclaimer_body">HaniFlow is an independent open-source third-party client and has NO affiliation, partnership, or authorization with hanime1.me or its operators. All media, artwork, and copyrights belong to their respective owners. This app does not host or redistribute media content and is strictly for technical study and mobile viewing optimization. Adults (18+) only; please comply with local laws.</string>
 
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare Verification</string>

@@ -37,6 +37,18 @@ object HanimeParser {
         val doc = Jsoup.parse(html, baseUrl)
         val body = doc.body()
 
+        // 0. 官方登录用户信息（若已登录）
+        val userModal = body.selectFirst("div#user-modal-dp-wrapper")
+        val avatarUrl = userModal?.selectFirst("img")?.absUrl("src")?.let(cdnRewrite).orEmpty()
+        val username = userModal?.getElementById("user-modal-name")?.text()?.trim().orEmpty()
+        val userTriggerHref = body.getElementById("user-modal-trigger")?.attr("href").orEmpty()
+        val userId = Regex("""/user/(\d+)""").find(userTriggerHref)?.groupValues?.getOrNull(1).orEmpty()
+        val userProfile = if (userId.isNotBlank() && username.isNotBlank() && !userTriggerHref.contains("/login")) {
+            UserProfile(userId = userId, username = username, avatarUrl = avatarUrl)
+        } else {
+            null
+        }
+
         // 1. 头图 Banner
         val bannerWrapper = body.selectFirst("div#home-banner-wrapper")
         val bannerImgHolder = bannerWrapper?.previousElementSibling()
@@ -123,7 +135,7 @@ object HanimeParser {
             }
         }
 
-        return HomePageData(banner = banner, sections = sections)
+        return HomePageData(banner = banner, sections = sections, userProfile = userProfile)
     }
 
     fun parseSearchResult(
@@ -270,45 +282,137 @@ object HanimeParser {
         )
     }
 
-    fun parseComments(jsonBody: String, baseUrl: String): List<VideoComment> {
-        val html = runCatching { JSONObject(jsonBody).optString("comments") }.getOrDefault(jsonBody)
-        if (html.isBlank()) return emptyList()
-        val doc = Jsoup.parse(html, baseUrl)
+    /**
+     * 修复评论区解析（对齐 hanime1.me 2025-11 改版结构）：
+     * - 首屏 `comments` JSON 字段内 `#comment-start` 包含全部 `div.comment-item-block`；
+     * - 每条评论内 `.comment-index-text[0]` 为作者+日期，`.comment-index-text[1]` 为正文；
+     * - 翻页请求 `offset` 返回 `{items_html, has_more, next_offset}`。
+     */
+    fun parseComments(jsonBody: String, baseUrl: String, isPaged: Boolean = false): CommentsPage {
+        val json = runCatching { JSONObject(jsonBody) }.getOrNull()
+        val html = when {
+            json == null -> jsonBody
+            isPaged -> json.optString("items_html").ifBlank { json.optString("comments") }
+            else -> json.optString("comments").ifBlank { json.optString("items_html") }
+        }
+        if (html.isBlank()) return CommentsPage(emptyList(), hasMore = false, nextOffset = null)
+
+        val body = Jsoup.parse(html, baseUrl).body()
+        val root = body.getElementById("comment-start") ?: body
+
+        val blocks: List<Element> = root.getElementsByClass("comment-item-block")
+            .takeIf { it.isNotEmpty() }
+            ?: root.children().chunked(4).map { group ->
+                Element("div").apply { group.forEach { appendChild(it.clone()) } }
+            }
+
         val result = mutableListOf<VideoComment>()
-        val items = doc.select("div.comment-index-text, div[id^=comment-]")
-        // 兼容常规评论块结构
-        val blocks = doc.select("div.comment-row, div.single-comment-wrapper")
-        val targets = if (blocks.isNotEmpty()) blocks else doc.body().children()
-        var idx = 0
-        for (el in targets) {
-            val text = el.selectFirst("div.comment-index-text, p.comment-text")?.text()?.trim()
-                ?: continue
-            if (text.isBlank()) continue
-            val author = el.selectFirst("a[href*='/user/'], span.comment-username, h5")?.text()?.trim()
-                ?: "匿名用户"
-            val avatar = el.selectFirst("img")?.absUrl("src").orEmpty()
-            val date = el.selectFirst("span.comment-date, span[style*='color']")?.text()?.trim().orEmpty()
-            val likes = el.selectFirst("span[id^=comment-like-count]")?.text()?.trim()?.toIntOrNull() ?: 0
+        blocks.forEachIndexed { idx, block ->
+            val texts = block.getElementsByClass("comment-index-text")
+            val header = texts.getOrNull(0)
+            val content = texts.getOrNull(1)?.text()?.trim()
+                ?: block.selectFirst("p.comment-text")?.text()?.trim()
+                ?: return@forEachIndexed
+            if (content.isBlank()) return@forEachIndexed
+
+            val author = header?.selectFirst("a")?.ownText()?.trim()?.takeIf { it.isNotBlank() }
+                ?: header?.selectFirst("a")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: "Anonymous"
+            val date = header?.selectFirst("span")?.ownText()?.trim().orEmpty()
+            val avatar = block.selectFirst("img")?.absUrl("src").orEmpty()
+            val likes = block.getElementById("comment-like-form-wrapper")
+                ?.select("span[style]")?.getOrNull(1)?.text()?.trim()?.toIntOrNull() ?: 0
+            val replyText = block.select("div.load-replies-btn").text()
+            val replyCount = Regex("""\d+""").find(replyText)?.value?.toIntOrNull() ?: 0
+            val id = block.attr("data-comment-id").ifBlank { "c_${idx}_${author.hashCode()}" }
+
             result.add(
                 VideoComment(
-                    id = el.id().ifBlank { "c_${idx++}" },
+                    id = id,
                     author = author,
                     avatarUrl = avatar,
                     date = date,
-                    content = text,
+                    content = content,
                     likes = likes,
+                    replyCount = replyCount,
                 ),
             )
         }
-        if (result.isEmpty() && items.isNotEmpty()) {
-            items.forEachIndexed { i, el ->
-                val txt = el.text().trim()
-                if (txt.isNotBlank()) {
-                    result.add(VideoComment("c_$i", "观众", "", "", txt, 0))
-                }
-            }
+
+        val hasMore: Boolean
+        val nextOffset: Int?
+        if (isPaged && json != null) {
+            hasMore = json.optBoolean("has_more", false)
+            nextOffset = json.optInt("next_offset", -1).takeIf { it >= 0 }
+        } else {
+            val sentinel = body.getElementById("comment-scroll-sentinel")
+            hasMore = sentinel?.attr("data-has-more") == "1"
+            nextOffset = sentinel?.attr("data-next-offset")?.toIntOrNull()
         }
-        return result
+
+        return CommentsPage(comments = result, hasMore = hasMore, nextOffset = nextOffset)
+    }
+
+    /**
+     * 解析官方用户列表（云端喜欢 / 稍后观看 / 播放列表详情）。
+     */
+    fun parseUserVideoList(
+        html: String,
+        baseUrl: String,
+        cdnRewrite: (String) -> String,
+    ): List<VideoItem> {
+        val body = Jsoup.parse(html, baseUrl).body()
+        val container = body.getElementsByClass("playlist-video-list").firstOrNull()
+            ?: body.getElementsByClass("horizontal-row").firstOrNull()
+            ?: body
+        val cards = container.select("div[class^=user-tab-item-wrapper], div[class^=horizontal-card]")
+        val list = mutableListOf<VideoItem>()
+        val seen = HashSet<String>()
+        cards.forEach { card ->
+            val title = card.selectFirst("div.title, h4.video-title")?.text()?.trim() ?: return@forEach
+            val cover = card.selectFirst("img")?.let { img ->
+                img.absUrl("src").ifBlank { img.attr("src") }
+            }?.takeIf { it.isNotBlank() }?.let(cdnRewrite) ?: return@forEach
+            val code = card.selectFirst("a")?.absUrl("href")?.toVideoCode()
+                ?: card.selectFirst("a")?.attr("href")?.toVideoCode()
+                ?: return@forEach
+            if (!seen.add(code)) return@forEach
+            val thumb = card.selectFirst("div[class^=thumb-container]")
+            val duration = thumb?.selectFirst("div[class^=duration]")?.text()?.trim().orEmpty()
+            val views = thumb?.select("div[class^=stat-item]")?.getOrNull(1)?.text()?.trim().orEmpty()
+            val artist = card.selectFirst("div.subtitle a, div.subtitle")?.text()?.trim().orEmpty()
+            list.add(
+                VideoItem(
+                    videoCode = code,
+                    title = title,
+                    coverUrl = cover,
+                    duration = duration,
+                    views = views,
+                    artist = artist,
+                ),
+            )
+        }
+        return list
+    }
+
+    /**
+     * 解析官方自定义播放列表（user/{uid}/playlists）。
+     */
+    fun parseUserPlaylists(
+        html: String,
+        baseUrl: String,
+        cdnRewrite: (String) -> String,
+    ): List<UserPlaylist> {
+        val body = Jsoup.parse(html, baseUrl).body()
+        return body.getElementsByClass("user-tab-item-wrapper").mapNotNull { item ->
+            val listCode = item.selectFirst("a.video-link")?.absUrl("href")?.substringAfter('=')
+                ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val title = item.selectFirst("div.title")?.ownText()?.trim()?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val total = item.selectFirst("div.stat-item")?.text()?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+            val cover = item.selectFirst("img.main-thumb")?.absUrl("src")?.let(cdnRewrite).orEmpty()
+            UserPlaylist(listCode = listCode, title = title, count = total, coverUrl = cover)
+        }
     }
 
     private fun extractHorizontalCards(

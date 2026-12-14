@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +57,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.haniglass.app.R
+import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
+import com.haniglass.app.data.PageCacheStore
 import com.haniglass.app.data.SearchFilter
 import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.components.GlassErrorPanel
@@ -67,6 +70,7 @@ import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
@@ -97,6 +101,9 @@ private val SEARCH_SORT_RES = listOf(
 @Composable
 fun SearchScreen(
     network: HanimeNetwork,
+    prefs: AppPrefs,
+    pageCache: PageCacheStore,
+    sharedBackdrop: Backdrop,
     initialFilter: SearchFilter,
     onOpenVideo: (String) -> Unit,
 ) {
@@ -106,6 +113,7 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val cs = MaterialTheme.colorScheme
     val pageBackdrop = rememberLayerBackdrop()
+    val storageSettings by prefs.storageSettings.collectAsState()
     val gridState = rememberLazyGridState()
 
     var queryText by remember(initialFilter) { mutableStateOf(initialFilter.query) }
@@ -113,14 +121,17 @@ fun SearchScreen(
     var selectedSort by remember(initialFilter) { mutableStateOf(initialFilter.sort) }
     var selectedTag by remember(initialFilter) { mutableStateOf(initialFilter.tag) }
 
-    var items by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-    var currentPage by remember { mutableIntStateOf(1) }
-    var maxPage by remember { mutableIntStateOf(1) }
-    var isLoading by remember { mutableStateOf(false) }
+    val cacheHit = storageSettings.keepPageCache &&
+        pageCache.lastSearchFilter == initialFilter &&
+        pageCache.lastSearchItems.isNotEmpty()
+
+    var items by remember { mutableStateOf(if (cacheHit) pageCache.lastSearchItems else emptyList()) }
+    var currentPage by remember { mutableIntStateOf(if (cacheHit) pageCache.lastSearchPage else 1) }
+    var maxPage by remember { mutableIntStateOf(if (cacheHit) pageCache.lastSearchMaxPage else 1) }
+    var isLoading by remember { mutableStateOf(!cacheHit) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    // 滚动收起/分裂弹出筛选液态玻璃芯片
     var filtersExpanded by remember { mutableStateOf(true) }
     val scrollConnection = remember(gridState) {
         object : NestedScrollConnection {
@@ -165,11 +176,16 @@ fun SearchScreen(
                 .onSuccess { res ->
                     currentPage = res.currentPage
                     maxPage = res.maxPage
-                    items = if (append) {
+                    val merged = if (append) {
                         (items + res.items).distinctBy { it.videoCode }
                     } else {
                         res.items
                     }
+                    items = merged
+                    pageCache.lastSearchFilter = filter
+                    pageCache.lastSearchItems = merged
+                    pageCache.lastSearchPage = res.currentPage
+                    pageCache.lastSearchMaxPage = res.maxPage
                     isLoading = false
                     isLoadingMore = false
                 }
@@ -182,7 +198,9 @@ fun SearchScreen(
     }
 
     LaunchedEffect(initialFilter) {
-        executeSearch(page = 1, append = false)
+        if (!(storageSettings.keepPageCache && pageCache.lastSearchFilter == initialFilter && pageCache.lastSearchItems.isNotEmpty())) {
+            executeSearch(page = 1, append = false)
+        }
     }
 
     Box(
@@ -196,72 +214,71 @@ fun SearchScreen(
                 .layerBackdrop(pageBackdrop),
         ) {
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
-
             when {
-                isLoading && items.isEmpty() -> GlassLoadingBox(stringResource(R.string.loading_search))
-                errorMsg != null && items.isEmpty() -> GlassErrorPanel(
-                    message = errorMsg.orEmpty(),
-                    onRetry = { executeSearch(1, append = false) },
+            isLoading && items.isEmpty() -> GlassLoadingBox(stringResource(R.string.loading_search))
+            errorMsg != null && items.isEmpty() -> GlassErrorPanel(
+                message = errorMsg.orEmpty(),
+                onRetry = { executeSearch(1, append = false) },
+            )
+            items.isEmpty() -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.search_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
                 )
-                items.isEmpty() -> Box(
+            }
+            else -> {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = if (selectedTag.isNotBlank()) 238.dp else 198.dp,
+                        bottom = 114.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.search_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant,
-                    )
-                }
-                else -> {
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = if (selectedTag.isNotBlank()) 238.dp else 198.dp,
-                            bottom = 114.dp,
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(items, key = { it.videoCode }) { item ->
-                            GlassVideoCard(
-                                item = item,
-                                onClick = { onOpenVideo(item.videoCode) },
-                            )
-                        }
+                    items(items, key = { it.videoCode }) { item ->
+                        GlassVideoCard(
+                            item = item,
+                            onClick = { onOpenVideo(item.videoCode) },
+                        )
+                    }
 
-                        if (currentPage < maxPage) {
-                            item(span = { GridItemSpan(2) }) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isLoadingMore) {
-                                        CircularProgressIndicator(
-                                            color = cs.primary,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(26.dp),
+                    if (currentPage < maxPage) {
+                        item(span = { GridItemSpan(2) }) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isLoadingMore) {
+                                    CircularProgressIndicator(
+                                        color = cs.primary,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                } else {
+                                    LiquidGlassCapsule(
+                                        onClick = {
+                                            executeSearch(currentPage + 1, append = true)
+                                        },
+                                        backdrop = null,
+                                        tint = cs.primaryContainer.copy(alpha = 0.72f),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.search_load_more, currentPage, maxPage),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = cs.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                                         )
-                                    } else {
-                                        LiquidGlassCapsule(
-                                            onClick = {
-                                                executeSearch(currentPage + 1, append = true)
-                                            },
-                                            tint = cs.primaryContainer.copy(alpha = 0.52f),
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.search_load_more, currentPage, maxPage),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = cs.onPrimaryContainer,
-                                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -270,8 +287,8 @@ fun SearchScreen(
                 }
             }
         }
+        }
 
-        // 顶部固定搜索液态玻璃栏 + 可液态分裂/融合的筛选按钮区
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -286,8 +303,8 @@ fun SearchScreen(
                     .padding(horizontal = 16.dp),
                 backdrop = pageBackdrop,
                 elevated = true,
-                refractionHeight = 18.dp,
-                refractionAmount = 26.dp,
+                refractionHeight = 16.dp,
+                refractionAmount = 24.dp,
                 blurRadius = 8.dp,
             ) {
                 Row(
@@ -336,7 +353,7 @@ fun SearchScreen(
                                 selectedTag = ""
                                 executeSearch(1, append = false)
                             },
-                            backdrop = pageBackdrop,
+                            backdrop = null,
                             size = 32.dp,
                         )
                         Spacer(Modifier.width(6.dp))
@@ -346,12 +363,9 @@ fun SearchScreen(
                             keyboard?.hide()
                             executeSearch(1, append = false)
                         },
-                        backdrop = pageBackdrop,
+                        backdrop = null,
                         elevated = false,
-                        tint = cs.primaryContainer.copy(alpha = 0.52f),
-                        refractionHeight = 8.dp,
-                        refractionAmount = 14.dp,
-                        blurRadius = 5.dp,
+                        tint = cs.primaryContainer.copy(alpha = 0.72f),
                     ) {
                         Text(
                             text = stringResource(R.string.action_search),
