@@ -215,27 +215,6 @@ fun VideoScreen(
         engine.prepare(playableUrl, headers, startPositionMs = startPositionMs)
     }
 
-    fun performDoubleTapAction(action: String) {
-        when (action) {
-            "seek_back_5" -> { engine.seekRelative(-5_000L); gestureHudText = "-5s"; gestureHudSeq++ }
-            "seek_back_10" -> { engine.seekRelative(-10_000L); gestureHudText = "-10s"; gestureHudSeq++ }
-            "seek_back_30" -> { engine.seekRelative(-30_000L); gestureHudText = "-30s"; gestureHudSeq++ }
-            "seek_fwd_5" -> { engine.seekRelative(5_000L); gestureHudText = "+5s"; gestureHudSeq++ }
-            "seek_fwd_10" -> { engine.seekRelative(10_000L); gestureHudText = "+10s"; gestureHudSeq++ }
-            "seek_fwd_30" -> { engine.seekRelative(30_000L); gestureHudText = "+30s"; gestureHudSeq++ }
-            "toggle_play" -> {
-                val nowPlaying = engine.togglePlayPause()
-                gestureHudText = context.getString(
-                    if (nowPlaying) R.string.player_playing else R.string.player_paused,
-                )
-                gestureHudSeq++
-            }
-            "fullscreen" -> {
-                if (!isLocalPlayback) isFullscreen = !isFullscreen
-            }
-        }
-    }
-
     var detail by remember(launchTarget) { mutableStateOf<VideoDetail?>(null) }
     var isLoading by remember(launchTarget) { mutableStateOf(!isLocalPlayback) }
     var errorMsg by remember(launchTarget) { mutableStateOf<String?>(null) }
@@ -280,6 +259,27 @@ fun VideoScreen(
     var gestureHudSeq by remember { mutableIntStateOf(0) }
     var isLongPressBoosting by remember { mutableStateOf(false) }
     var preBoostSpeed by remember { mutableFloatStateOf(1.0f) }
+
+    fun performDoubleTapAction(action: String) {
+        when (action) {
+            "seek_back_5" -> { engine.seekRelative(-5_000L); gestureHudText = "-5s"; gestureHudSeq++ }
+            "seek_back_10" -> { engine.seekRelative(-10_000L); gestureHudText = "-10s"; gestureHudSeq++ }
+            "seek_back_30" -> { engine.seekRelative(-30_000L); gestureHudText = "-30s"; gestureHudSeq++ }
+            "seek_fwd_5" -> { engine.seekRelative(5_000L); gestureHudText = "+5s"; gestureHudSeq++ }
+            "seek_fwd_10" -> { engine.seekRelative(10_000L); gestureHudText = "+10s"; gestureHudSeq++ }
+            "seek_fwd_30" -> { engine.seekRelative(30_000L); gestureHudText = "+30s"; gestureHudSeq++ }
+            "toggle_play" -> {
+                val nowPlaying = engine.togglePlayPause()
+                gestureHudText = context.getString(
+                    if (nowPlaying) R.string.player_playing else R.string.player_paused,
+                )
+                gestureHudSeq++
+            }
+            "fullscreen" -> {
+                if (!isLocalPlayback) isFullscreen = !isFullscreen
+            }
+        }
+    }
 
     var selectedInfoTab by remember(launchTarget) { mutableIntStateOf(0) }
     var comments by remember(launchTarget) { mutableStateOf<List<VideoComment>>(emptyList()) }
@@ -2105,12 +2105,12 @@ private fun LiquidPlayerProgressBar(
 ) {
     val trackHeight by animateDpAsState(
         targetValue = if (isDragging) 6.5.dp else 3.6.dp,
-        animationSpec = LiquidSprings.JellyBounce,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f),
         label = "bar_h",
     )
     val thumbRadius by animateDpAsState(
         targetValue = if (isDragging) 8.5.dp else 5.2.dp,
-        animationSpec = LiquidSprings.JellyBounce,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f),
         label = "thumb_r",
     )
     val glowAlpha by animateFloatAsState(
