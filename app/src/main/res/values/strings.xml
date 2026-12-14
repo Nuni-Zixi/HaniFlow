@@ -326,4 +326,37 @@
     <string name="genre_dd_score">Top Rated</string>
     <string name="genre_dd_popular">Popular</string>
     <string name="genre_dd_upcoming">Upcoming</string>
+
+    <!-- v3.1.0 Manga/Comic Reader, PDF/ZIP Export & Global Q-Elastic Jelly Physics -->
+    <string name="comic_loading">Loading %1$s gallery…</string>
+    <string name="comic_empty_images">No images found in this gallery</string>
+    <string name="comic_downloading_single">Saving page #%1$d…</string>
+    <string name="comic_saved_single">Saved image: %1$s</string>
+    <string name="comic_export_started">Downloading &amp; exporting %1$s (%2$d pages)…</string>
+    <string name="comic_export_done">Exported: %1$s</string>
+    <string name="comic_open_file_failed">Unable to open file: %1$s</string>
+    <string name="comic_switch_view">Switch layout</string>
+    <string name="comic_download_whole">Download comic</string>
+    <string name="comic_save_single_image">Save single image</string>
+    <string name="comic_export_dialog_title">Download &amp; Export Comic</string>
+    <string name="comic_export_dialog_summary">%1$s · %2$d pages total</string>
+    <string name="comic_export_pdf_title">Export as PDF Document</string>
+    <string name="comic_export_pdf_desc">Merge all pages into a single .pdf file for any reader</string>
+    <string name="comic_export_zip_title">Export as ZIP Archive</string>
+    <string name="comic_export_zip_desc">Lossless original HD images packaged as 001.webp… in .zip</string>
+    <string name="comic_save_single_page_fmt">Save Current Page (#%1$d)</string>
+    <string name="comic_save_single_desc">Download only this single original HD image</string>
+    <string name="comic_page_count_hint">%1$d HD pages · Tap any image to open full-screen manga reader</string>
+    <string name="comic_open_reader">Manga Reader</string>
+    <string name="comic_download_pdf_zip">Export PDF / ZIP</string>
+    <string name="comic_mode_webtoon">Vertical Scroll</string>
+    <string name="comic_mode_grid">Thumbnails</string>
+    <string name="comic_mode_rtl_manga">Manga RTL</string>
+    <string name="comic_image_retry">Page #%1$d failed · Tap to retry</string>
+    <string name="comic_mode_short_ltr">LTR</string>
+    <string name="comic_mode_short_rtl">RTL</string>
+    <string name="comic_mode_short_webtoon">Strip</string>
+    <string name="comic_prev_page">Previous page</string>
+    <string name="comic_next_page">Next page</string>
+    <string name="comic_reader_gesture_hint">Pinch / double-tap zoom · Tap edges to flip</string>
 </resources>

@@ -4,7 +4,6 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -17,8 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -38,26 +39,36 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
+import kotlinx.coroutines.launch
 
 /**
- * 全局果冻弹跳弹簧曲线（参考 iOS 26 / Kyant0 Liquid Glass 物理参数）。
+ * 全局 Q 弹果冻弹簧物理曲线（iOS 26 / Kyant0 Liquid Glass 质感）：
+ * - 低阻尼高回弹，轻点与长按释放都能产生明显的 Q 弹果冻回震。
  */
 object LiquidSprings {
     val JellyBounce = spring<Float>(
-        dampingRatio = 0.48f,
-        stiffness = 420f,
+        dampingRatio = 0.34f,
+        stiffness = 440f,
+    )
+    val JellyPress = spring<Float>(
+        dampingRatio = 0.62f,
+        stiffness = 920f,
     )
     val SoftJelly = spring<Float>(
-        dampingRatio = 0.56f,
+        dampingRatio = 0.44f,
         stiffness = 340f,
     )
     val TabSlide = spring<Float>(
-        dampingRatio = 0.62f,
-        stiffness = 360f,
+        dampingRatio = 0.42f,
+        stiffness = 380f,
     )
     val IconPop = spring<Float>(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
+        dampingRatio = 0.32f,
         stiffness = 520f,
+    )
+    val NavBarJelly = spring<Float>(
+        dampingRatio = 0.30f,
+        stiffness = 410f,
     )
 }
 
@@ -69,16 +80,17 @@ private const val TOUCH_GLOW_AGSL = """
 
     half4 main(float2 coord) {
         float dist = distance(coord, position);
-        float intensity = smoothstep(radius, radius * 0.25, dist);
+        float intensity = smoothstep(radius, radius * 0.22, dist);
         return color * (intensity * intensity);
     }
 """
 
 /**
- * 通用果冻按压修饰器（适用于卡片、列表项、圆形/胶囊液态玻璃按钮）：
- * - 按下时产生非对称果冻挤压（微缩/微膨），松手时带弹性回弹；
- * - 触控镜面光斑严格按 [clipShape] 裁切，彻底消除点击后外部淡色方框闪一下的问题；
- * - 不消费滚动手势，保证 LazyColumn / LazyVerticalGrid / HorizontalPager 滑动顺滑。
+ * 通用 Q 弹果冻按压修饰器（适用于全应用所有液态玻璃胶囊、按钮、芯片、卡片与列表行）：
+ * - 按下时产生明显的各向异性液态挤压（横展纵压 / 立体回缩）；
+ * - 即便是 40ms 的极速轻点，也会在点击瞬间补足一个果冻脉冲再以低阻尼弹簧回弹（Q 弹震动感）；
+ * - 触控镜面光斑严格按 [clipShape] 裁切，彻底避免方形闪框；
+ * - 不消费滚动手势，保证列表与横向翻页丝滑满帧。
  */
 fun Modifier.jellyClickable(
     enabled: Boolean = true,
@@ -89,41 +101,47 @@ fun Modifier.jellyClickable(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val effectiveShape = clipShape ?: if (isGlassExpand) CircleShape else RoundedCornerShape(22.dp)
+    val scope = rememberCoroutineScope()
 
     var touchPos by remember { mutableStateOf(Offset.Unspecified) }
+    var tapBounceNonce by remember { mutableIntStateOf(0) }
     val glowAlpha = remember { Animatable(0f) }
+    val animScaleX = remember { Animatable(1f) }
+    val animScaleY = remember { Animatable(1f) }
+
+    val pressScaleX = if (isGlassExpand) 1.095f else 0.945f
+    val pressScaleY = if (isGlassExpand) 0.875f else 0.922f
 
     LaunchedEffect(pressed, enabled) {
         if (!enabled) {
             glowAlpha.snapTo(0f)
+            animScaleX.snapTo(1f)
+            animScaleY.snapTo(1f)
         } else if (pressed) {
-            glowAlpha.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 540f))
+            launch { glowAlpha.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 560f)) }
+            launch { animScaleX.animateTo(pressScaleX, LiquidSprings.JellyPress) }
+            launch { animScaleY.animateTo(pressScaleY, LiquidSprings.JellyPress) }
         } else {
-            glowAlpha.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 360f))
+            launch { glowAlpha.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 360f)) }
+            launch { animScaleX.animateTo(1f, LiquidSprings.JellyBounce) }
+            launch { animScaleY.animateTo(1f, LiquidSprings.JellyBounce) }
         }
     }
 
-    val targetScaleX = when {
-        !enabled || !pressed -> 1f
-        isGlassExpand -> 1.042f
-        else -> 0.970f
+    // 极速轻点补偿：确保快速点击同样触发清晰可见的 Q 弹果冻回弹
+    LaunchedEffect(tapBounceNonce) {
+        if (tapBounceNonce == 0 || !enabled) return@LaunchedEffect
+        val impulseX = if (isGlassExpand) 1.11f else 0.935f
+        val impulseY = if (isGlassExpand) 0.86f else 0.915f
+        launch {
+            animScaleX.snapTo(impulseX)
+            animScaleX.animateTo(1f, LiquidSprings.JellyBounce)
+        }
+        launch {
+            animScaleY.snapTo(impulseY)
+            animScaleY.animateTo(1f, LiquidSprings.JellyBounce)
+        }
     }
-    val targetScaleY = when {
-        !enabled || !pressed -> 1f
-        isGlassExpand -> 0.958f
-        else -> 0.954f
-    }
-
-    val scaleX by animateFloatAsState(
-        targetValue = targetScaleX,
-        animationSpec = LiquidSprings.JellyBounce,
-        label = "jelly_sx",
-    )
-    val scaleY by animateFloatAsState(
-        targetValue = targetScaleY,
-        animationSpec = LiquidSprings.JellyBounce,
-        label = "jelly_sy",
-    )
 
     val agslShader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -150,15 +168,22 @@ fun Modifier.jellyClickable(
 
     this
         .graphicsLayer {
-            this.scaleX = scaleX
-            this.scaleY = scaleY
+            this.scaleX = animScaleX.value
+            this.scaleY = animScaleY.value
         }
         .then(touchTracker)
         .clickable(
             enabled = enabled,
             interactionSource = interactionSource,
             indication = null,
-            onClick = onClick,
+            onClick = {
+                tapBounceNonce++
+                scope.launch {
+                    glowAlpha.snapTo(0.85f)
+                    glowAlpha.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 340f))
+                }
+                onClick()
+            },
         )
         .drawWithContent {
             drawContent()
@@ -180,11 +205,11 @@ fun Modifier.jellyClickable(
                         touchPos.y.fastCoerceIn(0f, size.height),
                     )
                 }
-                val radius = (size.maxDimension * 0.72f).coerceAtLeast(44f)
+                val radius = (size.maxDimension * 0.78f).coerceAtLeast(48f)
                 clipPath(clipPath) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && agslShader != null) {
                         agslShader.setFloatUniform("size", size.width, size.height)
-                        agslShader.setColorUniform("color", Color.White.copy(alpha = 0.14f * alpha).toArgb())
+                        agslShader.setColorUniform("color", Color.White.copy(alpha = 0.16f * alpha).toArgb())
                         agslShader.setFloatUniform("radius", radius)
                         agslShader.setFloatUniform("position", center.x, center.y)
                         drawRect(ShaderBrush(agslShader), blendMode = BlendMode.Plus)
@@ -192,7 +217,7 @@ fun Modifier.jellyClickable(
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.14f * alpha),
+                                    Color.White.copy(alpha = 0.16f * alpha),
                                     Color.Transparent,
                                 ),
                                 center = center,
@@ -207,7 +232,43 @@ fun Modifier.jellyClickable(
 }
 
 /**
- * 图标或按钮在状态切换时的果冻弹性弹出动效。
+ * 纯展示型液态玻璃胶囊（无 onClick 跳转逻辑）的轻触 Q 弹果冻反馈：
+ * 不消费点击或滚动事件，用户点按任何顶栏标题胶囊也能获得一致的 Q 弹回震。
+ */
+fun Modifier.jellyTouchFeedback(
+    enabled: Boolean = true,
+    isGlassExpand: Boolean = true,
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val scope = rememberCoroutineScope()
+    val animScaleX = remember { Animatable(1f) }
+    val animScaleY = remember { Animatable(1f) }
+    val pressX = if (isGlassExpand) 1.075f else 0.96f
+    val pressY = if (isGlassExpand) 0.90f else 0.94f
+
+    this
+        .graphicsLayer {
+            scaleX = animScaleX.value
+            scaleY = animScaleY.value
+        }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                scope.launch {
+                    launch { animScaleX.animateTo(pressX, LiquidSprings.JellyPress) }
+                    launch { animScaleY.animateTo(pressY, LiquidSprings.JellyPress) }
+                }
+                waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                scope.launch {
+                    launch { animScaleX.animateTo(1f, LiquidSprings.JellyBounce) }
+                    launch { animScaleY.animateTo(1f, LiquidSprings.JellyBounce) }
+                }
+            }
+        }
+}
+
+/**
+ * 图标或按钮在状态切换时的 Q 弹果冻弹出动效。
  */
 @Composable
 fun rememberJellyPulseScale(triggerKey: Any): Float {
@@ -219,7 +280,7 @@ fun rememberJellyPulseScale(triggerKey: Any): Float {
             initialized = true
             return@LaunchedEffect
         }
-        anim.snapTo(0.80f)
+        anim.snapTo(0.74f)
         anim.animateTo(1f, LiquidSprings.IconPop)
     }
     return anim.value

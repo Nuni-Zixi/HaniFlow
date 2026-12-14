@@ -325,4 +325,37 @@
     <string name="genre_dd_score">高評価</string>
     <string name="genre_dd_popular">人気作品</string>
     <string name="genre_dd_upcoming">新作予告</string>
+
+    <!-- v3.1.0 マンガリーダー・PDF/ZIP書き出し・グローバルぷるぷるジェリー物理 -->
+    <string name="comic_loading">%1$s ギャラリーを読み込み中…</string>
+    <string name="comic_empty_images">画像が見つかりませんでした</string>
+    <string name="comic_downloading_single">%1$d ページ目を保存中…</string>
+    <string name="comic_saved_single">画像を保存しました：%1$s</string>
+    <string name="comic_export_started">%1$s（全 %2$d ページ）の一括書き出しを開始しました</string>
+    <string name="comic_export_done">書き出し完了：%1$s</string>
+    <string name="comic_open_file_failed">ファイルを開けません：%1$s</string>
+    <string name="comic_switch_view">縦読み / グリッド切替</string>
+    <string name="comic_download_whole">一括ダウンロード</string>
+    <string name="comic_save_single_image">この画像を保存</string>
+    <string name="comic_export_dialog_title">マンガ / 画像集ダウンロード</string>
+    <string name="comic_export_dialog_summary">%1$s · 全 %2$d ページ</string>
+    <string name="comic_export_pdf_title">PDF ファイルとして書き出す</string>
+    <string name="comic_export_pdf_desc">全ページを 1 つの .pdf に結合してオフライン閲覧</string>
+    <string name="comic_export_zip_title">ZIP アーカイブとして書き出す</string>
+    <string name="comic_export_zip_desc">高画質オリジナル画像（001.webp…）を無劣化で圧縮保存</string>
+    <string name="comic_save_single_page_fmt">現在のページ（#%1$d）のみ保存</string>
+    <string name="comic_save_single_desc">この 1 枚だけを指定フォルダに保存</string>
+    <string name="comic_page_count_hint">全 %1$d ページ · 画像をタップで全画面マンガリーダーを開く</string>
+    <string name="comic_open_reader">マンガリーダー</string>
+    <string name="comic_download_pdf_zip">PDF / ZIP 書き出し</string>
+    <string name="comic_mode_webtoon">縦スクロール</string>
+    <string name="comic_mode_grid">サムネイル</string>
+    <string name="comic_mode_rtl_manga">右開きマンガ</string>
+    <string name="comic_image_retry">%1$d ページ読み込み失敗 · タップで再試行</string>
+    <string name="comic_mode_short_ltr">左開き</string>
+    <string name="comic_mode_short_rtl">右開き</string>
+    <string name="comic_mode_short_webtoon">縦読み</string>
+    <string name="comic_prev_page">前のページ</string>
+    <string name="comic_next_page">次のページ</string>
+    <string name="comic_reader_gesture_hint">ピンチ/ダブルタップ拡大 · 左右端タップでページ送り</string>
 </resources>

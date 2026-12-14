@@ -325,4 +325,37 @@
     <string name="genre_dd_score">最高评分</string>
     <string name="genre_dd_popular">经典人气</string>
     <string name="genre_dd_upcoming">新番预告</string>
+
+    <!-- v3.1.0 漫画阅读器、单图/整本 PDF/ZIP 导出与全局 Q 弹果冻动效 -->
+    <string name="comic_loading">正在加载 %1$s 漫画/图集…</string>
+    <string name="comic_empty_images">未解析到图集图片</string>
+    <string name="comic_downloading_single">正在保存第 %1$d 页原图…</string>
+    <string name="comic_saved_single">已保存单图：%1$s</string>
+    <string name="comic_export_started">开始整本导出 %1$s（共 %2$d 页），可在片库下载页查看进度</string>
+    <string name="comic_export_done">整本导出完成：%1$s</string>
+    <string name="comic_open_file_failed">无法打开文件：%1$s</string>
+    <string name="comic_switch_view">切换条漫 / 网格视图</string>
+    <string name="comic_download_whole">整本下载 / 导出</string>
+    <string name="comic_save_single_image">保存当前单图</string>
+    <string name="comic_export_dialog_title">漫画 / 图集下载导出</string>
+    <string name="comic_export_dialog_summary">%1$s · 共 %2$d 页高清图片</string>
+    <string name="comic_export_pdf_title">整本导出为 PDF 文档</string>
+    <string name="comic_export_pdf_desc">自动合并全部页面为 .pdf，兼容各类阅读器离线翻阅</string>
+    <string name="comic_export_zip_title">整本导出为 ZIP 压缩包</string>
+    <string name="comic_export_zip_desc">保留原始高清图格式（001.webp…）无损打包导出</string>
+    <string name="comic_save_single_page_fmt">仅保存当前第 %1$d 页原图</string>
+    <string name="comic_save_single_desc">单独下载此页高清图片到指定目录</string>
+    <string name="comic_page_count_hint">共 %1$d 页高清图片 · 点击任意图片进入全屏漫画阅读器</string>
+    <string name="comic_open_reader">漫画阅读器</string>
+    <string name="comic_download_pdf_zip">整本导出 PDF/ZIP</string>
+    <string name="comic_mode_webtoon">条漫滚动</string>
+    <string name="comic_mode_grid">缩略图网格</string>
+    <string name="comic_mode_rtl_manga">日漫右翻</string>
+    <string name="comic_image_retry">第 %1$d 页加载失败 · 点击重试</string>
+    <string name="comic_mode_short_ltr">左翻</string>
+    <string name="comic_mode_short_rtl">日漫</string>
+    <string name="comic_mode_short_webtoon">条漫</string>
+    <string name="comic_prev_page">上一页</string>
+    <string name="comic_next_page">下一页</string>
+    <string name="comic_reader_gesture_hint">双指/双击缩放 · 点击左右边缘翻页</string>
 </resources>

@@ -229,7 +229,7 @@ fun LiquidGlassCapsule(
     val clickMod = if (onClick != null) {
         Modifier.jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick)
     } else {
-        Modifier
+        Modifier.jellyTouchFeedback(isGlassExpand = true)
     }
     LiquidGlassSurface(
         modifier = modifier.then(clickMod),
@@ -637,7 +637,7 @@ fun CrispUserAvatar(
     val clickMod = if (onClick != null) {
         Modifier.jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick)
     } else {
-        Modifier
+        Modifier.jellyTouchFeedback(isGlassExpand = true)
     }
 
     Box(

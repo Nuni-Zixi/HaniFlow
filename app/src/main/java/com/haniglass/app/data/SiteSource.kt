@@ -60,7 +60,7 @@ enum class SiteSource(
         supportsAnime4K = false, // 图集站点，无需视频超分
         supportsCloudLists = false,
         supportsComments = false,
-        supportsDownload = false,
+        supportsDownload = true, // 支持单图保存与整本 PDF / ZIP 导出
         isGallerySite = true,
     ),
     DARADARA(

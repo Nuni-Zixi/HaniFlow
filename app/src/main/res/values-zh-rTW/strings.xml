@@ -325,4 +325,37 @@
     <string name="genre_dd_score">最高評分</string>
     <string name="genre_dd_popular">經典人氣</string>
     <string name="genre_dd_upcoming">新番預告</string>
+
+    <!-- v3.1.0 漫畫閱讀器、單圖/整本 PDF/ZIP 匯出與全局 Q 彈果凍動效 -->
+    <string name="comic_loading">正在載入 %1$s 漫畫/圖集…</string>
+    <string name="comic_empty_images">未解析到圖集圖片</string>
+    <string name="comic_downloading_single">正在儲存第 %1$d 頁原圖…</string>
+    <string name="comic_saved_single">已儲存單圖：%1$s</string>
+    <string name="comic_export_started">開始整本匯出 %1$s（共 %2$d 頁），可在片庫下載頁查看進度</string>
+    <string name="comic_export_done">整本匯出完成：%1$s</string>
+    <string name="comic_open_file_failed">無法開啟檔案：%1$s</string>
+    <string name="comic_switch_view">切換條漫 / 網格檢視</string>
+    <string name="comic_download_whole">整本下載 / 匯出</string>
+    <string name="comic_save_single_image">儲存當前單圖</string>
+    <string name="comic_export_dialog_title">漫畫 / 圖集下載匯出</string>
+    <string name="comic_export_dialog_summary">%1$s · 共 %2$d 頁高畫質圖片</string>
+    <string name="comic_export_pdf_title">整本匯出為 PDF 文件</string>
+    <string name="comic_export_pdf_desc">自動合併全部頁面為 .pdf，相容各類閱讀器離線翻閱</string>
+    <string name="comic_export_zip_title">整本匯出為 ZIP 壓縮檔</string>
+    <string name="comic_export_zip_desc">保留原始高畫質圖片格式（001.webp…）無損打包匯出</string>
+    <string name="comic_save_single_page_fmt">僅儲存當前第 %1$d 頁原圖</string>
+    <string name="comic_save_single_desc">單獨下載此頁高畫質圖片至指定目錄</string>
+    <string name="comic_page_count_hint">共 %1$d 頁高畫質圖片 · 點擊任意圖片進入全螢幕漫畫閱讀器</string>
+    <string name="comic_open_reader">漫畫閱讀器</string>
+    <string name="comic_download_pdf_zip">整本匯出 PDF/ZIP</string>
+    <string name="comic_mode_webtoon">條漫捲動</string>
+    <string name="comic_mode_grid">縮圖網格</string>
+    <string name="comic_mode_rtl_manga">日漫右翻</string>
+    <string name="comic_image_retry">第 %1$d 頁載入失敗 · 點擊重試</string>
+    <string name="comic_mode_short_ltr">左翻</string>
+    <string name="comic_mode_short_rtl">日漫</string>
+    <string name="comic_mode_short_webtoon">條漫</string>
+    <string name="comic_prev_page">上一頁</string>
+    <string name="comic_next_page">下一頁</string>
+    <string name="comic_reader_gesture_hint">雙指/雙擊縮放 · 點擊左右邊緣翻頁</string>
 </resources>

@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import java.io.File
+import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -58,6 +63,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -108,6 +114,7 @@ import com.haniglass.app.ui.glass.ThemeMode
 import com.haniglass.app.ui.glass.jellyClickable
 import com.haniglass.app.ui.glass.rememberJellyPulseScale
 import com.haniglass.app.ui.screens.ArtistScreen
+import com.haniglass.app.ui.screens.ComicReaderScreen
 import com.haniglass.app.ui.screens.HomeScreen
 import com.haniglass.app.ui.screens.LibraryScreen
 import com.haniglass.app.ui.screens.LibraryTabs
@@ -297,6 +304,29 @@ class MainActivity : ComponentActivity() {
                                         videoBackStack.add(VideoLaunchTarget(videoCode = nextCode))
                                     },
                                 )
+                            } else if (target != null && target.localUri.isNullOrBlank() && activeSite.isGallerySite) {
+                                // 图集/漫画站点直达专用漫画阅读器（绝不加载视频播放器或闪现黑框）
+                                ComicReaderScreen(
+                                    itemCode = target.videoCode,
+                                    network = app.network,
+                                    prefs = app.prefs,
+                                    downloader = app.downloader,
+                                    onBack = {
+                                        if (videoBackStack.isNotEmpty()) {
+                                            videoBackStack.removeAt(videoBackStack.lastIndex)
+                                        }
+                                    },
+                                    onOpenItem = { nextCode ->
+                                        if (nextCode != target.videoCode) {
+                                            videoBackStack.add(VideoLaunchTarget(videoCode = nextCode))
+                                        }
+                                    },
+                                    onSearchTag = { tag ->
+                                        videoBackStack.clear()
+                                        searchFilter = SearchFilter(tag = tag)
+                                        navigateToTab(MainTab.SEARCH)
+                                    },
+                                )
                             } else if (target != null) {
                                 VideoScreen(
                                     launchTarget = target,
@@ -385,13 +415,52 @@ class MainActivity : ComponentActivity() {
                                                         activeArtist = artist to csrf
                                                     },
                                                     onPlayLocalDownload = { rec ->
-                                                        videoBackStack.add(
-                                                            VideoLaunchTarget(
-                                                                videoCode = rec.videoCode,
-                                                                localUri = rec.savedUri,
-                                                                localTitle = rec.title,
-                                                            ),
-                                                        )
+                                                        val lower = rec.fileName.lowercase(Locale.US)
+                                                        val mime = when {
+                                                            lower.endsWith(".pdf") -> "application/pdf"
+                                                            lower.endsWith(".zip") -> "application/zip"
+                                                            lower.endsWith(".webp") -> "image/webp"
+                                                            lower.endsWith(".png") -> "image/png"
+                                                            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+                                                            lower.endsWith(".gif") -> "image/gif"
+                                                            else -> null
+                                                        }
+                                                        if (mime != null) {
+                                                            runCatching {
+                                                                val viewUri = if (rec.savedUri.startsWith("file://")) {
+                                                                    val file = File(rec.savedUri.toUri().path.orEmpty())
+                                                                    FileProvider.getUriForFile(
+                                                                        context,
+                                                                        "${context.packageName}.fileprovider",
+                                                                        file,
+                                                                    )
+                                                                } else {
+                                                                    rec.savedUri.toUri()
+                                                                }
+                                                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                                    setDataAndType(viewUri, mime)
+                                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                                }
+                                                                context.startActivity(Intent.createChooser(intent, rec.fileName))
+                                                            }.onFailure { err ->
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    context.getString(
+                                                                        R.string.comic_open_file_failed,
+                                                                        err.message.orEmpty(),
+                                                                    ),
+                                                                    Toast.LENGTH_LONG,
+                                                                ).show()
+                                                            }
+                                                        } else {
+                                                            videoBackStack.add(
+                                                                VideoLaunchTarget(
+                                                                    videoCode = rec.videoCode,
+                                                                    localUri = rec.savedUri,
+                                                                    localTitle = rec.title,
+                                                                ),
+                                                            )
+                                                        }
                                                     },
                                                 )
                                                 MainTab.SETTINGS -> SettingsScreen(
@@ -800,9 +869,57 @@ private fun FloatingLiquidGlassNavBar(
     val dragPanelOffset = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
 
+    // 整条底栏与液滴的 Q 弹果冻形变物理（点击 + 滑动均触发明显回弹）
+    val barJellyScaleX = remember { Animatable(1f) }
+    val barJellyScaleY = remember { Animatable(1f) }
+    val barTapNudgeX = remember { Animatable(0f) }
+    val dropletJellyScaleX = remember { Animatable(1f) }
+    val dropletJellyScaleY = remember { Animatable(1f) }
+
+    fun triggerNavBarJelly(directionSign: Float, strong: Boolean = true) {
+        scope.launch {
+            val sx = if (strong) 1.052f else 1.035f
+            val sy = if (strong) 0.895f else 0.93f
+            val dsx = if (strong) 1.24f else 1.16f
+            val dsy = if (strong) 0.82f else 0.88f
+            val nudge = directionSign * with(density) { (if (strong) 7.dp else 4.dp).toPx() }
+            launch {
+                barJellyScaleX.snapTo(sx)
+                barJellyScaleX.animateTo(1f, LiquidSprings.NavBarJelly)
+            }
+            launch {
+                barJellyScaleY.snapTo(sy)
+                barJellyScaleY.animateTo(1f, LiquidSprings.NavBarJelly)
+            }
+            launch {
+                barTapNudgeX.snapTo(nudge)
+                barTapNudgeX.animateTo(0f, LiquidSprings.NavBarJelly)
+            }
+            launch {
+                dropletJellyScaleX.snapTo(dsx)
+                dropletJellyScaleX.animateTo(1f, LiquidSprings.NavBarJelly)
+            }
+            launch {
+                dropletJellyScaleY.snapTo(dsy)
+                dropletJellyScaleY.animateTo(1f, LiquidSprings.NavBarJelly)
+            }
+        }
+    }
+
+    // 页面左右滑动切换落定后，自动给底栏和液滴注入一次 Q 弹果冻着陆回弹
+    var lastSettledPage by remember { mutableIntStateOf(pagerState.settledPage) }
+    LaunchedEffect(pagerState.settledPage) {
+        val prev = lastSettledPage
+        if (pagerState.settledPage != prev) {
+            val dir = (pagerState.settledPage - prev).toFloat().sign
+            lastSettledPage = pagerState.settledPage
+            triggerNavBarJelly(directionSign = dir, strong = false)
+        }
+    }
+
     val pressProgress by animateFloatAsState(
         targetValue = if (isDragging) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f),
+        animationSpec = LiquidSprings.NavBarJelly,
         label = "nav_lens_press",
     )
 
@@ -826,18 +943,61 @@ private fun FloatingLiquidGlassNavBar(
             derivedStateOf {
                 val fraction = (dragPanelOffset.value / maxWidthPx).fastCoerceIn(-1f, 1f)
                 with(density) {
-                    5.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
+                    8.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
                 }
             }
         }
 
         val distToRest = abs(activeIndicatorPos - activeIndicatorPos.roundToInt())
-        val activeMotion = (pressProgress + (distToRest * 1.45f)).fastCoerceIn(0f, 1f)
+        val activeMotion = (pressProgress + (distToRest * 1.55f)).fastCoerceIn(0f, 1f)
+        val totalBarOffsetX = panelOffset + barTapNudgeX.value
+        val dragStretchBarX = 1f + (activeMotion * 0.032f)
+        val dragSquishBarY = 1f - (activeMotion * 0.045f)
 
-        // 1. 外层纯净无色液态玻璃底座
+        // 1. 外层纯净无色液态玻璃底座（支持底栏任意位置滑动 + 点击均触发 Q 弹果冻形变与回震）
+        val barPadPx = with(density) { 4.dp.toPx() }
         Row(
             modifier = Modifier
-                .graphicsLayer { translationX = panelOffset }
+                .pointerInput(tabWidthPx, barPadPx) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { startOffset ->
+                            isDragging = true
+                            val startPos = ((startOffset.x - barPadPx) / tabWidthPx - 0.5f)
+                                .coerceIn(0f, (tabCount - 1).toFloat())
+                            scope.launch { dragIndicatorPos.snapTo(startPos) }
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            triggerNavBarJelly(directionSign = 0f, strong = true)
+                            scope.launch {
+                                dragPanelOffset.animateTo(0f, LiquidSprings.NavBarJelly)
+                            }
+                        },
+                        onDragEnd = {
+                            val targetIdx = dragIndicatorPos.value.roundToInt().coerceIn(0, tabCount - 1)
+                            val dir = (dragPanelOffset.value).sign
+                            isDragging = false
+                            triggerNavBarJelly(directionSign = dir, strong = true)
+                            onSelectTab(tabs[targetIdx])
+                            scope.launch {
+                                dragPanelOffset.animateTo(0f, LiquidSprings.NavBarJelly)
+                            }
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            val next = (dragIndicatorPos.value + dragAmount / tabWidthPx)
+                                .coerceIn(0f, (tabCount - 1).toFloat())
+                            scope.launch {
+                                dragIndicatorPos.snapTo(next)
+                                dragPanelOffset.snapTo(dragPanelOffset.value + dragAmount)
+                            }
+                        },
+                    )
+                }
+                .graphicsLayer {
+                    translationX = totalBarOffsetX
+                    scaleX = barJellyScaleX.value * dragStretchBarX
+                    scaleY = barJellyScaleY.value * dragSquishBarY
+                }
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
@@ -859,9 +1019,9 @@ private fun FloatingLiquidGlassNavBar(
                         )
                     },
                     layerBlock = {
-                        val s = lerp(1f, 1f + 12.dp.toPx() / size.width.coerceAtLeast(1f), pressProgress)
+                        val s = lerp(1f, 1f + 14.dp.toPx() / size.width.coerceAtLeast(1f), pressProgress)
                         scaleX = s
-                        scaleY = s
+                        scaleY = lerp(1f, 0.94f, pressProgress)
                     },
                     onDrawSurface = { drawRect(containerColor) },
                 )
@@ -873,13 +1033,17 @@ private fun FloatingLiquidGlassNavBar(
             tabs.forEachIndexed { idx, tab ->
                 val selected = idx == activeTabIndex
                 val pulse = rememberJellyPulseScale(if (selected) activeTabIndex else -1)
-                val interaction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable(interactionSource = interaction, indication = null) {
+                        .jellyClickable(
+                            isGlassExpand = true,
+                            clipShape = CircleShape,
+                        ) {
+                            val dir = (idx - activeTabIndex).toFloat().sign
+                            triggerNavBarJelly(directionSign = dir, strong = true)
                             onSelectTab(tab)
                         },
                     contentAlignment = Alignment.Center,
@@ -911,13 +1075,17 @@ private fun FloatingLiquidGlassNavBar(
             }
         }
 
-        // 2. 高亮着色副本（供放大折射液滴采样）
+        // 2. 高亮着色副本（供放大折射液滴采样，同步外层 Q 弹形变）
         Row(
             modifier = Modifier
                 .clearAndSetSemantics {}
                 .alpha(0f)
                 .layerBackdrop(tabsBackdrop)
-                .graphicsLayer { translationX = panelOffset }
+                .graphicsLayer {
+                    translationX = totalBarOffsetX
+                    scaleX = barJellyScaleX.value * dragStretchBarX
+                    scaleY = barJellyScaleY.value * dragSquishBarY
+                }
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
@@ -940,7 +1108,7 @@ private fun FloatingLiquidGlassNavBar(
                 .graphicsLayer(colorFilter = ColorFilter.tint(cs.primary)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val magnifyScale = lerp(1f, 1.18f, activeMotion)
+            val magnifyScale = lerp(1f, 1.22f, activeMotion)
             tabs.forEach { tab ->
                 Box(
                     modifier = Modifier
@@ -973,59 +1141,29 @@ private fun FloatingLiquidGlassNavBar(
             }
         }
 
-        // 3. 悬浮滑动纯净无色真液态玻璃放大透镜液滴
+        // 3. 悬浮滑动纯净无色真液态玻璃放大透镜液滴（不拦截点击，滑动拉伸 + 落定 Q 弹果冻震动）
         Box(
             modifier = Modifier
                 .padding(horizontal = 4.dp)
                 .graphicsLayer {
-                    translationX = activeIndicatorPos * tabWidthPx + panelOffset
-                }
-                .pointerInput(tabWidthPx) {
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            isDragging = true
-                            scope.launch { dragIndicatorPos.snapTo(livePagePosition) }
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                            scope.launch {
-                                launch { dragPanelOffset.animateTo(0f, spring(1f, 300f)) }
-                            }
-                        },
-                        onDragEnd = {
-                            val targetIdx = dragIndicatorPos.value.roundToInt().coerceIn(0, tabCount - 1)
-                            isDragging = false
-                            onSelectTab(tabs[targetIdx])
-                            scope.launch {
-                                dragPanelOffset.animateTo(0f, spring(1f, 300f))
-                            }
-                        },
-                        onHorizontalDrag = { _, dragAmount ->
-                            val next = (dragIndicatorPos.value + dragAmount / tabWidthPx)
-                                .coerceIn(0f, (tabCount - 1).toFloat())
-                            scope.launch {
-                                dragIndicatorPos.snapTo(next)
-                                dragPanelOffset.snapTo(dragPanelOffset.value + dragAmount)
-                            }
-                        },
-                    )
+                    translationX = activeIndicatorPos * tabWidthPx + totalBarOffsetX
                 }
                 .drawBackdrop(
                     backdrop = combinedLensBackdrop,
                     shape = { CircleShape },
                     effects = {
-                        val lensStrength = lerp(0.55f, 1.0f, activeMotion)
+                        val lensStrength = lerp(0.58f, 1.0f, activeMotion)
                         lens(
-                            refractionHeight = 12.dp.toPx() * lensStrength,
-                            refractionAmount = 18.dp.toPx() * lensStrength,
+                            refractionHeight = 13.dp.toPx() * lensStrength,
+                            refractionAmount = 20.dp.toPx() * lensStrength,
                             depthEffect = true,
                             chromaticAberration = true,
                         )
                     },
-                    highlight = { Highlight.Default.copy(alpha = lerp(0.78f, 1.0f, activeMotion)) },
+                    highlight = { Highlight.Default.copy(alpha = lerp(0.80f, 1.0f, activeMotion)) },
                     shadow = {
                         Shadow(
-                            radius = lerp(10f, 20f, activeMotion).dp,
+                            radius = lerp(10f, 22f, activeMotion).dp,
                             color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.11f),
                             alpha = lerp(0.45f, 1.0f, activeMotion),
                         )
@@ -1034,10 +1172,10 @@ private fun FloatingLiquidGlassNavBar(
                         InnerShadow(radius = 8.dp * activeMotion, alpha = activeMotion)
                     },
                     layerBlock = {
-                        val popScale = lerp(1f, 1.24f, pressProgress)
-                        val velocityStretch = (distToRest * 0.28f).fastCoerceIn(0f, 0.22f)
-                        scaleX = popScale * (1f + velocityStretch)
-                        scaleY = popScale * (1f - velocityStretch * 0.35f)
+                        val popScale = lerp(1f, 1.26f, pressProgress)
+                        val velocityStretch = (distToRest * 0.36f).fastCoerceIn(0f, 0.28f)
+                        scaleX = popScale * (1f + velocityStretch) * dropletJellyScaleX.value
+                        scaleY = popScale * (1f - velocityStretch * 0.40f) * dropletJellyScaleY.value
                     },
                     onDrawSurface = {
                         drawRect(
