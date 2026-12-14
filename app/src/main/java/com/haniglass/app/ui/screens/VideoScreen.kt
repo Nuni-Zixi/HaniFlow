@@ -1,6 +1,8 @@
 package com.haniglass.app.ui.screens
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
@@ -14,8 +16,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -75,11 +81,14 @@ import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
+import com.haniglass.app.data.UserPlaylist
+import com.haniglass.app.data.VideoArtist
 import com.haniglass.app.data.VideoComment
 import com.haniglass.app.data.VideoDetail
 import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.data.VideoItem
 import com.haniglass.app.data.VideoStream
+import com.haniglass.app.data.WatchPlaylistOption
 import com.haniglass.app.player.Anime4KPluginManager
 import com.haniglass.app.player.MpvPlayerEngine
 import com.haniglass.app.player.PlayerState
@@ -87,6 +96,7 @@ import com.haniglass.app.player.rememberMovableMpvSurface
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
@@ -97,6 +107,7 @@ import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LiquidSprings
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.jellyClickable
 import com.haniglass.app.ui.glass.jellyClickable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -140,6 +151,7 @@ fun VideoScreen(
     downloader: VideoDownloader,
     onBack: () -> Unit,
     onOpenVideo: (String) -> Unit,
+    onOpenArtist: (VideoArtist, String) -> Unit = { _, _ -> },
     onSearchTag: (String) -> Unit,
     onOpenPluginSettings: () -> Unit,
 ) {
@@ -170,6 +182,33 @@ fun VideoScreen(
     var isLocked by remember { mutableStateOf(false) }
     var activeDrawer by remember { mutableStateOf(PlayerDrawer.NONE) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var showPlaylistDialog by remember { mutableStateOf(false) }
+    var descExpanded by remember(launchTarget) { mutableStateOf(false) }
+
+    // 官方互动状态（喜欢 / 稍后再看 / 关注作者 / 自定义播放列表）
+    var isLiked by remember(launchTarget) { mutableStateOf(false) }
+    var likeCount by remember(launchTarget) { mutableIntStateOf(0) }
+    var isWatchLater by remember(launchTarget) { mutableStateOf(false) }
+    var isSubscribed by remember(launchTarget) { mutableStateOf(false) }
+    var playlistOptions by remember(launchTarget) { mutableStateOf<List<WatchPlaylistOption>>(emptyList()) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var actionBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(detail) {
+        detail?.let { d ->
+            isLiked = d.isLiked
+            likeCount = d.likeCount
+            isWatchLater = d.isWatchLater
+            isSubscribed = d.artist?.isSubscribed == true
+            playlistOptions = d.userPlaylistsOnWatch
+        }
+    }
+
+    fun copyTitleToClipboard(title: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("video_title", title))
+        Toast.makeText(context, context.getString(R.string.toast_title_copied), Toast.LENGTH_SHORT).show()
+    }
 
     // 手势交互反馈（双击暂停/快进、长按倍速、左右拖进度、左亮度、右音量）
     var gestureHudText by remember { mutableStateOf<String?>(null) }
@@ -223,6 +262,7 @@ fun VideoScreen(
 
     BackHandler {
         when {
+            showPlaylistDialog -> showPlaylistDialog = false
             showDownloadDialog -> showDownloadDialog = false
             activeDrawer != PlayerDrawer.NONE -> activeDrawer = PlayerDrawer.NONE
             isFullscreen && !isLocalPlayback -> isFullscreen = false
@@ -503,18 +543,18 @@ fun VideoScreen(
                     }
                 }
 
-                // 缓冲指示器
-                if (playerState.isPreparing || playerState.isBuffering) {
+                // 仅在隐藏控制栏时居中显示极简透明缓冲指示器，绝不与暂停按钮重叠遮挡画面
+                if ((playerState.isPreparing || playerState.isBuffering) && !showControls) {
                     Box(modifier = Modifier.align(Alignment.Center)) {
-                        LiquidGlassCapsule(backdrop = null, tint = Color(0x990A0E16)) {
+                        PlayerGlassPill(onClick = null) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 CircularProgressIndicator(
-                                    color = cs.primary,
+                                    color = Color.White,
                                     strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
@@ -810,8 +850,15 @@ fun VideoScreen(
                                         elevated = false,
                                     ) {
                                         Column(modifier = Modifier.padding(16.dp)) {
+                                            // 可点击复制的视频标题 + 复制图标
+                                            val titleInteraction = remember { MutableInteractionSource() }
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(
+                                                        interactionSource = titleInteraction,
+                                                        indication = null,
+                                                    ) { copyTitleToClipboard(d.title) },
                                                 verticalAlignment = Alignment.Top,
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                             ) {
@@ -819,6 +866,7 @@ fun VideoScreen(
                                                     Text(
                                                         text = d.title,
                                                         style = MaterialTheme.typography.titleLarge,
+                                                        fontWeight = FontWeight.Bold,
                                                         color = cs.onSurface,
                                                     )
                                                     d.chineseTitle?.let { cn ->
@@ -832,38 +880,18 @@ fun VideoScreen(
                                                         }
                                                     }
                                                 }
-                                                Spacer(Modifier.width(8.dp))
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    if (activeStreams.isNotEmpty()) {
-                                                        LiquidGlassIconButton(
-                                                            icon = GlassIcons.Download,
-                                                            contentDescription = stringResource(R.string.action_download),
-                                                            backdrop = null,
-                                                            onClick = { showDownloadDialog = true },
-                                                        )
-                                                    }
-                                                    LiquidGlassIconButton(
-                                                        icon = if (isFav) GlassIcons.HeartFilled else GlassIcons.Heart,
-                                                        contentDescription = stringResource(R.string.library_favorites, favorites.size),
-                                                        highlighted = isFav,
-                                                        backdrop = null,
-                                                        onClick = {
-                                                            prefs.toggleFavorite(
-                                                                VideoItem(
-                                                                    videoCode = d.videoCode,
-                                                                    title = d.title,
-                                                                    coverUrl = d.coverUrl,
-                                                                    views = d.views.orEmpty(),
-                                                                    artist = d.artist?.name.orEmpty(),
-                                                                    uploadTime = d.uploadTime.orEmpty(),
-                                                                ),
-                                                            )
-                                                        },
-                                                    )
-                                                }
+                                                Spacer(Modifier.width(10.dp))
+                                                LiquidGlassIconButton(
+                                                    icon = GlassIcons.Copy,
+                                                    contentDescription = stringResource(R.string.action_copy_title),
+                                                    backdrop = null,
+                                                    size = 42.dp,
+                                                    iconSize = 19.dp,
+                                                    onClick = { copyTitleToClipboard(d.title) },
+                                                )
                                             }
 
-                                            Spacer(Modifier.height(10.dp))
+                                            Spacer(Modifier.height(8.dp))
                                             val viewsFormatted = d.views?.let { stringResource(R.string.video_views_fmt, it) }
                                             val metaLine = listOfNotNull(
                                                 viewsFormatted,
@@ -881,24 +909,167 @@ fun VideoScreen(
                                                 )
                                             }
 
-                                            Spacer(Modifier.height(12.dp))
+                                            // 标题下方视频简介（支持点击展开/收起）
+                                            d.introduction?.takeIf { it.isNotBlank() }?.let { intro ->
+                                                Spacer(Modifier.height(10.dp))
+                                                val descInteraction = remember { MutableInteractionSource() }
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(cs.surfaceVariant.copy(alpha = 0.42f))
+                                                        .clickable(
+                                                            interactionSource = descInteraction,
+                                                            indication = null,
+                                                        ) { descExpanded = !descExpanded }
+                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                ) {
+                                                    Text(
+                                                        text = intro,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = cs.onSurfaceVariant,
+                                                        maxLines = if (descExpanded) Int.MAX_VALUE else 3,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (intro.length > 72 || intro.contains('\n')) {
+                                                        Spacer(Modifier.height(4.dp))
+                                                        Text(
+                                                            text = stringResource(
+                                                                if (descExpanded) R.string.action_collapse_desc else R.string.action_expand_desc,
+                                                            ),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = cs.primary,
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            // 完整官方互动功能按钮栏：喜欢 / 稍后再看 / 加入播放列表 / 收藏 / 下载 / 超分 / 画质
+                                            Spacer(Modifier.height(14.dp))
                                             FlowRow(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
                                                 LiquidGlassChip(
-                                                    text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
-                                                    selected = pluginState.activePresetId != "off",
+                                                    text = if (likeCount > 0) {
+                                                        "${stringResource(if (isLiked) R.string.video_liked else R.string.video_like)} ($likeCount)"
+                                                    } else {
+                                                        stringResource(if (isLiked) R.string.video_liked else R.string.video_like)
+                                                    },
+                                                    selected = isLiked,
                                                     backdrop = null,
-                                                    leadingIcon = GlassIcons.Sparkles,
-                                                    onClick = { activeDrawer = PlayerDrawer.ANIME4K },
+                                                    leadingIcon = GlassIcons.ThumbUp,
+                                                    onClick = {
+                                                        if (actionBusy) return@LiquidGlassChip
+                                                        scope.launch {
+                                                            actionBusy = true
+                                                            network.toggleLikeVideo(d.videoCode, isLiked, d.csrfToken)
+                                                                .onSuccess { next ->
+                                                                    isLiked = next
+                                                                    likeCount = (likeCount + if (next) 1 else -1).coerceAtLeast(0)
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        context.getString(
+                                                                            if (next) R.string.toast_liked else R.string.toast_unliked,
+                                                                        ),
+                                                                        Toast.LENGTH_SHORT,
+                                                                    ).show()
+                                                                }
+                                                                .onFailure {
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        context.getString(R.string.toast_login_required),
+                                                                        Toast.LENGTH_SHORT,
+                                                                    ).show()
+                                                                }
+                                                            actionBusy = false
+                                                        }
+                                                    },
                                                 )
+
                                                 LiquidGlassChip(
-                                                    text = selectedStream?.quality ?: stringResource(R.string.player_quality),
-                                                    selected = false,
+                                                    text = stringResource(
+                                                        if (isWatchLater) R.string.video_watch_later_added else R.string.video_watch_later,
+                                                    ),
+                                                    selected = isWatchLater,
                                                     backdrop = null,
-                                                    onClick = { activeDrawer = PlayerDrawer.QUALITY },
+                                                    leadingIcon = GlassIcons.WatchLater,
+                                                    onClick = {
+                                                        if (actionBusy) return@LiquidGlassChip
+                                                        scope.launch {
+                                                            actionBusy = true
+                                                            network.toggleSaveToList(d.videoCode, "WL", !isWatchLater, d.csrfToken)
+                                                                .onSuccess { next ->
+                                                                    isWatchLater = next
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        context.getString(
+                                                                            if (next) R.string.toast_watch_later_added else R.string.toast_watch_later_removed,
+                                                                        ),
+                                                                        Toast.LENGTH_SHORT,
+                                                                    ).show()
+                                                                }
+                                                                .onFailure {
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        context.getString(R.string.toast_login_required),
+                                                                        Toast.LENGTH_SHORT,
+                                                                    ).show()
+                                                                }
+                                                            actionBusy = false
+                                                        }
+                                                    },
                                                 )
+
+                                                LiquidGlassChip(
+                                                    text = stringResource(R.string.video_add_playlist),
+                                                    selected = playlistOptions.any { it.isChecked },
+                                                    backdrop = null,
+                                                    leadingIcon = GlassIcons.Playlist,
+                                                    onClick = {
+                                                        val uid = prefs.userProfile.value?.userId
+                                                        if (uid == null) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                context.getString(R.string.toast_login_required),
+                                                                Toast.LENGTH_SHORT,
+                                                            ).show()
+                                                        } else {
+                                                            showPlaylistDialog = true
+                                                            if (playlistOptions.isEmpty()) {
+                                                                scope.launch {
+                                                                    network.fetchUserPlaylists(uid).onSuccess { pls ->
+                                                                        playlistOptions = pls.map {
+                                                                            WatchPlaylistOption(it.listCode, it.title, false)
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                )
+
+                                                LiquidGlassChip(
+                                                    text = stringResource(
+                                                        if (isFav) R.string.video_favorited else R.string.video_favorite,
+                                                    ),
+                                                    selected = isFav,
+                                                    backdrop = null,
+                                                    leadingIcon = if (isFav) GlassIcons.HeartFilled else GlassIcons.Heart,
+                                                    onClick = {
+                                                        prefs.toggleFavorite(
+                                                            VideoItem(
+                                                                videoCode = d.videoCode,
+                                                                title = d.title,
+                                                                coverUrl = d.coverUrl,
+                                                                views = d.views.orEmpty(),
+                                                                artist = d.artist?.name.orEmpty(),
+                                                                uploadTime = d.uploadTime.orEmpty(),
+                                                            ),
+                                                        )
+                                                    },
+                                                )
+
                                                 if (activeStreams.isNotEmpty()) {
                                                     LiquidGlassChip(
                                                         text = stringResource(R.string.action_download),
@@ -908,6 +1079,21 @@ fun VideoScreen(
                                                         onClick = { showDownloadDialog = true },
                                                     )
                                                 }
+
+                                                LiquidGlassChip(
+                                                    text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
+                                                    selected = pluginState.activePresetId != "off",
+                                                    backdrop = null,
+                                                    leadingIcon = GlassIcons.Sparkles,
+                                                    onClick = { activeDrawer = PlayerDrawer.ANIME4K },
+                                                )
+
+                                                LiquidGlassChip(
+                                                    text = selectedStream?.quality ?: stringResource(R.string.player_quality),
+                                                    selected = false,
+                                                    backdrop = null,
+                                                    onClick = { activeDrawer = PlayerDrawer.QUALITY },
+                                                )
                                             }
 
                                             if (d.versions.size > 1) {
@@ -931,44 +1117,101 @@ fun VideoScreen(
                                                 }
                                             }
 
+                                            // 作者栏：点击进入作者主页查看全部稿件 + 右侧关注作者按钮
                                             d.artist?.let { artist ->
-                                                Spacer(Modifier.height(12.dp))
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    if (artist.avatarUrl.isNotBlank()) {
-                                                        AsyncImage(
-                                                            model = artist.avatarUrl,
-                                                            contentDescription = artist.name,
-                                                            contentScale = ContentScale.Crop,
-                                                            modifier = Modifier
-                                                                .size(34.dp)
-                                                                .clip(CircleShape),
-                                                        )
-                                                        Spacer(Modifier.width(10.dp))
-                                                    }
-                                                    Column {
-                                                        Text(
-                                                            text = artist.name,
-                                                            style = MaterialTheme.typography.titleMedium,
-                                                            color = cs.onSurface,
-                                                        )
-                                                        if (artist.genre.isNotBlank()) {
-                                                            Text(
-                                                                text = artist.genre,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = cs.onSurfaceVariant,
+                                                Spacer(Modifier.height(14.dp))
+                                                val artistRowShape = RoundedCornerShape(18.dp)
+                                                LiquidGlassSurface(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .jellyClickable(isGlassExpand = false, clipShape = artistRowShape) {
+                                                            onOpenArtist(artist.copy(isSubscribed = isSubscribed), d.csrfToken)
+                                                        },
+                                                    shape = artistRowShape,
+                                                    backdrop = null,
+                                                    elevated = false,
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.weight(1f),
+                                                        ) {
+                                                            CrispUserAvatar(
+                                                                avatarUrl = artist.avatarUrl,
+                                                                contentDescription = artist.name,
+                                                                size = 44.dp,
                                                             )
+                                                            Spacer(Modifier.width(10.dp))
+                                                            Column {
+                                                                Text(
+                                                                    text = artist.name,
+                                                                    style = MaterialTheme.typography.titleMedium,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = cs.onSurface,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                                Text(
+                                                                    text = listOfNotNull(
+                                                                        artist.genre.takeIf { it.isNotBlank() },
+                                                                        stringResource(R.string.artist_view_home),
+                                                                    ).joinToString("  •  "),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = cs.primary,
+                                                                )
+                                                            }
                                                         }
+
+                                                        Spacer(Modifier.width(8.dp))
+                                                        LiquidGlassChip(
+                                                            text = stringResource(
+                                                                if (isSubscribed) R.string.video_subscribed else R.string.video_subscribe,
+                                                            ),
+                                                            selected = isSubscribed,
+                                                            backdrop = null,
+                                                            leadingIcon = GlassIcons.Follow,
+                                                            onClick = {
+                                                                if (actionBusy) return@LiquidGlassChip
+                                                                if (artist.artistId.isBlank()) {
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        context.getString(R.string.toast_login_required),
+                                                                        Toast.LENGTH_SHORT,
+                                                                    ).show()
+                                                                    return@LiquidGlassChip
+                                                                }
+                                                                scope.launch {
+                                                                    actionBusy = true
+                                                                    network.toggleSubscribeArtist(artist.artistId, isSubscribed, d.csrfToken)
+                                                                        .onSuccess { next ->
+                                                                            isSubscribed = next
+                                                                            Toast.makeText(
+                                                                                context,
+                                                                                context.getString(
+                                                                                    if (next) R.string.toast_subscribed else R.string.toast_unsubscribed,
+                                                                                ),
+                                                                                Toast.LENGTH_SHORT,
+                                                                            ).show()
+                                                                        }
+                                                                        .onFailure {
+                                                                            Toast.makeText(
+                                                                                context,
+                                                                                context.getString(R.string.toast_login_required),
+                                                                                Toast.LENGTH_SHORT,
+                                                                            ).show()
+                                                                        }
+                                                                    actionBusy = false
+                                                                }
+                                                            },
+                                                        )
                                                     }
                                                 }
-                                            }
-
-                                            d.introduction?.let { intro ->
-                                                Spacer(Modifier.height(10.dp))
-                                                Text(
-                                                    text = intro,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = cs.onSurfaceVariant,
-                                                )
                                             }
 
                                             if (d.tags.isNotEmpty()) {
@@ -1188,6 +1431,119 @@ fun VideoScreen(
         }
     }
 
+    // 加入官方播放列表液态玻璃弹窗
+    if (showPlaylistDialog && detail != null) {
+        val d = detail!!
+        LiquidGlassDialog(
+            onDismissRequest = { showPlaylistDialog = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.video_add_playlist),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (playlistOptions.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.library_online_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    } else {
+                        playlistOptions.forEach { pl ->
+                            LiquidGlassChip(
+                                text = pl.title,
+                                selected = pl.isChecked,
+                                backdrop = null,
+                                leadingIcon = if (pl.isChecked) GlassIcons.Check else GlassIcons.Playlist,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    val nextChecked = !pl.isChecked
+                                    scope.launch {
+                                        network.toggleSaveToList(d.videoCode, pl.listCode, nextChecked, d.csrfToken)
+                                            .onSuccess {
+                                                playlistOptions = playlistOptions.map {
+                                                    if (it.listCode == pl.listCode) it.copy(isChecked = nextChecked) else it
+                                                }
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(
+                                                        if (nextChecked) R.string.toast_playlist_added else R.string.toast_playlist_removed,
+                                                    ),
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                            .onFailure {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.toast_login_required),
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = newPlaylistName,
+                            onValueChange = { newPlaylistName = it },
+                            placeholder = { Text(stringResource(R.string.playlist_create_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        LiquidGlassIconButton(
+                            icon = GlassIcons.Add,
+                            contentDescription = stringResource(R.string.playlist_create_btn),
+                            backdrop = null,
+                            size = 46.dp,
+                            highlighted = true,
+                            onClick = {
+                                val title = newPlaylistName.trim()
+                                if (title.isBlank()) return@LiquidGlassIconButton
+                                scope.launch {
+                                    network.createPlaylistAndAdd(d.videoCode, title, d.csrfToken)
+                                        .onSuccess {
+                                            newPlaylistName = ""
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.toast_playlist_created),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                            showPlaylistDialog = false
+                                        }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.toast_login_required),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                }
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_close),
+                    primary = true,
+                    onClick = { showPlaylistDialog = false },
+                )
+            },
+        )
+    }
+
     // 分辨率选择液态玻璃下载弹窗
     if (showDownloadDialog && detail != null) {
         val d = detail!!
@@ -1248,6 +1604,10 @@ fun VideoScreen(
     }
 }
 
+/**
+ * 极简超通透播放器 HUD：
+ * 全部控件采用轻盈通透的无雾化暗透玻璃（不泛白、不遮挡视频画面），且缓冲圈集成在中央播放钮内零重叠。
+ */
 @Composable
 private fun PlayerLiquidGlassHud(
     title: String,
@@ -1283,22 +1643,21 @@ private fun PlayerLiquidGlassHud(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0.0f to Color(0x99000000),
-                    0.28f to Color.Transparent,
-                    0.70f to Color.Transparent,
-                    1.0f to Color(0xB3000000),
+                    0.0f to Color(0x52000000),
+                    0.22f to Color.Transparent,
+                    0.76f to Color.Transparent,
+                    1.0f to Color(0x66000000),
                 ),
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (isLocked) {
-            LiquidGlassIconButton(
+            PlayerGlassCircleButton(
                 icon = GlassIcons.Lock,
                 contentDescription = "Unlock",
                 onClick = onToggleLock,
-                backdrop = null,
-                highlighted = true,
-                forceDarkSurface = true,
+                size = 42.dp,
+                tint = cs.primary,
                 modifier = Modifier.align(Alignment.CenterStart),
             )
             return@Box
@@ -1315,13 +1674,11 @@ private fun PlayerLiquidGlassHud(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LiquidGlassIconButton(
+                PlayerGlassCircleButton(
                     icon = GlassIcons.Back,
                     contentDescription = stringResource(R.string.action_back),
                     onClick = onBack,
-                    backdrop = null,
-                    size = 34.dp,
-                    forceDarkSurface = true,
+                    size = 38.dp,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -1336,20 +1693,18 @@ private fun PlayerLiquidGlassHud(
             Spacer(Modifier.width(8.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LiquidGlassCapsule(
+                PlayerGlassPill(
+                    highlighted = injectedCount > 0,
                     onClick = onOpenAnime4K,
-                    backdrop = null,
-                    elevated = injectedCount > 0,
-                    tint = if (injectedCount > 0) cs.primary.copy(alpha = 0.55f) else Color(0x880C1018),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = GlassIcons.Sparkles,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = if (injectedCount > 0) cs.primary else Color.White,
                             modifier = Modifier.size(13.dp),
                         )
                         Spacer(Modifier.width(4.dp))
@@ -1361,29 +1716,21 @@ private fun PlayerLiquidGlassHud(
                     }
                 }
 
-                LiquidGlassCapsule(
-                    onClick = onOpenQuality,
-                    backdrop = null,
-                    tint = Color(0x880C1018),
-                ) {
+                PlayerGlassPill(onClick = onOpenQuality) {
                     Text(
                         text = activeQuality,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                     )
                 }
 
-                LiquidGlassCapsule(
-                    onClick = onOpenSpeed,
-                    backdrop = null,
-                    tint = Color(0x880C1018),
-                ) {
+                PlayerGlassPill(onClick = onOpenSpeed) {
                     Text(
                         text = "${playerState.speed}x",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -1391,59 +1738,69 @@ private fun PlayerLiquidGlassHud(
 
         Row(
             modifier = Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LiquidGlassIconButton(
+            PlayerGlassCircleButton(
                 icon = GlassIcons.Replay10,
                 contentDescription = "-10s",
                 onClick = { onSeekRelative(-10_000L) },
-                backdrop = null,
-                size = 42.dp,
-                forceDarkSurface = true,
+                size = 44.dp,
             )
-            LiquidGlassIconButton(
-                icon = if (playerState.isPlaying) GlassIcons.Pause else GlassIcons.Play,
-                contentDescription = "Play/Pause",
-                onClick = onTogglePlay,
-                backdrop = null,
-                size = 54.dp,
-                highlighted = true,
-                forceDarkSurface = true,
-            )
-            LiquidGlassIconButton(
+
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onTogglePlay)
+                    .clip(CircleShape)
+                    .background(Color(0x2E000000))
+                    .border(0.9.dp, Color.White.copy(alpha = 0.34f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (playerState.isPreparing || playerState.isBuffering) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.2.dp,
+                        modifier = Modifier.size(24.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (playerState.isPlaying) GlassIcons.Pause else GlassIcons.Play,
+                        contentDescription = "Play/Pause",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+
+            PlayerGlassCircleButton(
                 icon = GlassIcons.Forward10,
                 contentDescription = "+10s",
                 onClick = { onSeekRelative(10_000L) },
-                backdrop = null,
-                size = 42.dp,
-                forceDarkSurface = true,
+                size = 44.dp,
             )
         }
 
         if (isFullscreen) {
-            LiquidGlassIconButton(
+            PlayerGlassCircleButton(
                 icon = GlassIcons.Unlock,
                 contentDescription = "Lock",
                 onClick = onToggleLock,
-                backdrop = null,
-                size = 36.dp,
-                forceDarkSurface = true,
+                size = 38.dp,
                 modifier = Modifier.align(Alignment.CenterStart),
             )
         }
 
-        LiquidGlassCapsule(
+        PlayerGlassPill(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter),
-            backdrop = null,
-            tint = Color(0x990C1018),
+            onClick = null,
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -1463,31 +1820,86 @@ private fun PlayerLiquidGlassHud(
                     },
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor = cs.primary,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                        activeTrackColor = Color.White.copy(alpha = 0.92f),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
                     ),
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 6.dp)
-                        .height(28.dp),
+                        .height(26.dp),
                 )
                 Text(
                     text = formatTimeMs(playerState.durationMs),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.80f),
+                    color = Color.White.copy(alpha = 0.85f),
                 )
                 Spacer(Modifier.width(8.dp))
-                LiquidGlassIconButton(
+                PlayerGlassCircleButton(
                     icon = if (isFullscreen) GlassIcons.FullscreenExit else GlassIcons.Fullscreen,
                     contentDescription = "Fullscreen",
                     onClick = onToggleFullscreen,
-                    backdrop = null,
-                    size = 32.dp,
-                    forceDarkSurface = true,
+                    size = 34.dp,
+                    iconSize = 18.dp,
                 )
             }
         }
     }
+}
+
+@Composable
+private fun PlayerGlassCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp = 42.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 21.dp,
+    tint: Color = Color.White,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick)
+            .clip(CircleShape)
+            .background(Color(0x28000000))
+            .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+private fun PlayerGlassPill(
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val clickMod = if (onClick != null) {
+        Modifier.jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick)
+    } else {
+        Modifier
+    }
+    Box(
+        modifier = modifier
+            .then(clickMod)
+            .clip(CircleShape)
+            .background(Color(0x28000000))
+            .border(
+                width = 0.8.dp,
+                color = if (highlighted) cs.primary.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.28f),
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
 }
 
 private fun formatTimeMs(ms: Long): String {

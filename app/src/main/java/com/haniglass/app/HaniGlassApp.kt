@@ -44,6 +44,9 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
         appScope.launch {
             anime4kManager.ensureAssetsExtracted()
         }
+        appScope.launch {
+            network.refreshCurrentCountry()
+        }
         MpvPlayerEngine.initGlobalMpv(this)
     }
 

@@ -1,5 +1,6 @@
 package com.haniglass.app.ui.glass
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -40,12 +43,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -608,6 +613,89 @@ fun <T> LiquidGlassDropdownRow(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 高清锐利圆形用户头像组件：
+ * - 默认完全无雾化、无模糊、不经过 Backdrop 覆盖层（彻底解决片库右上角头像发雾发糊问题）；
+ * - 当开启隐私设置「模糊头像」([blurred] == true) 时，统一在全应用所有头像处生效柔焦模糊保护。
+ */
+@Composable
+fun CrispUserAvatar(
+    avatarUrl: String?,
+    contentDescription: String?,
+    size: Dp = 48.dp,
+    blurred: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
+    val clickMod = if (onClick != null) {
+        Modifier.jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick)
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .then(clickMod)
+            .shadow(
+                elevation = 5.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.12f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.12f),
+            )
+            .clip(CircleShape)
+            .background(if (isDark) Color(0xFF1A1D24) else Color.White)
+            .border(
+                width = 1.4.dp,
+                color = if (!avatarUrl.isNullOrBlank()) cs.primary.copy(alpha = 0.50f)
+                else if (isDark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.10f),
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!avatarUrl.isNullOrBlank()) {
+            val blurMod = if (blurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier.blur(12.dp)
+            } else {
+                Modifier
+            }
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .then(blurMod),
+            )
+            if (blurred && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(if (isDark) Color(0xCC121418) else Color(0xCCF2F4F8)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = GlassIcons.EyeOff,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(size * 0.42f),
+                    )
+                }
+            }
+        } else {
+            Icon(
+                imageVector = GlassIcons.Account,
+                contentDescription = contentDescription,
+                tint = cs.primary,
+                modifier = Modifier.size(size * 0.50f),
+            )
         }
     }
 }

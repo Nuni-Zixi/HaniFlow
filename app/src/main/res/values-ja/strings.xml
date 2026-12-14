@@ -241,4 +241,50 @@
     <string name="cons_a4k_hq">非常に高い GPU 演算負荷により電池消費と発熱が急増します。ハイエンド SoC 向けです。</string>
     <string name="pros_a4k_custom">内蔵および外部インポートした .glsl シェーダーを自由な順序で組み合わせられます。</string>
     <string name="cons_a4k_custom">負荷と安定性は有効化したシェーダー次第となり、非対応シェーダーではコマ落ちや失敗が起きる場合があります。</string>
+
+    <!-- JavChu ジャンル・プライバシー・国表示・動画アクション・投稿者ページ -->
+    <string name="genre_jav_jp">日本AV</string>
+    <string name="genre_jav_amateur">素人</string>
+    <string name="genre_jav_uncensored">HD無修正</string>
+    <string name="genre_jav_ai_decensor">AI復元</string>
+    <string name="genre_jav_cn">中華AV</string>
+    <string name="genre_jav_cn_amateur">中華素人</string>
+
+    <string name="privacy_hide_id">IDを隠す</string>
+    <string name="privacy_blur_avatar">アイコンぼかし</string>
+    <string name="privacy_id_hidden">UID: ****（非表示）</string>
+    <string name="privacy_country_hidden">国/地域：非表示</string>
+    <string name="account_country_fmt">国/地域：%1$s</string>
+
+    <string name="action_copy_title">タイトルをコピー</string>
+    <string name="toast_title_copied">タイトルをコピーしました</string>
+    <string name="action_expand_desc">概要を開く</string>
+    <string name="action_collapse_desc">概要を閉じる</string>
+
+    <string name="video_like">いいね</string>
+    <string name="video_liked">いいね済み</string>
+    <string name="video_watch_later">後で見る</string>
+    <string name="video_watch_later_added">後で見る追加済み</string>
+    <string name="video_add_playlist">プレイリスト追加</string>
+    <string name="video_favorite">お気に入り</string>
+    <string name="video_favorited">登録済み</string>
+    <string name="video_subscribe">フォロー</string>
+    <string name="video_subscribed">フォロー中</string>
+
+    <string name="toast_liked">いいねに追加しました</string>
+    <string name="toast_unliked">いいねを解除しました</string>
+    <string name="toast_watch_later_added">後で見るに追加しました</string>
+    <string name="toast_watch_later_removed">後で見るから削除しました</string>
+    <string name="toast_playlist_added">プレイリストに追加しました</string>
+    <string name="toast_playlist_removed">プレイリストから削除しました</string>
+    <string name="toast_playlist_created">プレイリストを作成して追加しました</string>
+    <string name="toast_subscribed">投稿者をフォローしました</string>
+    <string name="toast_unsubscribed">フォローを解除しました</string>
+    <string name="toast_login_required">先に公式アカウントへログインしてください</string>
+
+    <string name="playlist_create_hint">新しいプレイリスト名</string>
+    <string name="playlist_create_btn">作成</string>
+    <string name="loading_artist">投稿者の動画を読み込み中…</string>
+    <string name="artist_videos_count">全 %1$d 件</string>
+    <string name="artist_view_home">投稿者ページを見る ›</string>
 </resources>

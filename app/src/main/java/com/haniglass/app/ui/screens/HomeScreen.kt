@@ -55,6 +55,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
+import com.haniglass.app.data.HanimeMirrors
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PageCacheStore
 import com.haniglass.app.data.UserProfile
@@ -63,6 +64,7 @@ import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
 import com.haniglass.app.ui.components.GlassVideoCard
 import com.haniglass.app.ui.components.HeroGlassBanner
+import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
@@ -88,6 +90,15 @@ private val QUICK_GENRE_RES = listOf(
     "Cosplay" to R.string.genre_cosplay,
 )
 
+private val JAVCHU_QUICK_GENRE_RES = listOf(
+    "日本AV" to R.string.genre_jav_jp,
+    "素人業餘" to R.string.genre_jav_amateur,
+    "高清無碼" to R.string.genre_jav_uncensored,
+    "AI解碼" to R.string.genre_jav_ai_decensor,
+    "國產AV" to R.string.genre_jav_cn,
+    "國產素人" to R.string.genre_jav_cn_amateur,
+)
+
 @Composable
 fun HomeScreen(
     network: HanimeNetwork,
@@ -107,6 +118,10 @@ fun HomeScreen(
     val density = LocalDensity.current
     val pageBackdrop = rememberLayerBackdrop()
     val storageSettings by prefs.storageSettings.collectAsState()
+    val networkSettings by prefs.networkSettings.collectAsState()
+    val privacySettings by prefs.privacySettings.collectAsState()
+    val isJavchu = HanimeMirrors.isJavchu(networkSettings.baseUrl)
+    val quickGenres = if (isJavchu) JAVCHU_QUICK_GENRE_RES else QUICK_GENRE_RES
     val cachedHome by pageCache.homeData.collectAsState()
 
     // 复用上次离开主页时的滚动位置，退出视频返回零抖动、零重载
@@ -176,7 +191,7 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(networkSettings.baseUrl) {
         loadHome(force = false)
     }
 
@@ -263,6 +278,8 @@ fun HomeScreen(
             HomeFloatingGlassTopBar(
                 backdrop = pageBackdrop,
                 userProfile = userProfile,
+                blurAvatar = privacySettings.blurAvatar,
+                isJavchu = isJavchu,
                 activeAnime4KBadge = activeAnime4KBadge,
                 onOpenDrawer = onOpenDrawer,
                 onRefresh = { loadHome(force = true) },
@@ -291,7 +308,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    items(QUICK_GENRE_RES, key = { it.first }) { (genreParam, labelRes) ->
+                    items(quickGenres, key = { it.first }) { (genreParam, labelRes) ->
                         LiquidGlassChip(
                             text = stringResource(labelRes),
                             selected = false,
@@ -307,12 +324,14 @@ fun HomeScreen(
 
 /**
  * 分离式无色真液态玻璃顶栏：
- * 左上角圆形头像（点击打开侧边栏） | 独立软件名胶囊 | 独立 A4K 状态胶囊 | 右侧独立圆形搜索与刷新按钮
+ * 左上角高清圆形头像（无雾化，受隐私模糊开关同步控制） | 独立软件名胶囊 | 右侧独立圆形搜索与刷新按钮
  */
 @Composable
 private fun HomeFloatingGlassTopBar(
     backdrop: Backdrop,
     userProfile: UserProfile?,
+    blurAvatar: Boolean,
+    isJavchu: Boolean,
     activeAnime4KBadge: String,
     onOpenDrawer: () -> Unit,
     onRefresh: () -> Unit,
@@ -330,40 +349,14 @@ private fun HomeFloatingGlassTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 1. 左上角独立圆形头像玻璃岛（点击打开侧边栏）
-            LiquidGlassSurface(
-                modifier = Modifier
-                    .size(48.dp)
-                    .jellyClickable(isGlassExpand = true, onClick = onOpenDrawer),
-                shape = CircleShape,
-                backdrop = backdrop,
-                elevated = true,
-                refractionHeight = 12.dp,
-                refractionAmount = 20.dp,
-                blurRadius = 6.dp,
-            ) {
-                if (userProfile != null && userProfile.avatarUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = userProfile.avatarUrl,
-                        contentDescription = userProfile.username,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .border(1.dp, cs.primary.copy(alpha = 0.45f), CircleShape),
-                    )
-                } else {
-                    Icon(
-                        imageVector = GlassIcons.Account,
-                        contentDescription = stringResource(R.string.action_open_drawer),
-                        tint = cs.primary,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(23.dp),
-                    )
-                }
-            }
+            // 1. 左上角独立高清圆形头像（点击打开侧边栏）
+            CrispUserAvatar(
+                avatarUrl = userProfile?.avatarUrl,
+                contentDescription = userProfile?.username ?: stringResource(R.string.action_open_drawer),
+                size = 48.dp,
+                blurred = blurAvatar,
+                onClick = onOpenDrawer,
+            )
 
             // 2. 独立分离式软件名胶囊
             LiquidGlassCapsule(
@@ -381,7 +374,7 @@ private fun HomeFloatingGlassTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.app_name),
+                        text = if (isJavchu) "${stringResource(R.string.app_name)} · JavChu" else stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = cs.onSurface,

@@ -87,9 +87,12 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
+import com.haniglass.app.data.HanimeMirrors
 import com.haniglass.app.data.SearchFilter
 import com.haniglass.app.data.UserProfile
+import com.haniglass.app.data.VideoArtist
 import com.haniglass.app.ui.LoginActivity
+import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.HaniGlassTheme
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
@@ -102,6 +105,7 @@ import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.ThemeMode
 import com.haniglass.app.ui.glass.jellyClickable
 import com.haniglass.app.ui.glass.rememberJellyPulseScale
+import com.haniglass.app.ui.screens.ArtistScreen
 import com.haniglass.app.ui.screens.HomeScreen
 import com.haniglass.app.ui.screens.LibraryScreen
 import com.haniglass.app.ui.screens.LibraryTabs
@@ -159,6 +163,9 @@ class MainActivity : ComponentActivity() {
             val glassConfig by app.prefs.glassConfig.collectAsState()
             val pluginState by app.anime4kManager.state.collectAsState()
             val userProfile by app.prefs.userProfile.collectAsState()
+            val privacySettings by app.prefs.privacySettings.collectAsState()
+            val networkSettings by app.prefs.networkSettings.collectAsState()
+            val currentCountry by app.network.currentCountry.collectAsState()
 
             HaniGlassTheme(config = glassConfig) {
                 val isDark = LocalIsDarkTheme.current
@@ -180,6 +187,7 @@ class MainActivity : ComponentActivity() {
 
                 val videoBackStack = remember { mutableStateListOf<VideoLaunchTarget>() }
                 val activeVideo = videoBackStack.lastOrNull()
+                var activeArtist by remember { mutableStateOf<Pair<VideoArtist, String>?>(null) }
 
                 fun navigateToTab(tab: MainTab) {
                     scope.launch {
@@ -194,7 +202,9 @@ class MainActivity : ComponentActivity() {
                     navigateToTab(MainTab.LIBRARY)
                 }
 
-                if (activeVideo == null && drawerState.isOpen) {
+                if (activeArtist != null) {
+                    BackHandler { activeArtist = null }
+                } else if (activeVideo == null && drawerState.isOpen) {
                     BackHandler { scope.launch { drawerState.close() } }
                 } else if (activeVideo == null && pagerState.currentPage != 0) {
                     BackHandler { navigateToTab(MainTab.HOME) }
@@ -205,10 +215,14 @@ class MainActivity : ComponentActivity() {
 
                 ModalNavigationDrawer(
                     drawerState = drawerState,
-                    gesturesEnabled = activeVideo == null && pagerState.currentPage == 0,
+                    gesturesEnabled = activeArtist == null && activeVideo == null && pagerState.currentPage == 0,
                     drawerContent = {
                         SideProfileDrawerSheet(
                             userProfile = userProfile,
+                            hideUserId = privacySettings.hideUserId,
+                            blurAvatar = privacySettings.blurAvatar,
+                            currentCountry = currentCountry,
+                            isJavchu = HanimeMirrors.isJavchu(networkSettings.baseUrl),
                             isDark = isDark,
                             onLoginClick = {
                                 scope.launch { drawerState.close() }
@@ -219,6 +233,20 @@ class MainActivity : ComponentActivity() {
                             },
                             onLogoutClick = {
                                 app.network.clearSessionCookies()
+                            },
+                            onToggleHideId = {
+                                app.prefs.updatePrivacySettings { it.copy(hideUserId = !it.hideUserId) }
+                            },
+                            onToggleBlurAvatar = {
+                                app.prefs.updatePrivacySettings { it.copy(blurAvatar = !it.blurAvatar) }
+                            },
+                            onSwitchSite = { javchu ->
+                                val nextUrl = if (javchu) HanimeMirrors.JAVCHU_URL else HanimeMirrors.URLS.first()
+                                if (networkSettings.baseUrl != nextUrl) {
+                                    app.pageCache.clearAll()
+                                    app.prefs.updateNetworkSettings { it.copy(baseUrl = nextUrl) }
+                                }
+                                scope.launch { drawerState.close() }
                             },
                             onOpenHistory = { openLibrarySection(LibraryTabs.HISTORY) },
                             onOpenFavorites = {
@@ -238,19 +266,25 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         AnimatedContent(
-                            targetState = activeVideo,
+                            targetState = activeArtist to activeVideo,
                             transitionSpec = {
-                                if (targetState != null) {
-                                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.95f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
-                                        fadeOut(tween(150))
-                                } else {
-                                    fadeIn(tween(180)) togetherWith
-                                        (fadeOut(tween(150)) + scaleOut(targetScale = 0.95f, animationSpec = tween(150)))
-                                }
+                                (fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
+                                    fadeOut(tween(140))
                             },
-                            label = "root_video_transition",
-                        ) { target ->
-                            if (target != null) {
+                            label = "root_screen_transition",
+                        ) { (artistEntry, target) ->
+                            if (artistEntry != null) {
+                                ArtistScreen(
+                                    artist = artistEntry.first,
+                                    csrfToken = artistEntry.second,
+                                    network = app.network,
+                                    onBack = { activeArtist = null },
+                                    onOpenVideo = { nextCode ->
+                                        activeArtist = null
+                                        videoBackStack.add(VideoLaunchTarget(videoCode = nextCode))
+                                    },
+                                )
+                            } else if (target != null) {
                                 VideoScreen(
                                     launchTarget = target,
                                     network = app.network,
@@ -266,6 +300,9 @@ class MainActivity : ComponentActivity() {
                                         if (nextCode != target.videoCode) {
                                             videoBackStack.add(VideoLaunchTarget(videoCode = nextCode))
                                         }
+                                    },
+                                    onOpenArtist = { artist, csrf ->
+                                        activeArtist = artist to csrf
                                     },
                                     onSearchTag = { tag ->
                                         videoBackStack.clear()
@@ -396,9 +433,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SideProfileDrawerSheet(
     userProfile: UserProfile?,
+    hideUserId: Boolean,
+    blurAvatar: Boolean,
+    currentCountry: String,
+    isJavchu: Boolean,
     isDark: Boolean,
     onLoginClick: () -> Unit,
     onLogoutClick: () -> Unit,
+    onToggleHideId: () -> Unit,
+    onToggleBlurAvatar: () -> Unit,
+    onSwitchSite: (Boolean) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenLikes: () -> Unit,
@@ -423,38 +467,20 @@ private fun SideProfileDrawerSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
-            // 居中官方头像与账号信息
+            // 居中高清官方头像 + 账号信息 + 当前国家 + 隐私保护
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.85f))
-                        .border(1.5.dp, cs.primary.copy(alpha = 0.45f), CircleShape)
-                        .jellyClickable(isGlassExpand = true, onClick = onLoginClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (userProfile != null && userProfile.avatarUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = userProfile.avatarUrl,
-                            contentDescription = userProfile.username,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = GlassIcons.Account,
-                            contentDescription = null,
-                            tint = cs.primary,
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-                }
+                CrispUserAvatar(
+                    avatarUrl = userProfile?.avatarUrl,
+                    contentDescription = userProfile?.username,
+                    size = 72.dp,
+                    blurred = blurAvatar,
+                    onClick = onLoginClick,
+                )
 
                 Spacer(Modifier.height(10.dp))
 
@@ -467,31 +493,90 @@ private fun SideProfileDrawerSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
+                val idLine = when {
+                    userProfile == null -> stringResource(R.string.account_sign_in_hint)
+                    hideUserId -> stringResource(R.string.privacy_id_hidden)
+                    else -> stringResource(R.string.account_id_fmt, userProfile.userId)
+                }
                 Text(
-                    text = userProfile?.let { stringResource(R.string.account_id_fmt, it.userId) }
-                        ?: stringResource(R.string.account_sign_in_hint),
+                    text = idLine,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (userProfile != null) cs.primary else cs.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (hideUserId) {
+                        stringResource(R.string.privacy_country_hidden)
+                    } else {
+                        stringResource(R.string.account_country_fmt, currentCountry)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
 
-                if (userProfile == null) {
-                    LiquidGlassChip(
-                        text = stringResource(R.string.account_sign_in),
-                        selected = true,
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (userProfile == null) {
+                        LiquidGlassChip(
+                            text = stringResource(R.string.account_sign_in),
+                            selected = true,
+                            backdrop = null,
+                            leadingIcon = GlassIcons.Account,
+                            onClick = onLoginClick,
+                        )
+                    } else {
+                        LiquidGlassChip(
+                            text = stringResource(R.string.account_logout),
+                            selected = false,
+                            backdrop = null,
+                            onClick = onLogoutClick,
+                        )
+                    }
+                    LiquidGlassIconButton(
+                        icon = if (hideUserId) GlassIcons.EyeOff else GlassIcons.Eye,
+                        contentDescription = stringResource(R.string.privacy_hide_id),
+                        onClick = onToggleHideId,
                         backdrop = null,
-                        leadingIcon = GlassIcons.Account,
-                        onClick = onLoginClick,
+                        size = 42.dp,
+                        iconSize = 19.dp,
+                        highlighted = hideUserId,
                     )
-                } else {
-                    LiquidGlassChip(
-                        text = stringResource(R.string.account_logout),
-                        selected = false,
+                    LiquidGlassIconButton(
+                        icon = GlassIcons.Account,
+                        contentDescription = stringResource(R.string.privacy_blur_avatar),
+                        onClick = onToggleBlurAvatar,
                         backdrop = null,
-                        onClick = onLogoutClick,
+                        size = 42.dp,
+                        iconSize = 19.dp,
+                        highlighted = blurAvatar,
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // 多站点一键切换：Hanime1 ↔ JavChu
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LiquidGlassChip(
+                        text = "Hanime1",
+                        selected = !isJavchu,
+                        backdrop = null,
+                        onClick = { onSwitchSite(false) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    LiquidGlassChip(
+                        text = "JavChu",
+                        selected = isJavchu,
+                        backdrop = null,
+                        onClick = { onSwitchSite(true) },
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }

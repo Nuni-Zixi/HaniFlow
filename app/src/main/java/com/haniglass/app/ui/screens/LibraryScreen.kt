@@ -61,6 +61,7 @@ import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.LoginActivity
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
@@ -107,6 +108,8 @@ fun LibraryScreen(
     val history by prefs.history.collectAsState()
     val downloads by downloader.downloads.collectAsState()
     val userProfile by prefs.userProfile.collectAsState()
+    val privacySettings by prefs.privacySettings.collectAsState()
+    val currentCountry by network.currentCountry.collectAsState()
 
     var tabIndex by remember { mutableIntStateOf(requestedTabIndex) }
     var showCookieDialog by remember { mutableStateOf(false) }
@@ -541,41 +544,14 @@ fun LibraryScreen(
                             onClick = { loadOnlineTab(tabIndex) },
                         )
                     }
-                    // 同步官方账号头像的独立圆形液态玻璃岛
-                    LiquidGlassSurface(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .jellyClickable(isGlassExpand = true, clipShape = CircleShape) {
-                                showAccountDialog = true
-                            },
-                        shape = CircleShape,
-                        backdrop = pageBackdrop,
-                        elevated = true,
-                        refractionHeight = 12.dp,
-                        refractionAmount = 20.dp,
-                        blurRadius = 6.dp,
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val profile = userProfile
-                        if (profile != null && profile.avatarUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = profile.avatarUrl,
-                                contentDescription = profile.username,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .border(1.dp, cs.primary.copy(alpha = 0.45f), CircleShape),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = GlassIcons.Account,
-                                contentDescription = stringResource(R.string.account_sign_in),
-                                tint = if (profile != null) cs.primary else cs.onSurface,
-                                modifier = Modifier.size(23.dp),
-                            )
-                        }
-                    }
+                    // 右上角高清无雾化同步官方账号头像（仅在隐私开启模糊头像时模糊）
+                    CrispUserAvatar(
+                        avatarUrl = userProfile?.avatarUrl,
+                        contentDescription = userProfile?.username ?: stringResource(R.string.account_sign_in),
+                        size = 48.dp,
+                        blurred = privacySettings.blurAvatar,
+                        onClick = { showAccountDialog = true },
+                    )
                 }
             }
 
@@ -660,24 +636,12 @@ fun LibraryScreen(
             onDismissRequest = { showAccountDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (profile != null && profile.avatarUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = profile.avatarUrl,
-                            contentDescription = profile.username,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .border(1.2.dp, cs.primary.copy(alpha = 0.45f), CircleShape),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = GlassIcons.Account,
-                            contentDescription = null,
-                            tint = cs.primary,
-                            modifier = Modifier.size(34.dp),
-                        )
-                    }
+                    CrispUserAvatar(
+                        avatarUrl = profile?.avatarUrl,
+                        contentDescription = profile?.username,
+                        size = 54.dp,
+                        blurred = privacySettings.blurAvatar,
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
@@ -686,17 +650,57 @@ fun LibraryScreen(
                             fontWeight = FontWeight.Bold,
                             color = cs.onSurface,
                         )
+                        val idText = when {
+                            profile == null -> stringResource(R.string.account_sign_in_hint)
+                            privacySettings.hideUserId -> stringResource(R.string.privacy_id_hidden)
+                            else -> stringResource(R.string.account_id_fmt, profile.userId)
+                        }
                         Text(
-                            text = profile?.let { stringResource(R.string.account_id_fmt, it.userId) }
-                                ?: stringResource(R.string.account_sign_in_hint),
+                            text = idText,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (profile != null) cs.primary else cs.onSurfaceVariant,
+                        )
+                        Text(
+                            text = if (privacySettings.hideUserId) {
+                                stringResource(R.string.privacy_country_hidden)
+                            } else {
+                                stringResource(R.string.account_country_fmt, currentCountry)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
                         )
                     }
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // 隐藏 ID / 模糊头像快捷隐私开关（与设置页同步）
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LiquidGlassChip(
+                            text = stringResource(R.string.privacy_hide_id),
+                            selected = privacySettings.hideUserId,
+                            backdrop = null,
+                            leadingIcon = if (privacySettings.hideUserId) GlassIcons.EyeOff else GlassIcons.Eye,
+                            onClick = {
+                                prefs.updatePrivacySettings { it.copy(hideUserId = !it.hideUserId) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        LiquidGlassChip(
+                            text = stringResource(R.string.privacy_blur_avatar),
+                            selected = privacySettings.blurAvatar,
+                            backdrop = null,
+                            leadingIcon = if (privacySettings.blurAvatar) GlassIcons.EyeOff else GlassIcons.Eye,
+                            onClick = {
+                                prefs.updatePrivacySettings { it.copy(blurAvatar = !it.blurAvatar) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
                     if (profile == null) {
                         LiquidGlassChip(
                             text = stringResource(R.string.account_sign_in),

@@ -4,18 +4,24 @@ import android.content.Context
 import android.content.Intent
 import com.haniglass.app.ui.CloudflareActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.json.JSONObject
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -28,6 +34,12 @@ class HanimeNetwork(
     private val prefs: AppPrefs,
 ) {
     private val serverCookies = ConcurrentHashMap<String, Cookie>()
+
+    private val _currentCountry = MutableStateFlow(formatCountryIso(Locale.getDefault().country))
+    val currentCountry: StateFlow<String> = _currentCountry.asStateFlow()
+
+    @Volatile
+    private var countryFetched = false
 
     private val cookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
@@ -258,6 +270,145 @@ class HanimeNetwork(
             val baseUrl = currentBaseUrl()
             val html = executeGet("${baseUrl}playlist?list=$listCode&page=$page")
             HanimeParser.parseUserVideoList(html, baseUrl, ::rewriteMediaCdn)
+        }
+    }
+
+    suspend fun fetchArtistVideos(
+        artistName: String,
+        page: Int = 1,
+    ): Result<SearchResult> = searchVideos(
+        filter = SearchFilter(query = artistName),
+        page = page,
+    )
+
+    suspend fun toggleLikeVideo(
+        videoCode: String,
+        currentlyLiked: Boolean,
+        csrfToken: String,
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val userId = prefs.userProfile.value?.userId
+                ?: throw IOException("LOGIN_REQUIRED")
+            val baseUrl = currentBaseUrl()
+            val form = FormBody.Builder()
+                .add("like-foreign-id", videoCode)
+                .add("like-status", if (currentlyLiked) "1" else "")
+                .add("_token", csrfToken)
+                .add("like-user-id", userId)
+                .add("like-is-positive", "1")
+                .build()
+            executePost("${baseUrl}like", form, csrfToken)
+            !currentlyLiked
+        }
+    }
+
+    /**
+     * 加入/移出官方稍后再看（listCode = "WL"）或任意自定义播放列表（listCode = playlistCode）。
+     */
+    suspend fun toggleSaveToList(
+        videoCode: String,
+        listCode: String,
+        checked: Boolean,
+        csrfToken: String,
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val userId = prefs.userProfile.value?.userId
+                ?: throw IOException("LOGIN_REQUIRED")
+            val baseUrl = currentBaseUrl()
+            val form = FormBody.Builder()
+                .add("_token", csrfToken)
+                .add("input_id", listCode)
+                .add("video_id", videoCode)
+                .add("is_checked", checked.toString())
+                .add("user_id", userId)
+                .build()
+            executePost("${baseUrl}save", form, csrfToken)
+            checked
+        }
+    }
+
+    suspend fun createPlaylistAndAdd(
+        videoCode: String,
+        title: String,
+        csrfToken: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (prefs.userProfile.value == null) throw IOException("LOGIN_REQUIRED")
+            val baseUrl = currentBaseUrl()
+            val form = FormBody.Builder()
+                .add("_token", csrfToken)
+                .add("create-playlist-video-id", videoCode)
+                .add("playlist-title", title)
+                .add("playlist-description", "")
+                .build()
+            executePost("${baseUrl}createPlaylist", form, csrfToken)
+            Unit
+        }
+    }
+
+    suspend fun toggleSubscribeArtist(
+        artistId: String,
+        currentlySubscribed: Boolean,
+        csrfToken: String,
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val userId = prefs.userProfile.value?.userId
+                ?: throw IOException("LOGIN_REQUIRED")
+            if (artistId.isBlank()) throw IOException("NO_ARTIST_ID")
+            val baseUrl = currentBaseUrl()
+            val form = FormBody.Builder()
+                .add("_token", csrfToken)
+                .add("subscribe-user-id", userId)
+                .add("subscribe-artist-id", artistId)
+                .add("subscribe-status", if (currentlySubscribed) "1" else "")
+                .build()
+            executePost("${baseUrl}subscribe", form, csrfToken)
+            !currentlySubscribed
+        }
+    }
+
+    /**
+     * 获取当前网络出口所在国家，格式化为「中文国家名称（English Country Name）」。
+     */
+    suspend fun refreshCurrentCountry(force: Boolean = false) = withContext(Dispatchers.IO) {
+        if (countryFetched && !force) return@withContext
+        val iso = runCatching {
+            val req = Request.Builder()
+                .url("https://api.country.is/")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            okHttpClient().newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                JSONObject(body).optString("country").takeIf { it.length == 2 }
+            }
+        }.getOrNull() ?: Locale.getDefault().country
+        _currentCountry.value = formatCountryIso(iso)
+        countryFetched = true
+    }
+
+    private fun formatCountryIso(rawIso: String?): String {
+        val code = rawIso?.trim()?.uppercase(Locale.US)?.takeIf { it.length == 2 } ?: return "未知地区（Unknown）"
+        val loc = Locale("", code)
+        val zh = loc.getDisplayCountry(Locale.SIMPLIFIED_CHINESE).ifBlank { code }
+        val en = loc.getDisplayCountry(Locale.ENGLISH).ifBlank { code }
+        return "$zh（$en）"
+    }
+
+    private fun executePost(url: String, formBody: FormBody, csrfToken: String): String {
+        val builder = Request.Builder()
+            .url(url)
+            .post(formBody)
+            .header("X-Requested-With", "XMLHttpRequest")
+        if (csrfToken.isNotBlank()) {
+            builder.header("X-CSRF-TOKEN", csrfToken)
+        }
+        okHttpClient().newCall(builder.build()).execute().use { resp: Response ->
+            if (!resp.isSuccessful) {
+                throw IOException("HTTP ${resp.code}: ${resp.message}")
+            }
+            return resp.body?.string().orEmpty()
         }
     }
 

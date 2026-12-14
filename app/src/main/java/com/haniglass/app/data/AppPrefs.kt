@@ -15,12 +15,21 @@ object HanimeMirrors {
         "https://hanime1.me/",
         "https://hanime1.com/",
         "https://hanimeone.me/",
+        "https://javchu.com/",
     )
+    const val JAVCHU_URL = "https://javchu.com/"
     const val PRIMARY_MEDIA_CDN = "vdownload.hembed.com"
     const val BACKUP_MEDIA_CDN = "1497203185.rsc.cdn77.org"
     const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+
+    fun isJavchu(baseUrl: String): Boolean = baseUrl.contains("javchu", ignoreCase = true)
 }
+
+data class PrivacySettings(
+    val hideUserId: Boolean = false,
+    val blurAvatar: Boolean = false,
+)
 
 data class PlayerSettings(
     val hwdec: String = "mediacodec-copy", // auto-copy / mediacodec-copy / mediacodec / vulkan-copy / vulkan / no
@@ -68,6 +77,9 @@ class AppPrefs(context: Context) {
 
     private val _networkSettings = MutableStateFlow(loadNetworkSettings())
     val networkSettings: StateFlow<NetworkSettings> = _networkSettings.asStateFlow()
+
+    private val _privacySettings = MutableStateFlow(loadPrivacySettings())
+    val privacySettings: StateFlow<PrivacySettings> = _privacySettings.asStateFlow()
 
     private val _userProfile = MutableStateFlow(loadUserProfile())
     val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
@@ -175,6 +187,20 @@ class AppPrefs(context: Context) {
             .putString("net_login_cookie", next.loginCookie)
             .putString("net_proxy_host", next.httpProxyHost)
             .putInt("net_proxy_port", next.httpProxyPort)
+            .apply()
+    }
+
+    private fun loadPrivacySettings(): PrivacySettings = PrivacySettings(
+        hideUserId = sp.getBoolean("privacy_hide_uid", false),
+        blurAvatar = sp.getBoolean("privacy_blur_avatar", false),
+    )
+
+    fun updatePrivacySettings(transform: (PrivacySettings) -> PrivacySettings) {
+        val next = transform(_privacySettings.value)
+        _privacySettings.value = next
+        sp.edit()
+            .putBoolean("privacy_hide_uid", next.hideUserId)
+            .putBoolean("privacy_blur_avatar", next.blurAvatar)
             .apply()
     }
 

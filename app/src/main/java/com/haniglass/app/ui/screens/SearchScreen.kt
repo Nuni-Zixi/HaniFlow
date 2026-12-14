@@ -59,6 +59,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
+import com.haniglass.app.data.HanimeMirrors
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PageCacheStore
 import com.haniglass.app.data.SearchFilter
@@ -89,6 +90,16 @@ private val SEARCH_GENRE_RES = listOf(
     "Cosplay" to R.string.genre_cosplay,
 )
 
+private val JAVCHU_SEARCH_GENRE_RES = listOf(
+    "" to R.string.genre_all,
+    "日本AV" to R.string.genre_jav_jp,
+    "素人業餘" to R.string.genre_jav_amateur,
+    "高清無碼" to R.string.genre_jav_uncensored,
+    "AI解碼" to R.string.genre_jav_ai_decensor,
+    "國產AV" to R.string.genre_jav_cn,
+    "國產素人" to R.string.genre_jav_cn_amateur,
+)
+
 private val SEARCH_SORT_RES = listOf(
     "" to R.string.sort_default,
     "最新上市" to R.string.sort_latest_release,
@@ -115,6 +126,8 @@ fun SearchScreen(
     val cs = MaterialTheme.colorScheme
     val pageBackdrop = rememberLayerBackdrop()
     val storageSettings by prefs.storageSettings.collectAsState()
+    val networkSettings by prefs.networkSettings.collectAsState()
+    val genreOptions = if (HanimeMirrors.isJavchu(networkSettings.baseUrl)) JAVCHU_SEARCH_GENRE_RES else SEARCH_GENRE_RES
     val gridState = rememberLazyGridState()
 
     var queryText by remember(initialFilter) { mutableStateOf(initialFilter.query) }
@@ -198,7 +211,7 @@ fun SearchScreen(
         }
     }
 
-    LaunchedEffect(initialFilter) {
+    LaunchedEffect(initialFilter, networkSettings.baseUrl) {
         if (!(storageSettings.keepPageCache && pageCache.lastSearchFilter == initialFilter && pageCache.lastSearchItems.isNotEmpty())) {
             executeSearch(page = 1, append = false)
         }
@@ -420,7 +433,7 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(SEARCH_GENRE_RES, key = { "g_${it.first}" }) { (param, labelRes) ->
+                        items(genreOptions, key = { "g_${it.first}" }) { (param, labelRes) ->
                             LiquidGlassChip(
                                 text = stringResource(labelRes),
                                 selected = selectedGenre == param,

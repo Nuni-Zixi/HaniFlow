@@ -66,6 +66,15 @@ data class VideoArtist(
     val name: String,
     val genre: String,
     val avatarUrl: String,
+    val artistId: String = "",
+    val isSubscribed: Boolean = false,
+)
+
+@Immutable
+data class WatchPlaylistOption(
+    val listCode: String,
+    val title: String,
+    val isChecked: Boolean = false,
 )
 
 @Immutable
@@ -86,6 +95,11 @@ data class VideoDetail(
     val playlistVideos: List<VideoItem>,
     val relatedVideos: List<VideoItem>,
     val commentCount: Int,
+    val csrfToken: String = "",
+    val isLiked: Boolean = false,
+    val likeCount: Int = 0,
+    val isWatchLater: Boolean = false,
+    val userPlaylistsOnWatch: List<WatchPlaylistOption> = emptyList(),
 )
 
 @Immutable

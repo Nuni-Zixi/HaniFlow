@@ -241,4 +241,50 @@
     <string name="cons_a4k_hq">【极高 GPU 算力消耗】，续航下降快、发热显著，仅建议旗舰芯片短时高画质体验使用。</string>
     <string name="pros_a4k_custom">按自定义顺序串联内置与外部导入的 .glsl 着色器，可玩性与自由度最高。</string>
     <string name="cons_a4k_custom">功耗与稳定性完全取决于你启用的着色器组合，不兼容的外部着色器可能失效或卡顿。</string>
+
+    <!-- JavChu 分类、隐私保护、国家显示、视频互动与作者主页 -->
+    <string name="genre_jav_jp">日本AV</string>
+    <string name="genre_jav_amateur">素人业余</string>
+    <string name="genre_jav_uncensored">高清无码</string>
+    <string name="genre_jav_ai_decensor">AI解码</string>
+    <string name="genre_jav_cn">国产AV</string>
+    <string name="genre_jav_cn_amateur">国产素人</string>
+
+    <string name="privacy_hide_id">隐藏 ID</string>
+    <string name="privacy_blur_avatar">模糊头像</string>
+    <string name="privacy_id_hidden">UID: ****（已隐藏）</string>
+    <string name="privacy_country_hidden">国家/地区：已隐藏</string>
+    <string name="account_country_fmt">国家/地区：%1$s</string>
+
+    <string name="action_copy_title">复制标题</string>
+    <string name="toast_title_copied">已复制标题</string>
+    <string name="action_expand_desc">展开简介</string>
+    <string name="action_collapse_desc">收起简介</string>
+
+    <string name="video_like">喜欢</string>
+    <string name="video_liked">已喜欢</string>
+    <string name="video_watch_later">稍后再看</string>
+    <string name="video_watch_later_added">已加稍后再看</string>
+    <string name="video_add_playlist">加入播放列表</string>
+    <string name="video_favorite">收藏</string>
+    <string name="video_favorited">已收藏</string>
+    <string name="video_subscribe">关注作者</string>
+    <string name="video_subscribed">已关注</string>
+
+    <string name="toast_liked">已加入喜欢列表</string>
+    <string name="toast_unliked">已取消喜欢</string>
+    <string name="toast_watch_later_added">已加入稍后再看</string>
+    <string name="toast_watch_later_removed">已移出稍后再看</string>
+    <string name="toast_playlist_added">已加入播放列表</string>
+    <string name="toast_playlist_removed">已移出播放列表</string>
+    <string name="toast_playlist_created">已新建播放列表并加入</string>
+    <string name="toast_subscribed">已关注作者</string>
+    <string name="toast_unsubscribed">已取消关注</string>
+    <string name="toast_login_required">请先登录官方账号后再操作</string>
+
+    <string name="playlist_create_hint">输入新播放列表名称</string>
+    <string name="playlist_create_btn">新建</string>
+    <string name="loading_artist">正在加载作者主页稿件…</string>
+    <string name="artist_videos_count">共 %1$d 个视频</string>
+    <string name="artist_view_home">进入作者主页 ›</string>
 </resources>

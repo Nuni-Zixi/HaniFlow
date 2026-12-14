@@ -242,4 +242,50 @@
     <string name="cons_a4k_hq">Heavy GPU compute load, noticeably faster battery drain &amp; heat; recommended for flagship SoCs.</string>
     <string name="pros_a4k_custom">Runs your own ordered chain of built-in and imported external .glsl shaders for complete control.</string>
     <string name="cons_a4k_custom">Performance and stability depend on the shaders you enable; incompatible shaders may fail or drop frames.</string>
+
+    <!-- JavChu Genres, Privacy, Country, Video Actions & Artist Profile -->
+    <string name="genre_jav_jp">Japan AV</string>
+    <string name="genre_jav_amateur">Amateur</string>
+    <string name="genre_jav_uncensored">HD Uncensored</string>
+    <string name="genre_jav_ai_decensor">AI Decensor</string>
+    <string name="genre_jav_cn">Chinese AV</string>
+    <string name="genre_jav_cn_amateur">CN Amateur</string>
+
+    <string name="privacy_hide_id">Hide ID</string>
+    <string name="privacy_blur_avatar">Blur Avatar</string>
+    <string name="privacy_id_hidden">ID: **** (Hidden)</string>
+    <string name="privacy_country_hidden">Region: Hidden</string>
+    <string name="account_country_fmt">Region: %1$s</string>
+
+    <string name="action_copy_title">Copy Title</string>
+    <string name="toast_title_copied">Title copied</string>
+    <string name="action_expand_desc">Expand description</string>
+    <string name="action_collapse_desc">Collapse</string>
+
+    <string name="video_like">Like</string>
+    <string name="video_liked">Liked</string>
+    <string name="video_watch_later">Watch Later</string>
+    <string name="video_watch_later_added">In Watch Later</string>
+    <string name="video_add_playlist">Add to Playlist</string>
+    <string name="video_favorite">Favorite</string>
+    <string name="video_favorited">Favorited</string>
+    <string name="video_subscribe">Follow</string>
+    <string name="video_subscribed">Following</string>
+
+    <string name="toast_liked">Added to Likes</string>
+    <string name="toast_unliked">Removed from Likes</string>
+    <string name="toast_watch_later_added">Added to Watch Later</string>
+    <string name="toast_watch_later_removed">Removed from Watch Later</string>
+    <string name="toast_playlist_added">Added to playlist</string>
+    <string name="toast_playlist_removed">Removed from playlist</string>
+    <string name="toast_playlist_created">Playlist created &amp; video added</string>
+    <string name="toast_subscribed">Followed creator</string>
+    <string name="toast_unsubscribed">Unfollowed creator</string>
+    <string name="toast_login_required">Please sign in to your account first</string>
+
+    <string name="playlist_create_hint">New playlist name</string>
+    <string name="playlist_create_btn">Create</string>
+    <string name="loading_artist">Loading creator videos…</string>
+    <string name="artist_videos_count">%1$d videos</string>
+    <string name="artist_view_home">View Creator Page ›</string>
 </resources>

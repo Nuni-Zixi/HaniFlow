@@ -587,4 +587,81 @@ object GlassIcons {
             }
         }
     }
+
+    val Copy: ImageVector by lazy {
+        icon("Copy") {
+            strokePath {
+                moveTo(9f, 9f)
+                horizontalLineTo(19f)
+                verticalLineTo(19f)
+                horizontalLineTo(9f)
+                close()
+                moveTo(5f, 15f)
+                verticalLineTo(5f)
+                horizontalLineTo(15f)
+            }
+        }
+    }
+
+    val WatchLater: ImageVector by lazy {
+        icon("WatchLater") {
+            strokePath {
+                moveTo(12f, 4f)
+                arcTo(8f, 8f, 0f, true, false, 12f, 20f)
+                arcTo(8f, 8f, 0f, true, false, 12f, 4f)
+                moveTo(12f, 8f)
+                verticalLineTo(12.2f)
+                lineTo(15.2f, 14f)
+            }
+        }
+    }
+
+    val EyeOff: ImageVector by lazy {
+        icon("EyeOff") {
+            strokePath {
+                moveTo(3f, 3f)
+                lineTo(21f, 21f)
+                moveTo(10.6f, 6.2f)
+                curveTo(11.1f, 6.1f, 11.5f, 6f, 12f, 6f)
+                curveTo(16.5f, 6f, 20f, 9.5f, 21f, 12f)
+                curveTo(20.4f, 13.4f, 19.3f, 15f, 17.7f, 16.2f)
+                moveTo(6.3f, 7.8f)
+                curveTo(4.7f, 9f, 3.6f, 10.6f, 3f, 12f)
+                curveTo(4f, 14.5f, 7.5f, 18f, 12f, 18f)
+                curveTo(13.2f, 18f, 14.3f, 17.7f, 15.3f, 17.3f)
+            }
+        }
+    }
+
+    val Eye: ImageVector by lazy {
+        icon("Eye") {
+            strokePath {
+                moveTo(2.5f, 12f)
+                curveTo(4.2f, 8.2f, 7.8f, 6f, 12f, 6f)
+                curveTo(16.2f, 6f, 19.8f, 8.2f, 21.5f, 12f)
+                curveTo(19.8f, 15.8f, 16.2f, 18f, 12f, 18f)
+                curveTo(7.8f, 18f, 4.2f, 15.8f, 2.5f, 12f)
+                close()
+                moveTo(12f, 9.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 12f, 14.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 12f, 9.5f)
+            }
+        }
+    }
+
+    val Globe: ImageVector by lazy {
+        icon("Globe") {
+            strokePath {
+                moveTo(12f, 3.5f)
+                arcTo(8.5f, 8.5f, 0f, true, false, 12f, 20.5f)
+                arcTo(8.5f, 8.5f, 0f, true, false, 12f, 3.5f)
+                moveTo(3.5f, 12f)
+                horizontalLineTo(20.5f)
+                moveTo(12f, 3.5f)
+                curveTo(9.4f, 6.2f, 9.4f, 17.8f, 12f, 20.5f)
+                moveTo(12f, 3.5f)
+                curveTo(14.6f, 6.2f, 14.6f, 17.8f, 12f, 20.5f)
+            }
+        }
+    }
 }

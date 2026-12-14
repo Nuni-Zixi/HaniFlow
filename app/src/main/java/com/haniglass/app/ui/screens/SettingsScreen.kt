@@ -77,6 +77,7 @@ import com.haniglass.app.player.Anime4KPluginManager
 import com.haniglass.app.player.ShaderPluginNode
 import com.haniglass.app.ui.CloudflareActivity
 import com.haniglass.app.ui.LoginActivity
+import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
@@ -130,6 +131,8 @@ fun SettingsScreen(
     val playerSettings by prefs.playerSettings.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
     val networkSettings by prefs.networkSettings.collectAsState()
+    val privacySettings by prefs.privacySettings.collectAsState()
+    val currentCountry by app.network.currentCountry.collectAsState()
     val pluginState by anime4kManager.state.collectAsState()
     val userProfile by prefs.userProfile.collectAsState()
 
@@ -215,34 +218,14 @@ fun SettingsScreen(
                                 .padding(horizontal = 18.dp, vertical = 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            // 居中大头像
-                            Box(
-                                modifier = Modifier
-                                    .size(78.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.88f),
-                                    )
-                                    .border(1.5.dp, cs.primary.copy(alpha = 0.50f), CircleShape)
-                                    .jellyClickable(isGlassExpand = true) { launchOfficialLogin() },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (userProfile != null && userProfile!!.avatarUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = userProfile!!.avatarUrl,
-                                        contentDescription = userProfile!!.username,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = GlassIcons.Account,
-                                        contentDescription = null,
-                                        tint = cs.primary,
-                                        modifier = Modifier.size(38.dp),
-                                    )
-                                }
-                            }
+                            // 居中高清大头像（同步隐私「模糊头像」开关）
+                            CrispUserAvatar(
+                                avatarUrl = userProfile?.avatarUrl,
+                                contentDescription = userProfile?.username,
+                                size = 78.dp,
+                                blurred = privacySettings.blurAvatar,
+                                onClick = { launchOfficialLogin() },
+                            )
 
                             Spacer(Modifier.height(10.dp))
 
@@ -255,11 +238,28 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(3.dp))
+                            val uidLine = when {
+                                userProfile == null -> stringResource(R.string.account_sign_in_hint)
+                                privacySettings.hideUserId -> stringResource(R.string.privacy_id_hidden)
+                                else -> stringResource(R.string.account_id_fmt, userProfile!!.userId)
+                            }
                             Text(
-                                text = userProfile?.let { stringResource(R.string.account_id_fmt, it.userId) }
-                                    ?: stringResource(R.string.account_sign_in_hint),
+                                text = uidLine,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (userProfile != null) cs.primary else cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            // ID 下方显示当前国家：中文国家名称（English Country Name），同步「隐藏 ID」开关
+                            Text(
+                                text = if (privacySettings.hideUserId) {
+                                    stringResource(R.string.privacy_country_hidden)
+                                } else {
+                                    stringResource(R.string.account_country_fmt, currentCountry)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -299,6 +299,33 @@ fun SettingsScreen(
                                         onClick = { app.network.clearSessionCookies() },
                                     )
                                 }
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            // 隐私保护开关行：隐藏 ID（同步隐藏国家） / 模糊头像（全应用同步）
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                LiquidGlassChip(
+                                    text = stringResource(R.string.privacy_hide_id),
+                                    selected = privacySettings.hideUserId,
+                                    backdrop = null,
+                                    leadingIcon = if (privacySettings.hideUserId) GlassIcons.EyeOff else GlassIcons.Eye,
+                                    onClick = {
+                                        prefs.updatePrivacySettings { it.copy(hideUserId = !it.hideUserId) }
+                                    },
+                                )
+                                LiquidGlassChip(
+                                    text = stringResource(R.string.privacy_blur_avatar),
+                                    selected = privacySettings.blurAvatar,
+                                    backdrop = null,
+                                    leadingIcon = if (privacySettings.blurAvatar) GlassIcons.EyeOff else GlassIcons.Eye,
+                                    onClick = {
+                                        prefs.updatePrivacySettings { it.copy(blurAvatar = !it.blurAvatar) }
+                                    },
+                                )
                             }
 
                             Spacer(Modifier.height(18.dp))
@@ -852,15 +879,55 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                // 多站点快速切换：Hanime1 / JavChu
+                                val isJavchuSite = HanimeMirrors.isJavchu(networkSettings.baseUrl)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    LiquidGlassChip(
+                                        text = "Hanime1",
+                                        selected = !isJavchuSite,
+                                        backdrop = null,
+                                        leadingIcon = GlassIcons.Globe,
+                                        onClick = {
+                                            if (isJavchuSite) {
+                                                app.pageCache.clearAll()
+                                                prefs.updateNetworkSettings { it.copy(baseUrl = HanimeMirrors.URLS.first()) }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    LiquidGlassChip(
+                                        text = "JavChu",
+                                        selected = isJavchuSite,
+                                        backdrop = null,
+                                        leadingIcon = GlassIcons.Globe,
+                                        onClick = {
+                                            if (!isJavchuSite) {
+                                                app.pageCache.clearAll()
+                                                prefs.updateNetworkSettings { it.copy(baseUrl = HanimeMirrors.JAVCHU_URL) }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+
                                 val mirrorOptions = HanimeMirrors.URLS.map { url ->
-                                    url to url.removePrefix("https://").removeSuffix("/")
+                                    val host = url.removePrefix("https://").removeSuffix("/")
+                                    url to if (HanimeMirrors.isJavchu(url)) "$host (JavChu)" else host
                                 }
                                 LiquidGlassDropdownRow(
                                     title = stringResource(R.string.settings_mirror_domain),
                                     selectedLabel = mirrorOptions.firstOrNull { it.first == networkSettings.baseUrl }?.second
                                         ?: networkSettings.baseUrl,
                                     options = mirrorOptions,
-                                    onSelect = { url -> prefs.updateNetworkSettings { it.copy(baseUrl = url) } },
+                                    onSelect = { url ->
+                                        if (url != networkSettings.baseUrl) {
+                                            app.pageCache.clearAll()
+                                            prefs.updateNetworkSettings { it.copy(baseUrl = url) }
+                                        }
+                                    },
                                 )
 
                                 SettingSwitchRow(

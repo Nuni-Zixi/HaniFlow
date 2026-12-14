@@ -169,7 +169,12 @@ object HanimeParser {
         baseUrl: String,
         cdnRewrite: (String) -> String,
     ): VideoDetail {
-        val body = Jsoup.parse(html, baseUrl).body()
+        val doc = Jsoup.parse(html, baseUrl)
+        val body = doc.body()
+
+        val csrfToken = doc.selectFirst("meta[name=csrf-token]")?.attr("content")?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: body.selectFirst("input[name=_token]")?.attr("value")?.trim().orEmpty()
 
         val title = body.getElementById("shareBtn-title")?.text()?.trim()
             ?.takeIf { it.isNotBlank() }
@@ -178,8 +183,10 @@ object HanimeParser {
 
         val detailWrapper = body.selectFirst("div.video-details-wrapper")
         val captionEl = detailWrapper?.selectFirst("div[class^=video-caption-text]")
-        val chineseTitle = captionEl?.previousElementSibling()?.ownText()?.trim()?.takeIf { it.isNotBlank() }
-        val introduction = captionEl?.ownText()?.trim()?.takeIf { it.isNotBlank() }
+        val chineseTitle = captionEl?.previousElementSibling()?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val introduction = captionEl?.text()?.trim()?.takeIf { it.isNotBlank() }
+            ?: chineseTitle?.takeIf { it != title }
+            ?: doc.selectFirst("meta[name=description]")?.attr("content")?.trim()?.takeIf { it.isNotBlank() }
 
         val viewsAndDateText = detailWrapper?.selectFirst("div > div > div")?.text().orEmpty()
         val match = viewAndDateRegex.find(viewsAndDateText)
@@ -227,7 +234,7 @@ object HanimeParser {
         // 多版本（如通常版 / 无修版）
         val (versions, activeVersionKey) = parsePlaybackVersions(body, cdnRewrite)
 
-        // 作者信息
+        // 作者信息 + 订阅状态
         val artistAvatar = body
             .selectFirst("div.video-details-wrapper img[style*='border-radius: 50%']")
             ?.absUrl("src")
@@ -236,11 +243,39 @@ object HanimeParser {
         val artistNameEl = body.getElementById("video-artist-name")
         val artistName = artistNameEl?.text()?.trim()
         val artistGenre = artistNameEl?.nextElementSibling()?.text()?.trim().orEmpty()
+        val artistId = body.selectFirst("input[name=subscribe-artist-id]")?.attr("value")?.trim().orEmpty()
+        val isSubscribed = body.selectFirst("input[name=subscribe-status]")?.attr("value")?.trim() == "1"
         val artist = if (!artistName.isNullOrBlank()) {
-            VideoArtist(name = artistName, genre = artistGenre, avatarUrl = artistAvatar)
+            VideoArtist(
+                name = artistName,
+                genre = artistGenre,
+                avatarUrl = artistAvatar,
+                artistId = artistId,
+                isSubscribed = isSubscribed,
+            )
         } else {
             null
         }
+
+        // 点赞 / 稍后再看 / 自定义播放列表状态
+        val isLiked = body.selectFirst("input[name=like-status]")?.attr("value")?.trim() == "1"
+        val likeCount = body.selectFirst("input[name=likes-count]")?.attr("value")?.trim()?.toIntOrNull() ?: 0
+        val wlInput = body.selectFirst("input#WL, input[name=WL], input[value=WL]")
+        val isWatchLater = wlInput?.hasAttr("checked") == true
+        val userPlaylistsOnWatch = body.select("input.playlist-checkbox, #playlist-modal input[type=checkbox]")
+            .mapNotNull { inp ->
+                val code = inp.attr("id").ifBlank { inp.attr("value") }.trim()
+                if (code.isBlank() || code == "WL") return@mapNotNull null
+                val labelText = inp.parent()?.text()?.trim()
+                    ?: inp.nextElementSibling()?.text()?.trim()
+                    ?: code
+                WatchPlaylistOption(
+                    listCode = code,
+                    title = labelText.ifBlank { code },
+                    isChecked = inp.hasAttr("checked"),
+                )
+            }
+            .distinctBy { it.listCode }
 
         // 系列播放列表
         val playlistWrapper = body.selectFirst("div.video-playlist-wrapper, div#video-playlist-wrapper")
@@ -279,6 +314,11 @@ object HanimeParser {
             playlistVideos = playlistVideos,
             relatedVideos = relatedVideos,
             commentCount = commentCount,
+            csrfToken = csrfToken,
+            isLiked = isLiked,
+            likeCount = likeCount,
+            isWatchLater = isWatchLater,
+            userPlaylistsOnWatch = userPlaylistsOnWatch,
         )
     }
 
