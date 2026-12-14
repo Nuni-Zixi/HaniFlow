@@ -1,0 +1,1086 @@
+package com.haniglass.app.ui.screens
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import coil.compose.AsyncImage
+import com.haniglass.app.data.AppPrefs
+import com.haniglass.app.data.HanimeNetwork
+import com.haniglass.app.data.VideoComment
+import com.haniglass.app.data.VideoDetail
+import com.haniglass.app.data.VideoItem
+import com.haniglass.app.data.VideoStream
+import com.haniglass.app.player.Anime4KPluginManager
+import com.haniglass.app.player.MpvPlayerEngine
+import com.haniglass.app.player.rememberMovableMpvSurface
+import com.haniglass.app.ui.components.GlassErrorPanel
+import com.haniglass.app.ui.components.GlassLoadingBox
+import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.GlassIcons
+import com.haniglass.app.ui.glass.LiquidGlassCapsule
+import com.haniglass.app.ui.glass.LiquidGlassChip
+import com.haniglass.app.ui.glass.LiquidGlassIconButton
+import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
+import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.LocalGlassConfig
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+private enum class PlayerDrawer { NONE, ANIME4K, QUALITY, SPEED }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun VideoScreen(
+    videoCode: String,
+    network: HanimeNetwork,
+    prefs: AppPrefs,
+    anime4kManager: Anime4KPluginManager,
+    onBack: () -> Unit,
+    onOpenVideo: (String) -> Unit,
+    onSearchTag: (String) -> Unit,
+    onOpenPluginSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val scope = rememberCoroutineScope()
+    val accent = LocalGlassConfig.current.accent.primary
+
+    val engine = remember(videoCode) { MpvPlayerEngine(context, prefs, anime4kManager) }
+    val playerState by engine.state.collectAsState()
+    val pluginState by anime4kManager.state.collectAsState()
+    val favorites by prefs.favorites.collectAsState()
+    val movableSurface = rememberMovableMpvSurface(engine)
+
+    var detail by remember(videoCode) { mutableStateOf<VideoDetail?>(null) }
+    var isLoading by remember(videoCode) { mutableStateOf(true) }
+    var errorMsg by remember(videoCode) { mutableStateOf<String?>(null) }
+
+    var selectedVersionKey by remember(videoCode) { mutableStateOf<String?>(null) }
+    var selectedStream by remember(videoCode) { mutableStateOf<VideoStream?>(null) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var showControls by remember { mutableStateOf(true) }
+    var isLocked by remember { mutableStateOf(false) }
+    var activeDrawer by remember { mutableStateOf(PlayerDrawer.NONE) }
+    var selectedInfoTab by remember(videoCode) { mutableIntStateOf(0) } // 0=简介与推荐 1=评论
+    var comments by remember(videoCode) { mutableStateOf<List<VideoComment>>(emptyList()) }
+    var commentsLoaded by remember(videoCode) { mutableStateOf(false) }
+
+    // 切换全屏时自动旋转屏幕 & 沉浸隐藏状态栏
+    DisposableEffect(isFullscreen) {
+        if (activity != null) {
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            if (isFullscreen) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {}
+    }
+
+    // 退出视频页时保存进度、还原屏幕方向并释放 MPV
+    DisposableEffect(engine, videoCode) {
+        onDispose {
+            detail?.let { d ->
+                prefs.recordHistory(
+                    videoCode = d.videoCode,
+                    title = d.title,
+                    coverUrl = d.coverUrl,
+                    artist = d.artist?.name.orEmpty(),
+                    positionMs = engine.state.value.positionMs,
+                    durationMs = engine.state.value.durationMs,
+                )
+            }
+            if (activity != null) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+            engine.release()
+        }
+    }
+
+    BackHandler {
+        when {
+            activeDrawer != PlayerDrawer.NONE -> activeDrawer = PlayerDrawer.NONE
+            isFullscreen -> isFullscreen = false
+            else -> onBack()
+        }
+    }
+
+    // 自动隐藏控制器
+    LaunchedEffect(showControls, playerState.isPlaying, activeDrawer) {
+        if (showControls && playerState.isPlaying && activeDrawer == PlayerDrawer.NONE) {
+            delay(4000)
+            showControls = false
+        }
+    }
+
+    // 周期记录播放进度
+    LaunchedEffect(detail, playerState.isPlaying) {
+        while (playerState.isPlaying) {
+            delay(6000)
+            detail?.let { d ->
+                if (engine.state.value.positionMs > 2000L) {
+                    prefs.recordHistory(
+                        videoCode = d.videoCode,
+                        title = d.title,
+                        coverUrl = d.coverUrl,
+                        artist = d.artist?.name.orEmpty(),
+                        positionMs = engine.state.value.positionMs,
+                        durationMs = engine.state.value.durationMs,
+                    )
+                }
+            }
+        }
+    }
+
+    fun pickDefaultStream(streams: List<VideoStream>): VideoStream? {
+        if (streams.isEmpty()) return null
+        val prefQuality = prefs.playerSettings.value.defaultQuality
+        return streams.firstOrNull { it.quality.equals(prefQuality, ignoreCase = true) }
+            ?: streams.first()
+    }
+
+    fun loadVideoDetail() {
+        scope.launch {
+            isLoading = true
+            errorMsg = null
+            network.fetchVideoDetail(videoCode)
+                .onSuccess { d ->
+                    detail = d
+                    selectedVersionKey = d.currentVersionKey ?: d.versions.firstOrNull()?.key
+                    val initialStreams = d.versions
+                        .firstOrNull { it.key == selectedVersionKey }
+                        ?.streams
+                        ?.ifEmpty { d.streams }
+                        ?: d.streams
+                    val chosen = pickDefaultStream(initialStreams)
+                    selectedStream = chosen
+                    isLoading = false
+                    if (chosen != null) {
+                        val resumeMs = prefs.getLastPositionMs(videoCode)
+                        engine.prepare(chosen.url, network.mediaHeaders(), startPositionMs = resumeMs)
+                    }
+                }
+                .onFailure { err ->
+                    errorMsg = err.message ?: "无法加载视频详情"
+                    isLoading = false
+                }
+        }
+    }
+
+    LaunchedEffect(videoCode) {
+        loadVideoDetail()
+    }
+
+    // 切换评论 Tab 时按需拉取评论
+    LaunchedEffect(selectedInfoTab, videoCode) {
+        if (selectedInfoTab == 1 && !commentsLoaded) {
+            network.fetchComments(videoCode)
+                .onSuccess {
+                    comments = it
+                    commentsLoaded = true
+                }
+        }
+    }
+
+    val activeStreams: List<VideoStream> = remember(detail, selectedVersionKey) {
+        val d = detail ?: return@remember emptyList()
+        d.versions.firstOrNull { it.key == selectedVersionKey }?.streams?.ifEmpty { d.streams }
+            ?: d.streams
+    }
+
+    val playerModifier = if (isFullscreen) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .aspectRatio(16f / 9f)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 播放器区域
+        Box(
+            modifier = playerModifier
+                .background(Color.Black)
+                .pointerInput(isLocked) {
+                    detectTapGestures(
+                        onTap = {
+                            if (activeDrawer != PlayerDrawer.NONE) {
+                                activeDrawer = PlayerDrawer.NONE
+                            } else {
+                                showControls = !showControls
+                            }
+                        },
+                        onDoubleTap = { offset ->
+                            if (isLocked) return@detectTapGestures
+                            val w = size.width
+                            when {
+                                offset.x < w * 0.33f -> engine.seekRelative(-10_000L)
+                                offset.x > w * 0.67f -> engine.seekRelative(10_000L)
+                                else -> engine.togglePlayPause()
+                            }
+                        },
+                    )
+                },
+        ) {
+            movableSurface(Modifier.fillMaxSize())
+
+            // 缓冲 / 准备中指示器
+            if (playerState.isPreparing || playerState.isBuffering) {
+                Box(modifier = Modifier.align(Alignment.Center)) {
+                    LiquidGlassCapsule(tint = Color(0x88080D1A)) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                color = accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = if (playerState.isPreparing) "MPV 硬件解码准备中..." else "缓冲中...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 播放错误提示
+            playerState.error?.let { pErr ->
+                Box(modifier = Modifier.align(Alignment.Center).padding(16.dp)) {
+                    LiquidGlassSurface(shape = RoundedCornerShape(18.dp), elevated = true) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(pErr, color = Color.White, style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(8.dp))
+                            LiquidGlassChip(
+                                text = "重试播放",
+                                selected = true,
+                                onClick = {
+                                    selectedStream?.let { s ->
+                                        engine.prepare(s.url, network.mediaHeaders(), playerState.positionMs)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 液态玻璃 HUD 播放控制层
+            AnimatedVisibility(
+                visible = showControls,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                PlayerLiquidGlassHud(
+                    title = detail?.title.orEmpty(),
+                    playerState = playerState,
+                    activeQuality = selectedStream?.quality ?: "AUTO",
+                    activeAnime4KBadge = pluginState.activePreset.badge,
+                    injectedCount = pluginState.lastInjectedCount,
+                    isFullscreen = isFullscreen,
+                    isLocked = isLocked,
+                    onBack = {
+                        if (isFullscreen) isFullscreen = false else onBack()
+                    },
+                    onToggleLock = { isLocked = !isLocked },
+                    onTogglePlay = { engine.togglePlayPause() },
+                    onSeekTo = { engine.seekTo(it) },
+                    onSeekRelative = { engine.seekRelative(it) },
+                    onToggleFullscreen = { isFullscreen = !isFullscreen },
+                    onOpenAnime4K = { activeDrawer = PlayerDrawer.ANIME4K },
+                    onOpenQuality = { activeDrawer = PlayerDrawer.QUALITY },
+                    onOpenSpeed = { activeDrawer = PlayerDrawer.SPEED },
+                )
+            }
+
+            // 右侧液态玻璃插件 / 画质 / 倍速抽屉
+            AnimatedVisibility(
+                visible = activeDrawer != PlayerDrawer.NONE,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(10.dp),
+            ) {
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .width(236.dp)
+                        .fillMaxHeight(),
+                    shape = RoundedCornerShape(22.dp),
+                    elevated = true,
+                    tint = Color(0xCC0A1020),
+                ) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when (activeDrawer) {
+                            PlayerDrawer.ANIME4K -> {
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Anime4K 实时注入",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color.White,
+                                        )
+                                        LiquidGlassIconButton(
+                                            icon = GlassIcons.Close,
+                                            contentDescription = "关闭",
+                                            onClick = { activeDrawer = PlayerDrawer.NONE },
+                                            size = 28.dp,
+                                        )
+                                    }
+                                    Text(
+                                        text = "实时切换 GLSL 管线，无需重载视频",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.65f),
+                                    )
+                                }
+                                items(pluginState.presets, key = { it.id }) { preset ->
+                                    val selected = preset.id == pluginState.activePresetId
+                                    LiquidGlassSurface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                anime4kManager.selectPreset(preset.id)
+                                                engine.injectCurrentAnime4KShaders()
+                                            },
+                                        shape = RoundedCornerShape(14.dp),
+                                        elevated = selected,
+                                        tint = if (selected) accent.copy(alpha = 0.28f) else Color(0x44162038),
+                                        borderAlpha = if (selected) 0.65f else 0.24f,
+                                        useShader = false,
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = preset.name,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = Color.White,
+                                                )
+                                                Text(
+                                                    text = preset.badge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = accent,
+                                                )
+                                            }
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = preset.description,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.66f),
+                                            )
+                                        }
+                                    }
+                                }
+                                item {
+                                    LiquidGlassChip(
+                                        text = "管理外部 .glsl 插件 →",
+                                        selected = false,
+                                        onClick = {
+                                            activeDrawer = PlayerDrawer.NONE
+                                            isFullscreen = false
+                                            onOpenPluginSettings()
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            PlayerDrawer.QUALITY -> {
+                                item {
+                                    Text(
+                                        text = "选择清晰度",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White,
+                                    )
+                                }
+                                items(activeStreams, key = { it.quality }) { stream ->
+                                    val selected = selectedStream?.url == stream.url
+                                    LiquidGlassChip(
+                                        text = stream.quality,
+                                        selected = selected,
+                                        onClick = {
+                                            selectedStream = stream
+                                            engine.prepare(
+                                                stream.url,
+                                                network.mediaHeaders(),
+                                                startPositionMs = playerState.positionMs,
+                                            )
+                                            activeDrawer = PlayerDrawer.NONE
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            PlayerDrawer.SPEED -> {
+                                item {
+                                    Text(
+                                        text = "播放倍速",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White,
+                                    )
+                                }
+                                items(SPEED_OPTIONS, key = { it.toString() }) { spd ->
+                                    LiquidGlassChip(
+                                        text = "${spd}x",
+                                        selected = playerState.speed == spd,
+                                        onClick = {
+                                            engine.setSpeed(spd)
+                                            activeDrawer = PlayerDrawer.NONE
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                            PlayerDrawer.NONE -> Unit
+                        }
+                    }
+                }
+            }
+        }
+
+        // 竖屏下方视频详情、剧集、推荐与评论
+        if (!isFullscreen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                when {
+                    isLoading && detail == null -> GlassLoadingBox("解析视频信息与播放源...")
+                    errorMsg != null && detail == null -> GlassErrorPanel(
+                        message = errorMsg.orEmpty(),
+                        onRetry = ::loadVideoDetail,
+                    )
+                    detail != null -> {
+                        val d = detail!!
+                        val isFav = favorites.any { it.videoCode == d.videoCode }
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            // 标题 + 操作液态卡片
+                            item(key = "header") {
+                                LiquidGlassSurface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    shape = RoundedCornerShape(22.dp),
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = d.title,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    color = Color.White,
+                                                )
+                                                d.chineseTitle?.let { cn ->
+                                                    if (cn != d.title) {
+                                                        Spacer(Modifier.height(4.dp))
+                                                        Text(
+                                                            text = cn,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = Color.White.copy(alpha = 0.72f),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            LiquidGlassIconButton(
+                                                icon = if (isFav) GlassIcons.HeartFilled else GlassIcons.Heart,
+                                                contentDescription = "收藏",
+                                                highlighted = isFav,
+                                                onClick = {
+                                                    prefs.toggleFavorite(
+                                                        VideoItem(
+                                                            videoCode = d.videoCode,
+                                                            title = d.title,
+                                                            coverUrl = d.coverUrl,
+                                                            views = d.views.orEmpty(),
+                                                            artist = d.artist?.name.orEmpty(),
+                                                            uploadTime = d.uploadTime.orEmpty(),
+                                                        ),
+                                                    )
+                                                },
+                                            )
+                                        }
+
+                                        Spacer(Modifier.height(10.dp))
+                                        val metaLine = listOfNotNull(
+                                            d.views?.let { "播放 $it" },
+                                            d.uploadTime,
+                                            if (playerState.videoWidth > 0) "${playerState.videoWidth}×${playerState.videoHeight}" else null,
+                                            if (playerState.fps > 1.0) String.format(Locale.US, "%.1f FPS", playerState.fps) else null,
+                                        ).joinToString("  •  ")
+                                        if (metaLine.isNotBlank()) {
+                                            Text(
+                                                text = metaLine,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = accent,
+                                            )
+                                        }
+
+                                        // 快捷 Anime4K 插件条
+                                        Spacer(Modifier.height(12.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            LiquidGlassChip(
+                                                text = "Anime4K: ${pluginState.activePreset.name}",
+                                                selected = pluginState.activePresetId != "off",
+                                                leadingIcon = GlassIcons.Sparkles,
+                                                onClick = { activeDrawer = PlayerDrawer.ANIME4K },
+                                            )
+                                            LiquidGlassChip(
+                                                text = selectedStream?.quality ?: "画质",
+                                                selected = false,
+                                                onClick = { activeDrawer = PlayerDrawer.QUALITY },
+                                            )
+                                        }
+
+                                        // 版本切换（如通常版 / 无修版）
+                                        if (d.versions.size > 1) {
+                                            Spacer(Modifier.height(10.dp))
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                items(d.versions, key = { it.key }) { ver ->
+                                                    LiquidGlassChip(
+                                                        text = ver.title,
+                                                        selected = ver.key == selectedVersionKey,
+                                                        onClick = {
+                                                            selectedVersionKey = ver.key
+                                                            val s = pickDefaultStream(ver.streams)
+                                                            if (s != null) {
+                                                                selectedStream = s
+                                                                engine.prepare(s.url, network.mediaHeaders(), 0L)
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // 作者卡片
+                                        d.artist?.let { artist ->
+                                            Spacer(Modifier.height(12.dp))
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (artist.avatarUrl.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = artist.avatarUrl,
+                                                        contentDescription = artist.name,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(CircleShape),
+                                                    )
+                                                    Spacer(Modifier.width(10.dp))
+                                                }
+                                                Column {
+                                                    Text(
+                                                        text = artist.name,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = Color.White,
+                                                    )
+                                                    if (artist.genre.isNotBlank()) {
+                                                        Text(
+                                                            text = artist.genre,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color.White.copy(alpha = 0.6f),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // 简介
+                                        d.introduction?.let { intro ->
+                                            Spacer(Modifier.height(10.dp))
+                                            Text(
+                                                text = intro,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color.White.copy(alpha = 0.80f),
+                                            )
+                                        }
+
+                                        // 标签
+                                        if (d.tags.isNotEmpty()) {
+                                            Spacer(Modifier.height(12.dp))
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                d.tags.forEach { tag ->
+                                                    LiquidGlassChip(
+                                                        text = "# $tag",
+                                                        selected = false,
+                                                        onClick = { onSearchTag(tag) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 简介与推荐 / 评论 分段切换
+                            item(key = "tabs") {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    LiquidGlassChip(
+                                        text = "剧集与推荐",
+                                        selected = selectedInfoTab == 0,
+                                        onClick = { selectedInfoTab = 0 },
+                                    )
+                                    LiquidGlassChip(
+                                        text = if (d.commentCount > 0) "评论 (${d.commentCount})" else "评论",
+                                        selected = selectedInfoTab == 1,
+                                        onClick = { selectedInfoTab = 1 },
+                                    )
+                                }
+                            }
+
+                            if (selectedInfoTab == 0) {
+                                // 系列播放列表
+                                if (d.playlistVideos.isNotEmpty()) {
+                                    item(key = "playlist") {
+                                        Column {
+                                            LiquidGlassSectionHeader(title = d.playlistTitle ?: "系列剧集")
+                                            Spacer(Modifier.height(6.dp))
+                                            LazyRow(
+                                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                items(d.playlistVideos, key = { "pl_${it.videoCode}" }) { item ->
+                                                    GlassVideoCard(
+                                                        item = item,
+                                                        onClick = { onOpenVideo(item.videoCode) },
+                                                        modifier = Modifier.width(168.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 相关推荐
+                                if (d.relatedVideos.isNotEmpty()) {
+                                    item(key = "related_header") {
+                                        LiquidGlassSectionHeader(title = "相关推荐")
+                                    }
+                                    items(d.relatedVideos.chunked(2)) { pair ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            pair.forEach { item ->
+                                                GlassVideoCard(
+                                                    item = item,
+                                                    onClick = { onOpenVideo(item.videoCode) },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            if (pair.size == 1) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                if (comments.isEmpty()) {
+                                    item(key = "comments_empty") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(24.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = if (commentsLoaded) "暂无评论" else "正在加载评论...",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color.White.copy(alpha = 0.65f),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    items(comments, key = { it.id }) { comment ->
+                                        LiquidGlassSurface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp),
+                                            shape = RoundedCornerShape(18.dp),
+                                            useShader = false,
+                                        ) {
+                                            Column(modifier = Modifier.padding(14.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(
+                                                        text = comment.author,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = accent,
+                                                    )
+                                                    if (comment.date.isNotBlank()) {
+                                                        Text(
+                                                            text = comment.date,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color.White.copy(alpha = 0.52f),
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(
+                                                    text = comment.content,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color.White.copy(alpha = 0.9f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerLiquidGlassHud(
+    title: String,
+    playerState: com.haniglass.app.player.PlayerState,
+    activeQuality: String,
+    activeAnime4KBadge: String,
+    injectedCount: Int,
+    isFullscreen: Boolean,
+    isLocked: Boolean,
+    onBack: () -> Unit,
+    onToggleLock: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onSeekRelative: (Long) -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onOpenAnime4K: () -> Unit,
+    onOpenQuality: () -> Unit,
+    onOpenSpeed: () -> Unit,
+) {
+    val accent = LocalGlassConfig.current.accent.primary
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+
+    val duration = playerState.durationMs.coerceAtLeast(1L)
+    val currentFraction = if (isDragging) {
+        dragFraction
+    } else {
+        (playerState.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color(0xA6050811),
+                    0.28f to Color.Transparent,
+                    0.70f to Color.Transparent,
+                    1.0f to Color(0xBF050811),
+                ),
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        // 锁定状态仅显示解锁按钮
+        if (isLocked) {
+            LiquidGlassIconButton(
+                icon = GlassIcons.Lock,
+                contentDescription = "解锁",
+                onClick = onToggleLock,
+                highlighted = true,
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
+            return@Box
+        }
+
+        // 顶部液态控制栏
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LiquidGlassIconButton(
+                    icon = GlassIcons.Back,
+                    contentDescription = "返回",
+                    onClick = onBack,
+                    size = 34.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LiquidGlassCapsule(
+                    modifier = Modifier.clickable(onClick = onOpenAnime4K),
+                    elevated = injectedCount > 0,
+                    tint = if (injectedCount > 0) accent.copy(alpha = 0.34f) else Color(0x8810182C),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = GlassIcons.Sparkles,
+                            contentDescription = null,
+                            tint = if (injectedCount > 0) accent else Color.White,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "A4K·$activeAnime4KBadge",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                        )
+                    }
+                }
+
+                LiquidGlassCapsule(
+                    modifier = Modifier.clickable(onClick = onOpenQuality),
+                    tint = Color(0x8810182C),
+                ) {
+                    Text(
+                        text = activeQuality,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+
+                LiquidGlassCapsule(
+                    modifier = Modifier.clickable(onClick = onOpenSpeed),
+                    tint = Color(0x8810182C),
+                ) {
+                    Text(
+                        text = "${playerState.speed}x",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        // 中央播控胶囊
+        Row(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LiquidGlassIconButton(
+                icon = GlassIcons.Replay10,
+                contentDescription = "快退 10 秒",
+                onClick = { onSeekRelative(-10_000L) },
+                size = 42.dp,
+            )
+            LiquidGlassIconButton(
+                icon = if (playerState.isPlaying) GlassIcons.Pause else GlassIcons.Play,
+                contentDescription = if (playerState.isPlaying) "暂停" else "播放",
+                onClick = onTogglePlay,
+                size = 54.dp,
+                highlighted = true,
+            )
+            LiquidGlassIconButton(
+                icon = GlassIcons.Forward10,
+                contentDescription = "快进 10 秒",
+                onClick = { onSeekRelative(10_000L) },
+                size = 42.dp,
+            )
+        }
+
+        // 左侧锁屏按钮（全屏时）
+        if (isFullscreen) {
+            LiquidGlassIconButton(
+                icon = GlassIcons.Unlock,
+                contentDescription = "锁定屏幕",
+                onClick = onToggleLock,
+                size = 36.dp,
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
+        }
+
+        // 底部液态进度条胶囊
+        LiquidGlassCapsule(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter),
+            tint = Color(0x990A1020),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = formatTimeMs(if (isDragging) (dragFraction * duration).toLong() else playerState.positionMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                )
+                Slider(
+                    value = currentFraction,
+                    onValueChange = {
+                        isDragging = true
+                        dragFraction = it
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        onSeekTo((dragFraction * duration).toLong())
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
+                        .height(28.dp),
+                )
+                Text(
+                    text = formatTimeMs(playerState.durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                )
+                Spacer(Modifier.width(8.dp))
+                LiquidGlassIconButton(
+                    icon = if (isFullscreen) GlassIcons.FullscreenExit else GlassIcons.Fullscreen,
+                    contentDescription = "全屏切换",
+                    onClick = onToggleFullscreen,
+                    size = 32.dp,
+                )
+            }
+        }
+    }
+}
+
+private fun formatTimeMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    return if (h > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%02d:%02d", m, s)
+    }
+}
