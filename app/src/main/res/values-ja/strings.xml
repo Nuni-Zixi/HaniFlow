@@ -549,4 +549,9 @@
     <string name="settings_search_empty">一致する設定項目がありません</string>
     <string name="settings_search_placeholder">設定を検索（エンジン、Anime4K、ジェスチャー、キャッシュ…）</string>
     <string name="settings_site_source">接続サイト</string>
+
+    <!-- v3.6.0 Pure Video Screenshot -->
+    <string name="player_screenshot">動画フレームをスクショ</string>
+    <string name="player_screenshot_failed">現在フレームを保存できません。再生開始後にお試しください</string>
+    <string name="player_screenshot_saved">動画フレームを保存しました：%1$s</string>
 </resources>

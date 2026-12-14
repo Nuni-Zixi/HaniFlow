@@ -849,4 +849,23 @@ object GlassIcons {
             }
         }
     }
+
+    val Camera: ImageVector by lazy {
+        icon("Camera") {
+            strokePath {
+                moveTo(4f, 8.5f)
+                horizontalLineTo(7.5f)
+                lineTo(9.2f, 5.5f)
+                horizontalLineTo(14.8f)
+                lineTo(16.5f, 8.5f)
+                horizontalLineTo(20f)
+                verticalLineTo(19f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(12f, 10.5f)
+                arcTo(3.2f, 3.2f, 0f, true, false, 12f, 16.9f)
+                arcTo(3.2f, 3.2f, 0f, true, false, 12f, 10.5f)
+            }
+        }
+    }
 }

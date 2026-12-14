@@ -3,10 +3,22 @@ package com.haniglass.app.ui.screens
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.media.AudioManager
+import android.net.TrafficStats
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.provider.MediaStore
+import android.view.PixelCopy
+import android.view.SurfaceView
 import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
@@ -43,6 +55,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -83,6 +96,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -131,6 +145,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -218,6 +236,110 @@ fun VideoScreen(
     var videoPanX by remember(launchTarget) { mutableFloatStateOf(0f) }
     var videoPanY by remember(launchTarget) { mutableFloatStateOf(0f) }
     var fullscreenForcePortrait by remember(launchTarget) { mutableStateOf<Boolean?>(null) }
+    var liveSurfaceView by remember(launchTarget) { mutableStateOf<SurfaceView?>(null) }
+    var netSpeedText by remember { mutableStateOf("↑0K · ↓0K") }
+
+    // 实时网络上行·下行网速监测（每秒采样一次，零权限低开销）
+    LaunchedEffect(launchTarget) {
+        val uid = Process.myUid()
+        fun readRx(): Long {
+            val total = TrafficStats.getTotalRxBytes()
+            return if (total != TrafficStats.UNSUPPORTED.toLong() && total >= 0L) total
+            else TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+        }
+        fun readTx(): Long {
+            val total = TrafficStats.getTotalTxBytes()
+            return if (total != TrafficStats.UNSUPPORTED.toLong() && total >= 0L) total
+            else TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
+        }
+        var lastRx = readRx()
+        var lastTx = readTx()
+        var lastTs = System.currentTimeMillis()
+        while (true) {
+            delay(1000L)
+            val now = System.currentTimeMillis()
+            val curRx = readRx()
+            val curTx = readTx()
+            val elapsedSec = ((now - lastTs).coerceAtLeast(200L)) / 1000.0
+            val downBps = ((curRx - lastRx).coerceAtLeast(0L) / elapsedSec).toLong()
+            val upBps = ((curTx - lastTx).coerceAtLeast(0L) / elapsedSec).toLong()
+            netSpeedText = "↑${formatNetSpeedCompact(upBps)} · ↓${formatNetSpeedCompact(downBps)}"
+            lastRx = curRx
+            lastTx = curTx
+            lastTs = now
+        }
+    }
+
+    fun triggerPureVideoScreenshot() {
+        val sv = liveSurfaceView
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val fileName = "HaniFlow_$stamp.png"
+        val handler = Handler(Looper.getMainLooper())
+
+        fun notifySaved(ok: Boolean) {
+            Toast.makeText(
+                context,
+                if (ok) context.getString(R.string.player_screenshot_saved, fileName)
+                else context.getString(R.string.player_screenshot_failed),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+        fun fallbackMpvCapture() {
+            val tempFile = File(context.cacheDir, fileName)
+            engine.captureVideoFrameToFile(tempFile.absolutePath) { ok ->
+                if (!ok) {
+                    notifySaved(false)
+                    return@captureVideoFrameToFile
+                }
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bytes = tempFile.readBytes()
+                            tempFile.delete()
+                            savePngBytesToGallery(context, fileName, bytes)
+                        }.getOrDefault(false)
+                    }
+                    notifySaved(saved)
+                }
+            }
+        }
+
+        if (sv != null && sv.holder.surface?.isValid == true && sv.width > 0 && sv.height > 0) {
+            val targetW = playerState.videoWidth.takeIf { it in 160..3840 } ?: sv.width.coerceAtMost(2560)
+            val targetH = playerState.videoHeight.takeIf { it in 160..3840 } ?: sv.height.coerceAtMost(2560)
+            val bmp = runCatching { Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888) }.getOrNull()
+            if (bmp != null) {
+                runCatching {
+                    PixelCopy.request(
+                        sv,
+                        bmp,
+                        { copyResult ->
+                            if (copyResult == PixelCopy.SUCCESS) {
+                                scope.launch {
+                                    val saved = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            saveBitmapToGallery(context, fileName, bmp)
+                                        }.getOrDefault(false).also { bmp.recycle() }
+                                    }
+                                    notifySaved(saved)
+                                }
+                            } else {
+                                bmp.recycle()
+                                fallbackMpvCapture()
+                            }
+                        },
+                        handler,
+                    )
+                }.onFailure {
+                    bmp.recycle()
+                    fallbackMpvCapture()
+                }
+                return
+            }
+        }
+        fallbackMpvCapture()
+    }
 
     var lastPlaybackRouteLabel by remember(launchTarget) { mutableStateOf<String?>(null) }
 
@@ -503,6 +625,28 @@ fun VideoScreen(
             ?: d.streams
     }
 
+    // 嗅探下载源：当站点页面未直接提供可下载视频源时，尝试自动嗅探网页/iframe 里的 .mp4 / .m3u8；
+    // 若最终仍无法获取可下载流，则隐藏该站点播放页的下载按钮。
+    var sniffedStreams by remember(launchTarget) { mutableStateOf<List<VideoStream>>(emptyList()) }
+    LaunchedEffect(detail, activeStreams, activeSite) {
+        val d = detail ?: return@LaunchedEffect
+        val directDownloadable = activeStreams.filter { VideoDownloader.isDownloadableStreamUrl(it.url) }
+        if (activeSite.supportsDownload && directDownloadable.isEmpty() && d.webPageUrl.isNotBlank()) {
+            sniffedStreams = network.sniffDownloadableStreams(d.webPageUrl)
+        } else {
+            sniffedStreams = emptyList()
+        }
+    }
+    val downloadableStreams: List<VideoStream> = remember(activeStreams, sniffedStreams, activeSite) {
+        if (!activeSite.supportsDownload) {
+            emptyList()
+        } else {
+            (activeStreams + sniffedStreams)
+                .filter { VideoDownloader.isDownloadableStreamUrl(it.url) }
+                .distinctBy { it.url }
+        }
+    }
+
     // 若非图集站点返回了图集数据，则直接切换至专用漫画阅读器
     val galleryImages = detail?.galleryImages.orEmpty()
     if (!isLocalPlayback && galleryImages.isNotEmpty() && detail != null) {
@@ -518,6 +662,14 @@ fun VideoScreen(
         return
     }
 
+    // 平板 / 宽屏横屏检测（screenWidthDp >= 600 且非全屏、非纯本地视频）：
+    // 自动将竖屏单页拆分为左右双栏（左半屏播放器 + 右半屏视频简介/功能按钮/剧集/评论）
+    val configuration = LocalConfiguration.current
+    val isTabletLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+        configuration.screenWidthDp >= 600 &&
+        !isFullscreen &&
+        !isLocalPlayback
+
     val playerModifier = if (isFullscreen) {
         Modifier.fillMaxSize()
     } else {
@@ -527,100 +679,103 @@ fun VideoScreen(
             .aspectRatio(16f / 9f)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        MonetGlassCanvas(modifier = Modifier.fillMaxSize())
+    val playerPane: @Composable (Modifier) -> Unit = { paneMod ->
+        // 播放器主区域（完整手势：单击 HUD、双击中暂停/左右±10s、长按2x/3x加速、横滑进度、居中 2/3 安全区左亮度/右音量）
+        var dragMode by remember { mutableStateOf(DragMode.NONE) }
+        var dragStartedInVerticalSafeZone by remember { mutableStateOf(false) }
+        var dragStartPosMs by remember { mutableLongStateOf(0L) }
+        var dragTargetPosMs by remember { mutableLongStateOf(0L) }
+        var dragAccumX by remember { mutableFloatStateOf(0f) }
+        var dragAccumY by remember { mutableFloatStateOf(0f) }
+        var dragStartBrightness by remember { mutableFloatStateOf(0.5f) }
+        var dragStartVolume by remember { mutableFloatStateOf(0.5f) }
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 播放器主区域（完整手势：单击 HUD、双击中暂停/左右±10s、长按2x/3x加速、横滑进度、左亮度、右音量）
-            var dragMode by remember { mutableStateOf(DragMode.NONE) }
-            var dragStartPosMs by remember { mutableLongStateOf(0L) }
-            var dragTargetPosMs by remember { mutableLongStateOf(0L) }
-            var dragAccumX by remember { mutableFloatStateOf(0f) }
-            var dragAccumY by remember { mutableFloatStateOf(0f) }
-            var dragStartBrightness by remember { mutableFloatStateOf(0.5f) }
-            var dragStartVolume by remember { mutableFloatStateOf(0.5f) }
-
-            Box(
-                modifier = playerModifier
-                    .background(Color.Black)
-                    .pointerInput(isLocked, playerSettings.longPressSpeed, gestureSettings) {
-                        detectTapGestures(
-                            onTap = {
-                                if (activeDrawer != PlayerDrawer.NONE) {
-                                    activeDrawer = PlayerDrawer.NONE
-                                } else if (gestureSettings.singleTapToggleHud) {
-                                    showControls = !showControls
-                                }
-                            },
-                            onDoubleTap = { offset ->
-                                if (isLocked) return@detectTapGestures
-                                val w = size.width
-                                when {
-                                    offset.x < w * 0.30f -> performDoubleTapAction(gestureSettings.doubleTapLeftAction)
-                                    offset.x > w * 0.70f -> performDoubleTapAction(gestureSettings.doubleTapRightAction)
-                                    else -> performDoubleTapAction(gestureSettings.doubleTapCenterAction)
-                                }
-                            },
-                            onLongPress = {
-                                if (isLocked || !gestureSettings.longPressEnabled) return@detectTapGestures
-                                preBoostSpeed = engine.state.value.speed
-                                isLongPressBoosting = true
-                                engine.setSpeed(playerSettings.longPressSpeed)
-                            },
-                            onPress = {
-                                tryAwaitRelease()
-                                if (isLongPressBoosting) {
-                                    isLongPressBoosting = false
-                                    engine.setSpeed(preBoostSpeed)
-                                }
-                            },
-                        )
-                    }
-                    .pointerInput(isLocked, gestureSettings) {
-                        detectDragGestures(
-                            onDragStart = { startOffset ->
-                                if (isLocked) return@detectDragGestures
-                                dragMode = DragMode.NONE
-                                dragAccumX = 0f
-                                dragAccumY = 0f
-                                dragStartPosMs = engine.state.value.positionMs
-                                dragTargetPosMs = dragStartPosMs
-                                val curBright = activity?.window?.attributes?.screenBrightness ?: 0.5f
-                                dragStartBrightness = if (curBright < 0f) 0.5f else curBright
-                                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                dragStartVolume = curVol.toFloat() / maxVol.toFloat()
-                                if (startOffset.x < 0f) dragMode = DragMode.NONE
-                            },
-                            onDragEnd = {
-                                if (dragMode == DragMode.SEEK) {
-                                    engine.seekTo(dragTargetPosMs)
-                                }
-                                dragMode = DragMode.NONE
-                            },
-                            onDragCancel = {
-                                dragMode = DragMode.NONE
-                            },
-                            onDrag = { change, dragAmount ->
-                                if (isLocked || isLongPressBoosting) return@detectDragGestures
-                                dragAccumX += dragAmount.x
-                                dragAccumY += dragAmount.y
-                                if (dragMode == DragMode.NONE && (abs(dragAccumX) > 18f || abs(dragAccumY) > 18f)) {
-                                    dragMode = if (abs(dragAccumX) > abs(dragAccumY)) {
-                                        if (gestureSettings.horizontalSeekEnabled) DragMode.SEEK else DragMode.NONE
+        Box(
+            modifier = paneMod
+                .background(Color.Black)
+                .pointerInput(isLocked, playerSettings.longPressSpeed, gestureSettings) {
+                    detectTapGestures(
+                        onTap = {
+                            if (activeDrawer != PlayerDrawer.NONE) {
+                                activeDrawer = PlayerDrawer.NONE
+                            } else if (gestureSettings.singleTapToggleHud) {
+                                showControls = !showControls
+                            }
+                        },
+                        onDoubleTap = { offset ->
+                            if (isLocked) return@detectTapGestures
+                            val w = size.width
+                            when {
+                                offset.x < w * 0.30f -> performDoubleTapAction(gestureSettings.doubleTapLeftAction)
+                                offset.x > w * 0.70f -> performDoubleTapAction(gestureSettings.doubleTapRightAction)
+                                else -> performDoubleTapAction(gestureSettings.doubleTapCenterAction)
+                            }
+                        },
+                        onLongPress = {
+                            if (isLocked || !gestureSettings.longPressEnabled) return@detectTapGestures
+                            preBoostSpeed = engine.state.value.speed
+                            isLongPressBoosting = true
+                            engine.setSpeed(playerSettings.longPressSpeed)
+                        },
+                        onPress = {
+                            tryAwaitRelease()
+                            if (isLongPressBoosting) {
+                                isLongPressBoosting = false
+                                engine.setSpeed(preBoostSpeed)
+                            }
+                        },
+                    )
+                }
+                .pointerInput(isLocked, gestureSettings) {
+                    detectDragGestures(
+                        onDragStart = { startOffset ->
+                            if (isLocked) return@detectDragGestures
+                            dragMode = DragMode.NONE
+                            dragAccumX = 0f
+                            dragAccumY = 0f
+                            // 左右亮度/音量滑动区域限定在屏幕居中三分之二（去除顶部 1/6 状态栏区与底部 1/6 手势栏区），彻底避免误触
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            dragStartedInVerticalSafeZone = startOffset.y >= h * (1f / 6f) && startOffset.y <= h * (5f / 6f)
+                            dragStartPosMs = engine.state.value.positionMs
+                            dragTargetPosMs = dragStartPosMs
+                            val curBright = activity?.window?.attributes?.screenBrightness ?: 0.5f
+                            dragStartBrightness = if (curBright < 0f) 0.5f else curBright
+                            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            dragStartVolume = curVol.toFloat() / maxVol.toFloat()
+                            if (startOffset.x < 0f) dragMode = DragMode.NONE
+                        },
+                        onDragEnd = {
+                            if (dragMode == DragMode.SEEK) {
+                                engine.seekTo(dragTargetPosMs)
+                            }
+                            dragMode = DragMode.NONE
+                        },
+                        onDragCancel = {
+                            dragMode = DragMode.NONE
+                        },
+                        onDrag = { change, dragAmount ->
+                            if (isLocked || isLongPressBoosting) return@detectDragGestures
+                            dragAccumX += dragAmount.x
+                            dragAccumY += dragAmount.y
+                            if (dragMode == DragMode.NONE && (abs(dragAccumX) > 18f || abs(dragAccumY) > 18f)) {
+                                dragMode = if (abs(dragAccumX) > abs(dragAccumY)) {
+                                    if (gestureSettings.horizontalSeekEnabled) DragMode.SEEK else DragMode.NONE
+                                } else if (dragStartedInVerticalSafeZone) {
+                                    val action = if (change.position.x < size.width * 0.5f) {
+                                        gestureSettings.leftVerticalAction
                                     } else {
-                                        val action = if (change.position.x < size.width * 0.5f) {
-                                            gestureSettings.leftVerticalAction
-                                        } else {
-                                            gestureSettings.rightVerticalAction
-                                        }
-                                        when (action) {
-                                            "brightness" -> DragMode.BRIGHTNESS
-                                            "volume" -> DragMode.VOLUME
-                                            else -> DragMode.NONE
-                                        }
+                                        gestureSettings.rightVerticalAction
                                     }
+                                    when (action) {
+                                        "brightness" -> DragMode.BRIGHTNESS
+                                        "volume" -> DragMode.VOLUME
+                                        else -> DragMode.NONE
+                                    }
+                                } else {
+                                    DragMode.NONE
                                 }
+                            }
                                 val seekSpanMs = when (gestureSettings.seekSensitivity) {
                                     "low" -> 45_000f
                                     "high" -> 160_000f
@@ -698,6 +853,7 @@ fun VideoScreen(
                     zoomScale = videoZoomScale,
                     panX = videoPanX,
                     panY = videoPanY,
+                    onSurfaceViewReady = { liveSurfaceView = it },
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -857,6 +1013,7 @@ fun VideoScreen(
                         title = detail?.title ?: launchTarget.localTitle.orEmpty(),
                         playerState = playerState,
                         activeQuality = if (isLocalPlayback) "LOCAL" else (selectedStream?.quality ?: "AUTO"),
+                        netSpeedText = netSpeedText,
                         showAnime4KButton = canUseAnime4K,
                         activeAnime4KBadge = pluginState.activePreset.badge,
                         activeLayoutLabel = stringResource(videoLayoutLabelRes(playerSettings.layoutEnum)),
@@ -873,6 +1030,7 @@ fun VideoScreen(
                             gestureHudText = context.getString(R.string.player_zoom_reset_done)
                             gestureHudSeq++
                         },
+                        onScreenshot = { triggerPureVideoScreenshot() },
                         onBack = {
                             if (isFullscreen && !isLocalPlayback) isFullscreen = false else onBack()
                         },
@@ -1145,14 +1303,11 @@ fun VideoScreen(
                     }
                 }
             }
+    }
 
-            // 下方视频详情、下载入口、剧集、推荐与完整评论区
-            if (!isFullscreen && !isLocalPlayback) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) {
+    // 视频详情、简介、各种功能按钮、剧集与完整评论区（竖屏位于播放器下方，平板横屏位于右半屏）
+    val detailsPane: @Composable (Modifier) -> Unit = { paneMod ->
+        Box(modifier = paneMod) {
                     when {
                         isLoading && detail == null -> GlassLoadingBox(stringResource(R.string.loading_video))
                         errorMsg != null && detail == null -> GlassErrorPanel(
@@ -1410,7 +1565,7 @@ fun VideoScreen(
                                                     },
                                                 )
 
-                                                if (activeStreams.isNotEmpty()) {
+                                                if (downloadableStreams.isNotEmpty()) {
                                                     LiquidGlassChip(
                                                         text = stringResource(R.string.action_download),
                                                         selected = false,
@@ -1783,6 +1938,40 @@ fun VideoScreen(
                         }
                     }
                 }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        MonetGlassCanvas(modifier = Modifier.fillMaxSize())
+
+        if (isTabletLandscape) {
+            // 平板横屏双栏模式：左半屏为独立视频播放器，右半屏为视频简介、功能按钮、剧集与评论区
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                playerPane(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                detailsPane(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                playerPane(playerModifier)
+                if (!isFullscreen && !isLocalPlayback) {
+                    detailsPane(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                }
             }
         }
     }
@@ -1926,9 +2115,10 @@ fun VideoScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurface,
                     )
-                    activeStreams.forEach { stream ->
+                    downloadableStreams.forEach { stream ->
+                        val fmtLabel = if (VideoDownloader.isHlsStream(stream.url)) "HLS · TS" else "MP4"
                         LiquidGlassChip(
-                            text = "${stream.quality}  •  MP4",
+                            text = "${stream.quality}  •  $fmtLabel",
                             selected = selectedStream?.url == stream.url,
                             backdrop = null,
                             modifier = Modifier.fillMaxWidth(),
@@ -2089,6 +2279,7 @@ private fun PlayerLiquidGlassHud(
     title: String,
     playerState: PlayerState,
     activeQuality: String,
+    netSpeedText: String,
     showAnime4KButton: Boolean,
     activeAnime4KBadge: String,
     activeLayoutLabel: String,
@@ -2099,6 +2290,7 @@ private fun PlayerLiquidGlassHud(
     isZoomedOrPanned: Boolean,
     zoomPercent: Int,
     onResetZoom: () -> Unit,
+    onScreenshot: () -> Unit,
     onBack: () -> Unit,
     onToggleLock: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -2176,7 +2368,21 @@ private fun PlayerLiquidGlassHud(
 
             Spacer(Modifier.width(6.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Anime4K 按钮左侧：当前网络实时上行·下行速度胶囊
+                PlayerGlassPill(onClick = null) {
+                    Text(
+                        text = netSpeedText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+
                 if (showAnime4KButton) {
                     PlayerGlassPill(
                         highlighted = injectedCount > 0,
@@ -2316,11 +2522,18 @@ private fun PlayerLiquidGlassHud(
             }
         }
 
-        if (isFullscreen) {
-            Column(
-                modifier = Modifier.align(Alignment.CenterStart),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+        // 左侧控制栏：截图按钮（仅截取纯净视频帧，不含任何 UI）位于锁屏按钮正上方
+        Column(
+            modifier = Modifier.align(Alignment.CenterStart),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PlayerGlassCircleButton(
+                icon = GlassIcons.Camera,
+                contentDescription = stringResource(R.string.player_screenshot),
+                onClick = onScreenshot,
+                size = 38.dp,
+            )
+            if (isFullscreen) {
                 PlayerGlassCircleButton(
                     icon = GlassIcons.Unlock,
                     contentDescription = "Lock",
@@ -2614,5 +2827,87 @@ private fun formatTimeMs(ms: Long): String {
         String.format(Locale.US, "%d:%02d:%02d", h, m, s)
     } else {
         String.format(Locale.US, "%02d:%02d", m, s)
+    }
+}
+
+private fun formatNetSpeedCompact(bytesPerSec: Long): String {
+    val safe = bytesPerSec.coerceAtLeast(0L)
+    return when {
+        safe >= 1024L * 1024L -> String.format(Locale.US, "%.1fM", safe / (1024.0 * 1024.0))
+        safe >= 1024L -> "${safe / 1024L}K"
+        else -> "${safe}B"
+    }
+}
+
+private fun saveBitmapToGallery(context: Context, fileName: String, bitmap: Bitmap): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/HaniFlow")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                out.flush()
+            } ?: return false
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            true
+        } catch (_: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            false
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "HaniFlow")
+        dir.mkdirs()
+        val outFile = File(dir, fileName)
+        FileOutputStream(outFile).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.flush()
+        }
+        true
+    }
+}
+
+private fun savePngBytesToGallery(context: Context, fileName: String, bytes: ByteArray): Boolean {
+    if (bytes.isEmpty()) return false
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/HaniFlow")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(bytes)
+                out.flush()
+            } ?: return false
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            true
+        } catch (_: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            false
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "HaniFlow")
+        dir.mkdirs()
+        val outFile = File(dir, fileName)
+        FileOutputStream(outFile).use { out ->
+            out.write(bytes)
+            out.flush()
+        }
+        true
     }
 }

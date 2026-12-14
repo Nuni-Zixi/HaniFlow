@@ -23,10 +23,14 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import kotlin.coroutines.coroutineContext
 
 enum class ComicExportFormat(val ext: String, val mimeType: String, val badge: String) {
@@ -52,22 +56,39 @@ class VideoDownloader(
     private val _downloads = MutableStateFlow(loadRecords())
     val downloads: StateFlow<List<DownloadRecord>> = _downloads.asStateFlow()
 
+    companion object {
+        fun isHlsStream(url: String): Boolean =
+            url.substringBefore('?').endsWith(".m3u8", ignoreCase = true) ||
+                url.contains(".m3u8", ignoreCase = true)
+
+        fun isDownloadableStreamUrl(url: String): Boolean {
+            val trimmed = url.trim()
+            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return false
+            val lower = trimmed.lowercase(Locale.US)
+            if (lower.startsWith("blob:") || lower.contains(".mpd")) return false
+            return true
+        }
+    }
+
     fun startDownload(
         videoCode: String,
         title: String,
         coverUrl: String,
         stream: VideoStream,
     ): DownloadRecord {
+        val isHls = isHlsStream(stream.url)
         val id = "${videoCode}_${stream.quality}_${System.currentTimeMillis()}"
         val safeTitle = sanitizeFileName(title, "hanime_$videoCode")
-        val fileName = "${safeTitle}_${stream.quality}.mp4"
+        val ext = if (isHls) "ts" else "mp4"
+        val mime = if (isHls) "video/mp2t" else "video/mp4"
+        val fileName = "${safeTitle}_${stream.quality}.$ext"
 
         val initial = DownloadRecord(
             id = id,
             videoCode = videoCode,
             title = title,
             coverUrl = coverUrl,
-            quality = stream.quality,
+            quality = if (isHls) "${stream.quality} · HLS" else stream.quality,
             sourceUrl = stream.url,
             savedUri = "",
             fileName = fileName,
@@ -80,60 +101,15 @@ class VideoDownloader(
             runCatching {
                 val (savedUri, outputStream) = openTargetOutputStream(
                     fileName = fileName,
-                    mimeType = "video/mp4",
+                    mimeType = mime,
                     fallbackDirType = Environment.DIRECTORY_MOVIES,
                 )
                 updateRecord(id) { it.copy(savedUri = savedUri) }
 
-                val hdrs = network.mediaHeadersForUrl(stream.url)
-                val reqBuilder = Request.Builder()
-                    .url(stream.url)
-                    .header("User-Agent", hdrs["User-Agent"] ?: network.browserUserAgent)
-                hdrs["Referer"]?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("Referer", it) }
-                val req = reqBuilder.build()
-
-                network.imageOkHttpClient().newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    val body = resp.body ?: error("Empty stream")
-                    val total = body.contentLength()
-                    var downloaded = 0L
-                    var lastReportMs = 0L
-
-                    outputStream.use { out ->
-                        body.byteStream().use { input ->
-                            val buf = ByteArray(32 * 1024)
-                            while (true) {
-                                coroutineContext.ensureActive()
-                                val read = input.read(buf)
-                                if (read == -1) break
-                                out.write(buf, 0, read)
-                                downloaded += read
-                                val now = System.currentTimeMillis()
-                                if (now - lastReportMs >= 250L) {
-                                    lastReportMs = now
-                                    val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 99) else 0
-                                    updateRecord(id) {
-                                        it.copy(
-                                            progress = pct,
-                                            downloadedBytes = downloaded,
-                                            totalBytes = total,
-                                        )
-                                    }
-                                }
-                            }
-                            out.flush()
-                        }
-                    }
-
-                    updateRecord(id) {
-                        it.copy(
-                            progress = 100,
-                            downloadedBytes = downloaded,
-                            totalBytes = if (total > 0L) total else downloaded,
-                            status = DownloadStatus.COMPLETED,
-                            error = null,
-                        )
-                    }
+                if (isHls) {
+                    downloadHlsStream(id, stream.url, outputStream)
+                } else {
+                    downloadDirectStream(id, stream.url, outputStream)
                 }
             }.onFailure { err ->
                 if (err is kotlinx.coroutines.CancellationException) {
@@ -151,6 +127,234 @@ class VideoDownloader(
         }
         activeJobs[id] = job
         return initial
+    }
+
+    private suspend fun downloadDirectStream(
+        id: String,
+        streamUrl: String,
+        outputStream: OutputStream,
+    ) {
+        val hdrs = network.mediaHeadersForUrl(streamUrl)
+        val (fetchUrl, effectiveHeaders) = network.preparePlayableStreamUrl(streamUrl)
+        val reqBuilder = Request.Builder()
+            .url(fetchUrl)
+            .header("User-Agent", effectiveHeaders["User-Agent"] ?: hdrs["User-Agent"] ?: network.browserUserAgent)
+        effectiveHeaders["Referer"]?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("Referer", it) }
+        val req = reqBuilder.build()
+
+        network.imageOkHttpClient().newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+            val body = resp.body ?: error("Empty stream")
+            val total = body.contentLength()
+            var downloaded = 0L
+            var lastReportMs = 0L
+
+            outputStream.use { out ->
+                body.byteStream().use { input ->
+                    val buf = ByteArray(32 * 1024)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val read = input.read(buf)
+                        if (read == -1) break
+                        out.write(buf, 0, read)
+                        downloaded += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastReportMs >= 250L) {
+                            lastReportMs = now
+                            val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 99) else 0
+                            updateRecord(id) {
+                                it.copy(
+                                    progress = pct,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total,
+                                )
+                            }
+                        }
+                    }
+                    out.flush()
+                }
+            }
+
+            updateRecord(id) {
+                it.copy(
+                    progress = 100,
+                    downloadedBytes = downloaded,
+                    totalBytes = if (total > 0L) total else downloaded,
+                    status = DownloadStatus.COMPLETED,
+                    error = null,
+                )
+            }
+        }
+    }
+
+    /**
+     * HLS (.m3u8) 嗅探分片下载器：
+     * 自动解析 Master/Variant 播放列表、支持 AES-128 密钥解密、复用本地中继 3 级回退通道并合并输出标准 .ts 视频文件。
+     */
+    private suspend fun downloadHlsStream(
+        id: String,
+        m3u8Url: String,
+        outputStream: OutputStream,
+    ) {
+        val referer = network.mediaHeadersForUrl(m3u8Url)["Referer"]
+        val client = network.imageOkHttpClient()
+
+        fun fetchBytesViaProxy(targetUrl: String): ByteArray {
+            val proxied = network.localMediaProxy.proxyUrl(targetUrl, referer)
+            val req = Request.Builder()
+                .url(proxied)
+                .header("User-Agent", network.browserUserAgent)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HLS HTTP ${resp.code}")
+                return resp.body?.bytes() ?: error("Empty HLS body")
+            }
+        }
+
+        fun resolveHlsUrl(baseStr: String, ref: String): String {
+            return runCatching { URL(URL(baseStr), ref).toString() }.getOrDefault(ref)
+        }
+
+        fun fetchRawPlaylist(url: String): Pair<String, String> {
+            val bytes = fetchBytesViaProxy(url)
+            val text = bytes.toString(Charsets.UTF_8)
+            // LocalMediaProxy 会将 URI 重写为 127.0.0.1 代理链接，直接拉取即可无缝沿用回退通道
+            return url to text
+        }
+
+        var (playlistUrl, playlistText) = fetchRawPlaylist(m3u8Url)
+        // 若为 Master 播放列表（含 #EXT-X-STREAM-INF），自动挑选最高码率子流
+        if (playlistText.contains("#EXT-X-STREAM-INF")) {
+            val lines = playlistText.lines()
+            var bestBw = -1L
+            var bestUri: String? = null
+            var curBw = 0L
+            for (raw in lines) {
+                val line = raw.trim()
+                if (line.startsWith("#EXT-X-STREAM-INF")) {
+                    curBw = Regex("""BANDWIDTH=(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                } else if (line.isNotEmpty() && !line.startsWith("#")) {
+                    if (curBw >= bestBw) {
+                        bestBw = curBw
+                        bestUri = line
+                    }
+                }
+            }
+            if (!bestUri.isNullOrBlank()) {
+                val resolved = if (bestUri.startsWith("http")) bestUri else resolveHlsUrl(playlistUrl, bestUri)
+                val next = fetchRawPlaylist(resolved)
+                playlistUrl = next.first
+                playlistText = next.second
+            }
+        }
+
+        data class HlsSeg(val url: String, val keyUrl: String?, val ivHex: String?, val seq: Int)
+        val segments = mutableListOf<HlsSeg>()
+        var currentKeyUrl: String? = null
+        var currentIvHex: String? = null
+        var mediaSeq = 0
+        var idx = 0
+
+        for (raw in playlistText.lines()) {
+            val line = raw.trim()
+            when {
+                line.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> {
+                    mediaSeq = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                }
+                line.startsWith("#EXT-X-KEY:") -> {
+                    if (line.contains("METHOD=NONE", ignoreCase = true)) {
+                        currentKeyUrl = null
+                        currentIvHex = null
+                    } else if (line.contains("METHOD=AES-128", ignoreCase = true)) {
+                        val uri = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
+                        currentKeyUrl = uri?.let { if (it.startsWith("http")) it else resolveHlsUrl(playlistUrl, it) }
+                        currentIvHex = Regex("""IV=0x([0-9a-fA-F]+)""").find(line)?.groupValues?.getOrNull(1)
+                    }
+                }
+                line.isNotEmpty() && !line.startsWith("#") -> {
+                    val segUrl = if (line.startsWith("http")) line else resolveHlsUrl(playlistUrl, line)
+                    segments.add(HlsSeg(segUrl, currentKeyUrl, currentIvHex, mediaSeq + idx))
+                    idx++
+                }
+            }
+        }
+
+        if (segments.isEmpty()) error("No HLS segments found")
+
+        val keyCache = HashMap<String, ByteArray>()
+        var downloadedBytes = 0L
+        var lastReportMs = 0L
+        val totalSegs = segments.size
+
+        outputStream.use { out ->
+            segments.forEachIndexed { segIdx, seg ->
+                coroutineContext.ensureActive()
+                var segBytes = run {
+                    val req = Request.Builder()
+                        .url(seg.url)
+                        .header("User-Agent", network.browserUserAgent)
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) error("Segment #${segIdx + 1} HTTP ${resp.code}")
+                        resp.body?.bytes() ?: ByteArray(0)
+                    }
+                }
+
+                if (!seg.keyUrl.isNullOrBlank() && segBytes.isNotEmpty()) {
+                    val keyBytes = keyCache.getOrPut(seg.keyUrl) {
+                        val req = Request.Builder()
+                            .url(seg.keyUrl)
+                            .header("User-Agent", network.browserUserAgent)
+                            .build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) error("Key HTTP ${resp.code}")
+                            resp.body?.bytes() ?: error("Empty AES key")
+                        }
+                    }
+                    val ivBytes = ByteArray(16)
+                    if (!seg.ivHex.isNullOrBlank()) {
+                        val padded = seg.ivHex.padStart(32, '0').takeLast(32)
+                        for (b in 0 until 16) {
+                            ivBytes[b] = padded.substring(b * 2, b * 2 + 2).toInt(16).toByte()
+                        }
+                    } else {
+                        val s = seg.seq.toLong()
+                        for (b in 0 until 8) {
+                            ivBytes[15 - b] = ((s ushr (b * 8)) and 0xFF).toByte()
+                        }
+                    }
+                    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(ivBytes))
+                    segBytes = cipher.doFinal(segBytes)
+                }
+
+                out.write(segBytes)
+                downloadedBytes += segBytes.size
+                val now = System.currentTimeMillis()
+                if (now - lastReportMs >= 250L || segIdx == totalSegs - 1) {
+                    lastReportMs = now
+                    val pct = (((segIdx + 1) * 100) / totalSegs).coerceIn(0, 99)
+                    updateRecord(id) {
+                        it.copy(
+                            progress = pct,
+                            downloadedBytes = downloadedBytes,
+                            totalBytes = if (pct > 0) (downloadedBytes * 100L / pct) else downloadedBytes,
+                        )
+                    }
+                }
+            }
+            out.flush()
+        }
+
+        updateRecord(id) {
+            it.copy(
+                progress = 100,
+                downloadedBytes = downloadedBytes,
+                totalBytes = downloadedBytes,
+                status = DownloadStatus.COMPLETED,
+                error = null,
+            )
+        }
     }
 
     /**

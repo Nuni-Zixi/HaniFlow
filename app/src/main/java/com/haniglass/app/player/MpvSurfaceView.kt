@@ -37,6 +37,7 @@ fun PlayerSurfaceView(
     panX: Float,
     panY: Float,
     modifier: Modifier = Modifier,
+    onSurfaceViewReady: (SurfaceView?) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val isMpv = engine.core == PlayerCore.MPV
@@ -137,10 +138,12 @@ fun PlayerSurfaceView(
                         }
                     })
                     attachedSurfaceView = this
+                    onSurfaceViewReady(this)
                 }
             },
             update = { view ->
                 attachedSurfaceView = view
+                onSurfaceViewReady(view)
                 if (isMpv && view.width > 0 && view.height > 0 && view.holder.surface?.isValid == true) {
                     engine.onSurfaceSizeChanged(view.width, view.height, force = false)
                 }

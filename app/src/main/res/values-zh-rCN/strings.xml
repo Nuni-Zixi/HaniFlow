@@ -549,4 +549,9 @@
     <string name="settings_search_empty">未找到匹配的设置项</string>
     <string name="settings_search_placeholder">搜索设置项（如内核、超分、补帧、手势、缓存、直连…）</string>
     <string name="settings_site_source">当前站点源</string>
+
+    <!-- v3.6.0 Pure Video Screenshot -->
+    <string name="player_screenshot">截取纯净画面</string>
+    <string name="player_screenshot_failed">当前暂时无法截取视频画面，请等待首帧渲染后重试</string>
+    <string name="player_screenshot_saved">纯净视频画面已保存至相册：%1$s</string>
 </resources>

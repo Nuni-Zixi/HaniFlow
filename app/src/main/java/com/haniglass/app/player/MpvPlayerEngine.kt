@@ -620,6 +620,21 @@ class MpvPlayerEngine(
         }
     }
 
+    override fun captureVideoFrameToFile(destPath: String, onDone: (Boolean) -> Unit) {
+        val gen = myGeneration
+        controlExecutor.execute {
+            val ok = if (gen > 0L && gen == generationCounter.get() && mpvInitialized.get()) {
+                runCatching {
+                    MPVLib.command(arrayOf("screenshot-to-file", destPath, "video"))
+                    java.io.File(destPath).let { it.exists() && it.length() > 0L }
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            mainHandler.post { onDone(ok) }
+        }
+    }
+
     override fun release() {
         val gen = myGeneration
         myGeneration = 0L

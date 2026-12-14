@@ -549,4 +549,9 @@
     <string name="settings_search_empty">找不到相符的設定項</string>
     <string name="settings_search_placeholder">搜尋設定項（如核心、超分、補幀、手勢、快取、直連…）</string>
     <string name="settings_site_source">目前站點源</string>
+
+    <!-- v3.6.0 Pure Video Screenshot -->
+    <string name="player_screenshot">擷取純淨畫面</string>
+    <string name="player_screenshot_failed">目前暫時無法擷取影片畫面，請等待首幀渲染後重試</string>
+    <string name="player_screenshot_saved">純淨影片畫面已儲存至相簿：%1$s</string>
 </resources>

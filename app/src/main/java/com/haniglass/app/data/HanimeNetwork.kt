@@ -549,6 +549,52 @@ class HanimeNetwork(
         }
     }
 
+    /**
+     * 通用视频流嗅探器：当站点页面未直接提供官方下载接口时，尝试深度嗅探页面及内嵌 iframe 中的 .mp4 / .m3u8 / .webm 可下载直链；
+     * 若仍无法嗅探到任何可用流，则返回空列表（播放页将自动隐藏下载按钮）。
+     */
+    suspend fun sniffDownloadableStreams(webPageUrl: String): List<VideoStream> = withContext(Dispatchers.IO) {
+        if (!webPageUrl.startsWith("http://") && !webPageUrl.startsWith("https://")) return@withContext emptyList()
+        runCatching {
+            val html = executeGet(webPageUrl)
+            val found = LinkedHashMap<String, VideoStream>()
+
+            fun scanHtml(sourceHtml: String) {
+                val cleaned = sourceHtml.replace("\\/", "/")
+                val urlRegex = Regex("""https?://[^\s"'<>\\]+?\.(?:mp4|m3u8|webm)(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
+                urlRegex.findAll(cleaned).forEach { m ->
+                    val u = m.value.trimEnd(',', ';', ')')
+                    if (!VideoDownloader.isDownloadableStreamUrl(u)) return@forEach
+                    if (u.contains("preview", ignoreCase = true) || u.contains("trailer", ignoreCase = true)) return@forEach
+                    val quality = when {
+                        u.contains("2160") || u.contains("4k", ignoreCase = true) -> "4K"
+                        u.contains("1080") -> "1080P"
+                        u.contains("720") -> "720P"
+                        u.contains("480") -> "480P"
+                        u.contains(".m3u8", ignoreCase = true) -> "HLS"
+                        else -> "MP4"
+                    }
+                    found.putIfAbsent(u, VideoStream(quality = quality, url = u))
+                }
+            }
+
+            scanHtml(html)
+
+            // 若主页面未直接暴露媒体地址，尝试跟进内嵌播放器 iframe 二次嗅探
+            if (found.isEmpty()) {
+                val iframeRegex = Regex("""<iframe[^>]+src=["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
+                iframeRegex.findAll(html).take(2).forEach { m ->
+                    val iframeUrl = m.groupValues[1]
+                    if (!iframeUrl.contains("ads", ignoreCase = true) && !iframeUrl.contains("jads", ignoreCase = true)) {
+                        runCatching { scanHtml(executeGet(iframeUrl)) }
+                    }
+                }
+            }
+
+            found.values.toList()
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun fetchVideoDetail(videoCode: String): Result<VideoDetail> = withContext(Dispatchers.IO) {
         runCatching {
             val site = activeSite()

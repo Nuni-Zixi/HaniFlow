@@ -550,4 +550,9 @@
     <string name="settings_search_empty">No matching setting found</string>
     <string name="settings_search_placeholder">Search settings (Anime4K, Core, Gestures, Cache…)</string>
     <string name="settings_site_source">Active Site</string>
+
+    <!-- v3.6.0 Pure Video Screenshot -->
+    <string name="player_screenshot">Screenshot (Video Only)</string>
+    <string name="player_screenshot_failed">Unable to capture video frame right now</string>
+    <string name="player_screenshot_saved">Saved video frame to Pictures/HaniFlow/%1$s</string>
 </resources>

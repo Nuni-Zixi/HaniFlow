@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
                         lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
                         lower.endsWith(".gif") -> "image/gif"
                         lower.endsWith(".mp4") -> "video/mp4"
+                        lower.endsWith(".ts") -> "video/mp2t"
                         lower.endsWith(".mkv") -> "video/x-matroska"
                         else -> "*/*"
                     }

@@ -32,6 +32,9 @@ interface VideoPlayerEngine {
     fun applyFrameSyncMode(mode: FrameSyncMode) {}
     fun applyHwdec(hwdecMode: String) {}
     fun injectCurrentAnime4KShaders() {}
+    fun captureVideoFrameToFile(destPath: String, onDone: (Boolean) -> Unit) {
+        onDone(false)
+    }
 
     fun release()
 
