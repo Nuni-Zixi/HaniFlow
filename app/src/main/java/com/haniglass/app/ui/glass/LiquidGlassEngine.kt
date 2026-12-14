@@ -323,6 +323,7 @@ fun LiquidGlassChip(
     leadingIcon: ImageVector? = null,
     forceDarkSurface: Boolean = false,
     enabled: Boolean = true,
+    compact: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
@@ -364,7 +365,7 @@ fun LiquidGlassChip(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 10.dp else 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -373,16 +374,17 @@ fun LiquidGlassChip(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = if (selected && enabled) cs.primary else contentColor.copy(alpha = 0.85f),
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(if (compact) 15.dp else 17.dp),
                 )
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(if (compact) 5.dp else 7.dp))
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelLarge,
+                style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected && enabled) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -533,6 +535,7 @@ fun <T> LiquidGlassDropdownRow(
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var expanded by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.45f }) {
@@ -616,6 +619,7 @@ fun <T> LiquidGlassDropdownRow(
                             },
                             onClick = {
                                 expanded = false
+                                focusManager.clearFocus()
                                 onSelect(value)
                             },
                         )

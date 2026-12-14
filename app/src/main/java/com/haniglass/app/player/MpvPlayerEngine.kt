@@ -475,15 +475,24 @@ class MpvPlayerEngine(
             if (!mpvInitialized.get()) return@execute
             if (gen > 0L && gen != generationCounter.get()) return@execute
             if (!surface.isValid) return@execute
+            val targetVo = prefs.playerSettings.value.renderer.ifBlank { "gpu" }
             runCatching { MPVLib.attachSurface(surface) }
             if (sizeStr != null) {
                 safePropString("android-surface-size", sizeStr)
             }
-            safePropString("vo", prefs.playerSettings.value.renderer.ifBlank { "gpu" })
+            safeOption("force-window", "yes")
+            safePropString("vo", targetVo)
             val src = pendingSource
             if (src != null) {
                 pendingSource = null
                 issueLoadFile(src, pendingStartPosMs)
+            } else if (fileActive || pendingLoad) {
+                // 旋转或切全屏时视频仍在加载/播放：重新同步视频轨与暂停状态并再次刷入新 Surface 尺寸，杜绝卡画面/黑屏
+                safePropString("vid", "auto")
+                if (sizeStr != null) {
+                    safePropString("android-surface-size", sizeStr)
+                }
+                runCatching { MPVLib.setPropertyBoolean("pause", corePaused) }
             }
         }
     }
@@ -507,7 +516,10 @@ class MpvPlayerEngine(
         controlExecutor.execute {
             if (!mpvInitialized.get()) return@execute
             if (gen > 0L && gen != generationCounter.get()) return@execute
-            safePropString("vo", "null")
+            // 仅在非加载中时临时关闭 vo，避免视频未加载完成时旋转切屏导致渲染上下文丢失卡死画面
+            if (!pendingLoad) {
+                safePropString("vo", "null")
+            }
             runCatching { MPVLib.detachSurface() }
         }
     }

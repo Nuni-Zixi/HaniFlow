@@ -47,28 +47,32 @@ import kotlinx.coroutines.launch
  */
 object LiquidSprings {
     val JellyBounce = spring<Float>(
-        dampingRatio = 0.34f,
-        stiffness = 440f,
+        dampingRatio = 0.62f,
+        stiffness = 460f,
     )
     val JellyPress = spring<Float>(
-        dampingRatio = 0.62f,
-        stiffness = 920f,
+        dampingRatio = 0.78f,
+        stiffness = 860f,
     )
     val SoftJelly = spring<Float>(
-        dampingRatio = 0.44f,
-        stiffness = 340f,
+        dampingRatio = 0.88f,
+        stiffness = 420f,
     )
     val TabSlide = spring<Float>(
-        dampingRatio = 0.42f,
-        stiffness = 380f,
+        dampingRatio = 0.74f,
+        stiffness = 400f,
     )
     val IconPop = spring<Float>(
-        dampingRatio = 0.32f,
-        stiffness = 520f,
+        dampingRatio = 0.64f,
+        stiffness = 480f,
     )
     val NavBarJelly = spring<Float>(
-        dampingRatio = 0.30f,
-        stiffness = 410f,
+        dampingRatio = 0.68f,
+        stiffness = 420f,
+    )
+    val HeaderSmooth = spring<Float>(
+        dampingRatio = 0.90f,
+        stiffness = 420f,
     )
 }
 
@@ -109,8 +113,8 @@ fun Modifier.jellyClickable(
     val animScaleX = remember { Animatable(1f) }
     val animScaleY = remember { Animatable(1f) }
 
-    val pressScaleX = if (isGlassExpand) 1.095f else 0.945f
-    val pressScaleY = if (isGlassExpand) 0.875f else 0.922f
+    val pressScaleX = if (isGlassExpand) 1.045f else 0.97f
+    val pressScaleY = if (isGlassExpand) 0.945f else 0.96f
 
     LaunchedEffect(pressed, enabled) {
         if (!enabled) {
@@ -131,8 +135,8 @@ fun Modifier.jellyClickable(
     // 极速轻点补偿：确保快速点击同样触发清晰可见的 Q 弹果冻回弹
     LaunchedEffect(tapBounceNonce) {
         if (tapBounceNonce == 0 || !enabled) return@LaunchedEffect
-        val impulseX = if (isGlassExpand) 1.11f else 0.935f
-        val impulseY = if (isGlassExpand) 0.86f else 0.915f
+        val impulseX = if (isGlassExpand) 1.048f else 0.968f
+        val impulseY = if (isGlassExpand) 0.945f else 0.962f
         launch {
             animScaleX.snapTo(impulseX)
             animScaleX.animateTo(1f, LiquidSprings.JellyBounce)

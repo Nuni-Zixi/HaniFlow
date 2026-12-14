@@ -1,6 +1,7 @@
 package com.haniglass.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,6 +90,7 @@ import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
+import com.haniglass.app.ui.glass.LiquidSprings
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.jellyClickable
@@ -201,12 +206,20 @@ fun SearchScreen(
     var filtersExpanded by remember { mutableStateOf(true) }
     val scrollConnection = remember(gridState) {
         object : NestedScrollConnection {
+            private var scrollAccum = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val dy = available.y
-                if (dy < -8f && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 32)) {
-                    filtersExpanded = false
-                } else if (dy > 8f) {
-                    filtersExpanded = true
+                if ((dy < 0f && scrollAccum > 0f) || (dy > 0f && scrollAccum < 0f)) {
+                    scrollAccum = 0f
+                }
+                scrollAccum += dy
+                val pastTop = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 48
+                if (scrollAccum < -42f && pastTop) {
+                    if (filtersExpanded) filtersExpanded = false
+                    scrollAccum = 0f
+                } else if (scrollAccum > 42f) {
+                    if (!filtersExpanded) filtersExpanded = true
+                    scrollAccum = 0f
                 }
                 return Offset.Zero
             }
@@ -220,12 +233,21 @@ fun SearchScreen(
 
     val splitProgress by animateFloatAsState(
         targetValue = if (filtersExpanded) 1f else 0f,
-        animationSpec = if (filtersExpanded) {
-            spring(dampingRatio = 0.52f, stiffness = 340f)
-        } else {
-            spring(dampingRatio = 0.85f, stiffness = 420f)
-        },
+        animationSpec = LiquidSprings.HeaderSmooth,
         label = "search_glass_split",
+    )
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val hasSortRow = activeSite == SiteSource.HANIME1 || activeSite == SiteSource.JAVCHU
+    val animatedTopPad by animateDpAsState(
+        targetValue = statusBarTop + when {
+            !filtersExpanded -> 68.dp
+            hasSortRow && selectedTag.isNotBlank() -> 212.dp
+            hasSortRow -> 168.dp
+            selectedTag.isNotBlank() -> 164.dp
+            else -> 122.dp
+        },
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+        label = "search_content_top_pad",
     )
 
     fun executeSearch(page: Int, append: Boolean) {
@@ -299,13 +321,6 @@ fun SearchScreen(
                 )
             }
             else -> {
-                val hasSortRow = activeSite == SiteSource.HANIME1 || activeSite == SiteSource.JAVCHU
-                val topPad = when {
-                    hasSortRow && selectedTag.isNotBlank() -> 248.dp
-                    hasSortRow -> 206.dp
-                    selectedTag.isNotBlank() -> 202.dp
-                    else -> 162.dp
-                }
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(2),
@@ -313,7 +328,7 @@ fun SearchScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = topPad,
+                        top = animatedTopPad,
                         bottom = 118.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -584,18 +599,17 @@ fun SearchScreen(
             }
 
             val clampedAlpha = splitProgress.coerceIn(0f, 1f)
-            if (clampedAlpha > 0.02f && !suggestionsActive) {
-                val mergeOffsetPx = with(density) { (-60.dp).toPx() }
-                val stretchPulse = kotlin.math.sin(clampedAlpha * Math.PI).toFloat()
+            if (clampedAlpha > 0.008f && !suggestionsActive) {
+                val mergeOffsetPx = with(density) { (-42.dp).toPx() }
                 Column(
                     modifier = Modifier
                         .zIndex(1f)
                         .fillMaxWidth()
                         .padding(top = 6.dp)
                         .graphicsLayer {
-                            translationY = lerp(mergeOffsetPx, 0f, splitProgress)
-                            scaleX = lerp(0.84f, 1f, clampedAlpha)
-                            scaleY = lerp(0.42f, 1f, clampedAlpha) + stretchPulse * 0.14f
+                            translationY = lerp(mergeOffsetPx, 0f, clampedAlpha)
+                            scaleX = lerp(0.92f, 1f, clampedAlpha)
+                            scaleY = lerp(0.80f, 1f, clampedAlpha)
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             alpha = clampedAlpha
                         },

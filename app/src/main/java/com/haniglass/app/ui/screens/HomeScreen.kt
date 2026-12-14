@@ -2,6 +2,7 @@ package com.haniglass.app.ui.screens
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -14,11 +15,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +85,7 @@ import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
+import com.haniglass.app.ui.glass.LiquidSprings
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.kyant.backdrop.Backdrop
@@ -149,12 +155,20 @@ fun HomeScreen(
     var categoriesExpanded by remember { mutableStateOf(true) }
     val scrollConnection = remember(listState) {
         object : NestedScrollConnection {
+            private var scrollAccum = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val dy = available.y
-                if (dy < -8f && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 32)) {
-                    categoriesExpanded = false
-                } else if (dy > 8f) {
-                    categoriesExpanded = true
+                if ((dy < 0f && scrollAccum > 0f) || (dy > 0f && scrollAccum < 0f)) {
+                    scrollAccum = 0f
+                }
+                scrollAccum += dy
+                val pastTop = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48
+                if (scrollAccum < -42f && pastTop) {
+                    if (categoriesExpanded) categoriesExpanded = false
+                    scrollAccum = 0f
+                } else if (scrollAccum > 42f) {
+                    if (!categoriesExpanded) categoriesExpanded = true
+                    scrollAccum = 0f
                 }
                 return Offset.Zero
             }
@@ -169,11 +183,7 @@ fun HomeScreen(
 
     val splitProgress by animateFloatAsState(
         targetValue = if (categoriesExpanded) 1f else 0f,
-        animationSpec = if (categoriesExpanded) {
-            spring(dampingRatio = 0.52f, stiffness = 340f)
-        } else {
-            spring(dampingRatio = 0.85f, stiffness = 420f)
-        },
+        animationSpec = LiquidSprings.HeaderSmooth,
         label = "home_glass_split",
     )
 
@@ -221,8 +231,14 @@ fun HomeScreen(
     var siteMenuExpanded by remember { mutableStateOf(false) }
     val siteSplitProgress by animateFloatAsState(
         targetValue = if (siteMenuExpanded) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f),
+        animationSpec = LiquidSprings.HeaderSmooth,
         label = "home_site_liquid_split",
+    )
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val homeContentTopPad by animateDpAsState(
+        targetValue = statusBarTop + if (categoriesExpanded) 122.dp else 68.dp,
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+        label = "home_content_top_pad",
     )
 
     LaunchedEffect(listState.isScrollInProgress) {
@@ -317,58 +333,71 @@ fun HomeScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 166.dp, bottom = 118.dp),
+                        contentPadding = PaddingValues(top = homeContentTopPad, bottom = 118.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         if (carouselBanners.isNotEmpty()) {
                             item(key = "hero_banner_${activeSite.id}") {
                                 if (carouselBanners.size > 1) {
-                                    val bannerPagerState = rememberPagerState(pageCount = { carouselBanners.size })
-                                    LaunchedEffect(activeSite, carouselBanners.size) {
-                                        while (true) {
-                                            delay(4200L)
-                                            if (!bannerPagerState.isScrollInProgress) {
-                                                val next = (bannerPagerState.currentPage + 1) % carouselBanners.size
-                                                bannerPagerState.animateScrollToPage(next)
+                                    // 支持左滑/右滑/自动轮播的真无限循环滚动 Banner（Hanime1 新番预告 & JavChu 每日精选）
+                                    val count = carouselBanners.size
+                                    key(activeSite.id, count) {
+                                        val startPage = remember(count) {
+                                            val mid = Int.MAX_VALUE / 2
+                                            mid - (mid % count)
+                                        }
+                                        val bannerPagerState = rememberPagerState(
+                                            initialPage = startPage,
+                                            pageCount = { Int.MAX_VALUE },
+                                        )
+                                        LaunchedEffect(bannerPagerState) {
+                                            while (true) {
+                                                delay(4200L)
+                                                if (!bannerPagerState.isScrollInProgress) {
+                                                    bannerPagerState.animateScrollToPage(bannerPagerState.currentPage + 1)
+                                                }
                                             }
                                         }
-                                    }
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        HorizontalPager(
-                                            state = bannerPagerState,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) { idx ->
-                                            val (b, isPreviewEntry) = carouselBanners[idx]
-                                            val badge = when (activeSite) {
-                                                SiteSource.HANIME1 -> stringResource(R.string.home_banner_previews_badge)
-                                                SiteSource.JAVCHU -> stringResource(R.string.home_banner_daily_pick_badge)
-                                                else -> null
-                                            }
-                                            HeroGlassBanner(
-                                                banner = b,
-                                                badgeText = badge,
-                                                onClick = {
-                                                    if (isPreviewEntry) {
-                                                        onOpenPreviews()
-                                                    } else {
-                                                        b.videoCode?.let(onOpenVideo)
-                                                    }
-                                                },
-                                            )
-                                        }
-                                        Spacer(Modifier.height(8.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            repeat(carouselBanners.size) { dotIdx ->
-                                                val active = dotIdx == bannerPagerState.currentPage
-                                                Box(
-                                                    modifier = Modifier
-                                                        .height(6.dp)
-                                                        .width(if (active) 18.dp else 6.dp)
-                                                        .clip(CircleShape)
-                                                        .background(
-                                                            if (active) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.28f),
-                                                        ),
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            HorizontalPager(
+                                                state = bannerPagerState,
+                                                beyondViewportPageCount = 1,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) { idx ->
+                                                val realIdx = Math.floorMod(idx, count)
+                                                val (b, isPreviewEntry) = carouselBanners[realIdx]
+                                                val badge = when (activeSite) {
+                                                    SiteSource.HANIME1 -> stringResource(R.string.home_banner_previews_badge)
+                                                    SiteSource.JAVCHU -> stringResource(R.string.home_banner_daily_pick_badge)
+                                                    else -> null
+                                                }
+                                                HeroGlassBanner(
+                                                    banner = b,
+                                                    badgeText = badge,
+                                                    onClick = {
+                                                        if (isPreviewEntry) {
+                                                            onOpenPreviews()
+                                                        } else {
+                                                            b.videoCode?.let(onOpenVideo)
+                                                        }
+                                                    },
                                                 )
+                                            }
+                                            Spacer(Modifier.height(8.dp))
+                                            val activeDot = Math.floorMod(bannerPagerState.currentPage, count)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                repeat(count) { dotIdx ->
+                                                    val active = dotIdx == activeDot
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .height(6.dp)
+                                                            .width(if (active) 18.dp else 6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                if (active) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.28f),
+                                                            ),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -514,11 +543,9 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(top = 10.dp)
                             .graphicsLayer {
-                                translationY = lerp(pullDownPx, 0f, p)
-                                // 拉丝阶段微竖拉，分裂落定后弹性复原为 1.0
-                                val stretchPulse = kotlin.math.sin(clampedP * Math.PI).toFloat()
-                                scaleX = lerp(0.58f, 1f, clampedP)
-                                scaleY = lerp(0.38f, 1f, clampedP) + stretchPulse * 0.14f
+                                translationY = lerp(pullDownPx, 0f, clampedP)
+                                scaleX = lerp(0.84f, 1f, clampedP)
+                                scaleY = lerp(0.76f, 1f, clampedP)
                                 transformOrigin = TransformOrigin(0.32f, 0f)
                                 alpha = clampedP
                             },
@@ -545,19 +572,18 @@ fun HomeScreen(
                 }
             }
 
-            val clampedAlpha = (splitProgress * (1f - siteSplitProgress.coerceIn(0f, 1f) * 0.88f)).coerceIn(0f, 1f)
-            if (clampedAlpha > 0.02f) {
-                val mergeOffsetPx = with(density) { (-54.dp).toPx() }
-                val stretchPulse = kotlin.math.sin(clampedAlpha * Math.PI).toFloat()
+            val clampedAlpha = (splitProgress * (1f - siteSplitProgress.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+            if (clampedAlpha > 0.008f) {
+                val mergeOffsetPx = with(density) { (-38.dp).toPx() }
                 LazyRow(
                     modifier = Modifier
                         .zIndex(1f)
                         .fillMaxWidth()
                         .padding(top = 10.dp)
                         .graphicsLayer {
-                            translationY = lerp(mergeOffsetPx, 0f, splitProgress)
-                            scaleX = lerp(0.84f, 1f, clampedAlpha)
-                            scaleY = lerp(0.42f, 1f, clampedAlpha) + stretchPulse * 0.14f
+                            translationY = lerp(mergeOffsetPx, 0f, clampedAlpha)
+                            scaleX = lerp(0.92f, 1f, clampedAlpha)
+                            scaleY = lerp(0.80f, 1f, clampedAlpha)
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             alpha = clampedAlpha
                         },

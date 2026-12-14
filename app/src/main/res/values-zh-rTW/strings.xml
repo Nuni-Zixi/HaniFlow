@@ -554,4 +554,11 @@
     <string name="player_screenshot">擷取純淨畫面</string>
     <string name="player_screenshot_failed">目前暫時無法擷取影片畫面，請等待首幀渲染後重試</string>
     <string name="player_screenshot_saved">純淨影片畫面已儲存至相簿：%1$s</string>
+    <string name="player_frame_sync_title">即時插幀與幀率同步</string>
+    <string name="frame_sync_short_native">原幀</string>
+    <string name="frame_sync_short_display">滿幀</string>
+    <string name="frame_sync_short_oversample">插幀</string>
+    <string name="frame_sync_short_smooth">絲滑</string>
+    <string name="action_expand_title">展開完整標題</string>
+    <string name="video_intro_label">影片簡介</string>
 </resources>

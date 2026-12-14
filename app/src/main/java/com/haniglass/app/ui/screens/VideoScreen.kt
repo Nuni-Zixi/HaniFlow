@@ -22,10 +22,13 @@ import android.view.SurfaceView
 import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -81,6 +84,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -102,12 +106,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
+import com.haniglass.app.data.FrameSyncMode
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PlayerCore
 import com.haniglass.app.data.ResolvedRouteKind
@@ -160,8 +166,22 @@ data class VideoLaunchTarget(
 
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
 
-private enum class PlayerDrawer { NONE, ANIME4K, LAYOUT, QUALITY, SPEED }
+private enum class PlayerDrawer { NONE, ANIME4K, FRAME_SYNC, LAYOUT, QUALITY, SPEED }
 private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME }
+
+fun frameSyncShortLabelRes(mode: FrameSyncMode): Int = when (mode) {
+    FrameSyncMode.NATIVE -> R.string.frame_sync_short_native
+    FrameSyncMode.DISPLAY_RESAMPLE -> R.string.frame_sync_short_display
+    FrameSyncMode.INTERPOLATE_OVERSAMPLE -> R.string.frame_sync_short_oversample
+    FrameSyncMode.INTERPOLATE_SMOOTH -> R.string.frame_sync_short_smooth
+}
+
+fun frameSyncFullLabelRes(mode: FrameSyncMode): Int = when (mode) {
+    FrameSyncMode.NATIVE -> R.string.frame_sync_native
+    FrameSyncMode.DISPLAY_RESAMPLE -> R.string.frame_sync_display
+    FrameSyncMode.INTERPOLATE_OVERSAMPLE -> R.string.frame_sync_oversample
+    FrameSyncMode.INTERPOLATE_SMOOTH -> R.string.frame_sync_smooth
+}
 
 fun videoLayoutLabelRes(mode: VideoLayoutMode): Int = when (mode) {
     VideoLayoutMode.FIT -> R.string.layout_mode_fit
@@ -387,6 +407,7 @@ fun VideoScreen(
     var activeDrawer by remember { mutableStateOf(PlayerDrawer.NONE) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     var showPlaylistDialog by remember { mutableStateOf(false) }
+    var titleExpanded by remember(launchTarget) { mutableStateOf(false) }
     var descExpanded by remember(launchTarget) { mutableStateOf(false) }
 
     // 官方互动状态（喜欢 / 稍后再看 / 关注作者 / 自定义播放列表）
@@ -679,6 +700,23 @@ fun VideoScreen(
             .aspectRatio(16f / 9f)
     }
 
+    // 保留底层原生 SurfaceView 实例，在竖屏、平板分栏与全屏旋转切换时零重建、不卡画面
+    val movableVideoSurface = remember(engine) {
+        movableContentOf {
+            PlayerSurfaceView(
+                engine = engine,
+                videoWidth = playerState.videoWidth,
+                videoHeight = playerState.videoHeight,
+                layoutMode = playerSettings.layoutEnum,
+                zoomScale = videoZoomScale,
+                panX = videoPanX,
+                panY = videoPanY,
+                onSurfaceViewReady = { liveSurfaceView = it },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
     val playerPane: @Composable (Modifier) -> Unit = { paneMod ->
         // 播放器主区域（完整手势：单击 HUD、双击中暂停/左右±10s、长按2x/3x加速、横滑进度、居中 2/3 安全区左亮度/右音量）
         var dragMode by remember { mutableStateOf(DragMode.NONE) }
@@ -845,17 +883,7 @@ fun VideoScreen(
                         }
                     },
             ) {
-                PlayerSurfaceView(
-                    engine = engine,
-                    videoWidth = playerState.videoWidth,
-                    videoHeight = playerState.videoHeight,
-                    layoutMode = playerSettings.layoutEnum,
-                    zoomScale = videoZoomScale,
-                    panX = videoPanX,
-                    panY = videoPanY,
-                    onSurfaceViewReady = { liveSurfaceView = it },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                movableVideoSurface()
 
                 // 自动加载封面底图（在缓冲首帧前或无直链时自动展现高清封面，避免纯黑屏）
                 val coverUrl = detail?.coverUrl.orEmpty()
@@ -1016,6 +1044,9 @@ fun VideoScreen(
                         netSpeedText = netSpeedText,
                         showAnime4KButton = canUseAnime4K,
                         activeAnime4KBadge = pluginState.activePreset.badge,
+                        showFrameSyncButton = activeCore.supportsFrameInterpolation,
+                        activeFrameSyncLabel = stringResource(frameSyncShortLabelRes(playerSettings.frameSyncEnum)),
+                        frameSyncActive = playerSettings.frameSyncEnum != FrameSyncMode.NATIVE,
                         activeLayoutLabel = stringResource(videoLayoutLabelRes(playerSettings.layoutEnum)),
                         injectedCount = playerState.activeShaderCount,
                         isFullscreen = isFullscreen,
@@ -1043,6 +1074,7 @@ fun VideoScreen(
                             fullscreenForcePortrait = !effectiveFullscreenPortrait
                         },
                         onOpenAnime4K = { activeDrawer = PlayerDrawer.ANIME4K },
+                        onOpenFrameSync = { activeDrawer = PlayerDrawer.FRAME_SYNC },
                         onOpenLayout = { activeDrawer = PlayerDrawer.LAYOUT },
                         onOpenQuality = { if (!isLocalPlayback) activeDrawer = PlayerDrawer.QUALITY },
                         onOpenSpeed = { activeDrawer = PlayerDrawer.SPEED },
@@ -1181,6 +1213,49 @@ fun VideoScreen(
                                                 activeDrawer = PlayerDrawer.NONE
                                                 isFullscreen = false
                                                 onOpenPluginSettings()
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                                PlayerDrawer.FRAME_SYNC -> {
+                                    item {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.player_frame_sync_title),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.onSurface,
+                                            )
+                                            LiquidGlassIconButton(
+                                                icon = GlassIcons.Close,
+                                                contentDescription = stringResource(R.string.action_close),
+                                                onClick = { activeDrawer = PlayerDrawer.NONE },
+                                                backdrop = null,
+                                                size = 32.dp,
+                                                iconSize = 16.dp,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.settings_frame_sync_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                        )
+                                    }
+                                    items(FrameSyncMode.entries, key = { it.id }) { mode ->
+                                        LiquidGlassChip(
+                                            text = stringResource(frameSyncFullLabelRes(mode)),
+                                            selected = playerSettings.frameSyncEnum == mode,
+                                            backdrop = null,
+                                            onClick = {
+                                                activeDrawer = PlayerDrawer.NONE
+                                                prefs.updatePlayerSettings { it.copy(frameSyncMode = mode.id) }
+                                                engine.applyFrameSyncMode(mode)
                                             },
                                             modifier = Modifier.fillMaxWidth(),
                                         )
@@ -1332,32 +1407,54 @@ fun VideoScreen(
                                         backdrop = null,
                                         elevated = false,
                                     ) {
-                                        Column(modifier = Modifier.padding(16.dp)) {
-                                            // 可点击复制的视频标题 + 复制图标
+                                        Column(
+                                            modifier = Modifier
+                                                .padding(16.dp)
+                                                .animateContentSize(),
+                                        ) {
+                                            // 精致标题排版：默认 2 行防刷屏，轻点可平滑展开/收起全文，右侧对齐一键复制按钮
                                             Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .jellyClickable(
-                                                        isGlassExpand = false,
-                                                        clipShape = RoundedCornerShape(12.dp),
-                                                    ) { copyTitleToClipboard(d.title) },
+                                                modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.Top,
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                             ) {
-                                                Column(modifier = Modifier.weight(1f)) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .jellyClickable(
+                                                            isGlassExpand = false,
+                                                            clipShape = RoundedCornerShape(10.dp),
+                                                        ) { titleExpanded = !titleExpanded },
+                                                ) {
                                                     Text(
                                                         text = d.title,
-                                                        style = MaterialTheme.typography.titleLarge,
-                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 17.5.sp,
+                                                        lineHeight = 24.sp,
+                                                        fontWeight = FontWeight.SemiBold,
                                                         color = cs.onSurface,
+                                                        maxLines = if (titleExpanded) Int.MAX_VALUE else 2,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
+                                                    if (d.title.length > 36) {
+                                                        Spacer(Modifier.height(3.dp))
+                                                        Text(
+                                                            text = stringResource(
+                                                                if (titleExpanded) R.string.action_collapse_desc else R.string.action_expand_title,
+                                                            ),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = cs.primary,
+                                                        )
+                                                    }
                                                     d.chineseTitle?.let { cn ->
                                                         if (cn != d.title) {
                                                             Spacer(Modifier.height(4.dp))
                                                             Text(
                                                                 text = cn,
-                                                                style = MaterialTheme.typography.bodySmall,
+                                                                fontSize = 13.sp,
+                                                                lineHeight = 18.sp,
                                                                 color = cs.onSurfaceVariant,
+                                                                maxLines = if (titleExpanded) Int.MAX_VALUE else 1,
+                                                                overflow = TextOverflow.Ellipsis,
                                                             )
                                                         }
                                                     }
@@ -1367,30 +1464,47 @@ fun VideoScreen(
                                                     icon = GlassIcons.Copy,
                                                     contentDescription = stringResource(R.string.action_copy_title),
                                                     backdrop = null,
-                                                    size = 42.dp,
-                                                    iconSize = 19.dp,
+                                                    size = 40.dp,
+                                                    iconSize = 18.dp,
                                                     onClick = { copyTitleToClipboard(d.title) },
                                                 )
                                             }
 
-                                            Spacer(Modifier.height(8.dp))
+                                            // 精致莫奈参数微标签行（分辨率 / FPS / 硬解 / 超分 / 浏览量）
+                                            Spacer(Modifier.height(10.dp))
                                             val viewsFormatted = d.views?.let { stringResource(R.string.video_views_fmt, it) }
-                                            val metaLine = listOfNotNull(
+                                            val metaBadges = listOfNotNull(
                                                 viewsFormatted,
-                                                d.uploadTime,
+                                                d.uploadTime?.takeIf { it.isNotBlank() },
                                                 if (playerState.videoWidth > 0) "${playerState.videoWidth}×${playerState.videoHeight}" else null,
                                                 if (playerState.fps > 1.0) String.format(Locale.US, "%.1f FPS", playerState.fps) else null,
                                                 playerState.activeHwdec.takeIf { it.isNotBlank() },
                                                 if (playerState.activeShaderCount > 0) "A4K:${playerState.activeShaderCount}" else null,
-                                            ).joinToString("  •  ")
-                                            if (metaLine.isNotBlank()) {
-                                                Text(
-                                                    text = metaLine,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = cs.primary,
-                                                )
+                                            )
+                                            if (metaBadges.isNotEmpty()) {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    metaBadges.forEach { badge ->
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .background(cs.primary.copy(alpha = 0.11f))
+                                                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = badge,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                                color = cs.primary,
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
-                                            // 当前播放线路与所在国家/地区状态显示
+
+                                            // 播放线路与国家/地区精简信息条
                                             val countryDisplay = if (privacySettings.hideUserId) {
                                                 stringResource(R.string.privacy_country_hidden)
                                             } else {
@@ -1398,44 +1512,67 @@ fun VideoScreen(
                                             }
                                             val routeDisplay = lastPlaybackRouteLabel
                                                 ?: formatRouteLabel(selectedStream?.url ?: d.webPageUrl)
-                                            Spacer(Modifier.height(4.dp))
+                                            Spacer(Modifier.height(6.dp))
                                             Text(
-                                                text = "$routeDisplay  •  $countryDisplay",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = cs.onSurfaceVariant,
+                                                text = "$routeDisplay  ·  $countryDisplay",
+                                                fontSize = 11.5.sp,
+                                                color = cs.onSurfaceVariant.copy(alpha = 0.85f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
 
-                                            // 标题下方视频简介（支持点击展开/收起）
-                                            d.introduction?.takeIf { it.isNotBlank() }?.let { intro ->
-                                                Spacer(Modifier.height(10.dp))
+                                            // 标题下方视频简介卡片（自动去重避免与标题完全一致时冗余展示，精致排版与平滑展开）
+                                            val cleanIntro = d.introduction?.trim().orEmpty()
+                                            if (cleanIntro.isNotBlank() && cleanIntro != d.title.trim()) {
+                                                Spacer(Modifier.height(12.dp))
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .jellyClickable(
                                                             isGlassExpand = false,
-                                                            clipShape = RoundedCornerShape(14.dp),
+                                                            clipShape = RoundedCornerShape(16.dp),
                                                         ) { descExpanded = !descExpanded }
-                                                        .clip(RoundedCornerShape(14.dp))
-                                                        .background(cs.surfaceVariant.copy(alpha = 0.42f))
-                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .background(cs.surfaceVariant.copy(alpha = 0.36f))
+                                                        .border(
+                                                            0.6.dp,
+                                                            cs.outlineVariant.copy(alpha = 0.32f),
+                                                            RoundedCornerShape(16.dp),
+                                                        )
+                                                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                                                        .animateContentSize(),
                                                 ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.video_intro_label),
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = cs.onSurface.copy(alpha = 0.78f),
+                                                        )
+                                                        if (cleanIntro.length > 68 || cleanIntro.contains('\n')) {
+                                                            Text(
+                                                                text = stringResource(
+                                                                    if (descExpanded) R.string.action_collapse_desc else R.string.action_expand_desc,
+                                                                ),
+                                                                fontSize = 11.5.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                                color = cs.primary,
+                                                            )
+                                                        }
+                                                    }
+                                                    Spacer(Modifier.height(5.dp))
                                                     Text(
-                                                        text = intro,
-                                                        style = MaterialTheme.typography.bodySmall,
+                                                        text = cleanIntro,
+                                                        fontSize = 13.5.sp,
+                                                        lineHeight = 20.sp,
                                                         color = cs.onSurfaceVariant,
                                                         maxLines = if (descExpanded) Int.MAX_VALUE else 3,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
-                                                    if (intro.length > 72 || intro.contains('\n')) {
-                                                        Spacer(Modifier.height(4.dp))
-                                                        Text(
-                                                            text = stringResource(
-                                                                if (descExpanded) R.string.action_collapse_desc else R.string.action_expand_desc,
-                                                            ),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = cs.primary,
-                                                        )
-                                                    }
                                                 }
                                             }
 
@@ -2149,10 +2286,11 @@ fun VideoScreen(
         )
     }
 
-    // 竖屏模式下：Anime4K / 布局 / 画质 / 倍速采用宽敞清晰的液态玻璃弹窗，选中即自动收起且异步执行零掉帧
+    // 竖屏/平板分栏模式下：Anime4K / 补帧 / 布局 / 画质 / 倍速采用宽敞清晰的液态玻璃弹窗，选中即自动收起且异步执行零掉帧
     if (!isFullscreen && activeDrawer != PlayerDrawer.NONE) {
         val dialogTitle = when (activeDrawer) {
             PlayerDrawer.ANIME4K -> stringResource(R.string.player_anime4k_live)
+            PlayerDrawer.FRAME_SYNC -> stringResource(R.string.player_frame_sync_title)
             PlayerDrawer.LAYOUT -> stringResource(R.string.player_layout_title)
             PlayerDrawer.QUALITY -> stringResource(R.string.player_quality)
             PlayerDrawer.SPEED -> stringResource(R.string.player_speed)
@@ -2206,6 +2344,26 @@ fun VideoScreen(
                                     onOpenPluginSettings()
                                 },
                             )
+                        }
+                        PlayerDrawer.FRAME_SYNC -> {
+                            Text(
+                                text = stringResource(R.string.settings_frame_sync_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                            FrameSyncMode.entries.forEach { mode ->
+                                LiquidGlassChip(
+                                    text = stringResource(frameSyncFullLabelRes(mode)),
+                                    selected = playerSettings.frameSyncEnum == mode,
+                                    backdrop = null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        activeDrawer = PlayerDrawer.NONE
+                                        prefs.updatePlayerSettings { it.copy(frameSyncMode = mode.id) }
+                                        engine.applyFrameSyncMode(mode)
+                                    },
+                                )
+                            }
                         }
                         PlayerDrawer.LAYOUT -> {
                             VideoLayoutMode.entries.forEach { mode ->
@@ -2282,6 +2440,9 @@ private fun PlayerLiquidGlassHud(
     netSpeedText: String,
     showAnime4KButton: Boolean,
     activeAnime4KBadge: String,
+    showFrameSyncButton: Boolean,
+    activeFrameSyncLabel: String,
+    frameSyncActive: Boolean,
     activeLayoutLabel: String,
     injectedCount: Int,
     isFullscreen: Boolean,
@@ -2299,6 +2460,7 @@ private fun PlayerLiquidGlassHud(
     onToggleFullscreen: () -> Unit,
     onToggleOrientation: () -> Unit,
     onOpenAnime4K: () -> Unit,
+    onOpenFrameSync: () -> Unit,
     onOpenLayout: () -> Unit,
     onOpenQuality: () -> Unit,
     onOpenSpeed: () -> Unit,
@@ -2369,6 +2531,7 @@ private fun PlayerLiquidGlassHud(
             Spacer(Modifier.width(6.dp))
 
             Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2405,6 +2568,22 @@ private fun PlayerLiquidGlassHud(
                                 color = Color.White,
                             )
                         }
+                    }
+                }
+
+                // Anime4K 按钮旁：实时插帧 / 帧率同步调节按钮
+                if (showFrameSyncButton) {
+                    PlayerGlassPill(
+                        highlighted = frameSyncActive,
+                        onClick = onOpenFrameSync,
+                    ) {
+                        Text(
+                            text = activeFrameSyncLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (frameSyncActive) cs.primary else Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        )
                     }
                 }
 

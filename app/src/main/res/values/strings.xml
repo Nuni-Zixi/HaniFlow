@@ -555,4 +555,11 @@
     <string name="player_screenshot">Screenshot (Video Only)</string>
     <string name="player_screenshot_failed">Unable to capture video frame right now</string>
     <string name="player_screenshot_saved">Saved video frame to Pictures/HaniFlow/%1$s</string>
+    <string name="player_frame_sync_title">Frame Interpolation &amp; Sync</string>
+    <string name="frame_sync_short_native">Native</string>
+    <string name="frame_sync_short_display">VSync</string>
+    <string name="frame_sync_short_oversample">Smooth</string>
+    <string name="frame_sync_short_smooth">Spline</string>
+    <string name="action_expand_title">Expand full title</string>
+    <string name="video_intro_label">Synopsis</string>
 </resources>

@@ -501,7 +501,10 @@ class HanimeNetwork(
     }
 
     /**
-     * 拉取 Hanime1 官方「新番預告」列表，支持按年份、月份、日期范围筛选，供首页 Banner 与时间轴页使用。
+     * 拉取 Hanime1 官方「新番預告 / 当期新番」时间轴列表：
+     * 严格遵循 Hanime1 官方带空格的 date 参数规范（如 "2025 年 10 月"、"2025 年"，月份不补零）；
+     * 当选定往期年月且 genre=新番預告 已下架为空时，自动无缝切换为 genre=裏番&date=...&sort=最新上市，
+     * 确保时间轴的任意年份与月份均能准确跳转到对应时期的番剧列表。
      */
     suspend fun fetchHanime1Previews(
         year: Int? = null,
@@ -512,26 +515,44 @@ class HanimeNetwork(
         runCatching {
             val h1Base = prefs.getSiteBaseUrl(SiteSource.HANIME1)
             val safePage = page.coerceAtLeast(1)
-            val urlBuilder = "${h1Base}search".toHttpUrl().newBuilder()
-                .addQueryParameter("genre", "新番預告")
-                .addQueryParameter("page", safePage.toString())
-            when {
-                year != null && month != null -> {
-                    val mStr = month.toString().padStart(2, '0')
-                    urlBuilder.addQueryParameter("date", "${year}年${mStr}月")
-                    urlBuilder.addQueryParameter("year", year.toString())
-                    urlBuilder.addQueryParameter("month", month.toString())
+            val dateParam = when {
+                year != null && month != null -> "$year 年 $month 月"
+                year != null -> "$year 年"
+                dateLabel.isNotBlank() -> dateLabel.trim()
+                else -> ""
+            }
+
+            fun queryByGenre(genre: String, sort: String? = null): SearchResult {
+                val urlBuilder = "${h1Base}search".toHttpUrl().newBuilder()
+                    .addQueryParameter("genre", genre)
+                    .addQueryParameter("page", safePage.toString())
+                if (dateParam.isNotBlank()) {
+                    urlBuilder.addQueryParameter("date", dateParam)
                 }
-                year != null -> {
-                    urlBuilder.addQueryParameter("date", "${year}年")
-                    urlBuilder.addQueryParameter("year", year.toString())
+                if (!sort.isNullOrBlank()) {
+                    urlBuilder.addQueryParameter("sort", sort)
                 }
-                dateLabel.isNotBlank() -> {
-                    urlBuilder.addQueryParameter("date", dateLabel)
+                val html = executeGet(urlBuilder.build().toString())
+                return HanimeParser.parseSearchResult(html, h1Base, safePage, ::rewriteMediaCdn)
+            }
+
+            // 未指定时间时直接拉取本期「新番預告」
+            if (dateParam.isBlank()) {
+                return@runCatching queryByGenre("新番預告")
+            }
+
+            // 指定了年份或月份：先查当期「新番預告」，若往期已发售归档则自动回退到当期「裏番」发售时间轴
+            val previewRes = queryByGenre("新番預告")
+            if (previewRes.items.isNotEmpty()) {
+                previewRes
+            } else {
+                val archiveRes = queryByGenre("裏番", sort = "最新上市")
+                if (archiveRes.items.isNotEmpty()) {
+                    archiveRes
+                } else {
+                    queryByGenre("", sort = "最新上市")
                 }
             }
-            val html = executeGet(urlBuilder.build().toString())
-            HanimeParser.parseSearchResult(html, h1Base, safePage, ::rewriteMediaCdn)
         }
     }
 

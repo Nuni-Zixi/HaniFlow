@@ -3,6 +3,7 @@ package com.haniglass.app.ui.screens
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -17,12 +18,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -92,6 +96,7 @@ import com.haniglass.app.ui.glass.LiquidGlassDialog
 import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.LiquidSprings
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
@@ -158,16 +163,23 @@ fun LibraryScreen(
     var searchExpanded by remember { mutableStateOf(false) }
     var librarySearchQuery by remember { mutableStateOf("") }
 
-    // 顶部分类胶囊栏跟随页面滚动隐藏/分裂弹出动效（亦支持点击左上角「片库」按钮切换）
+    // 顶部分类胶囊栏跟随页面滚动平滑收起/弹出（带滚动滞回防抖，消除任何抽搐；亦支持点击左上角「片库」按钮切换）
     var chipsExpanded by remember { mutableStateOf(true) }
     val scrollConnection = remember {
         object : NestedScrollConnection {
+            private var scrollAccum = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val dy = available.y
-                if (dy < -8f) {
-                    chipsExpanded = false
-                } else if (dy > 8f) {
-                    chipsExpanded = true
+                if ((dy < 0f && scrollAccum > 0f) || (dy > 0f && scrollAccum < 0f)) {
+                    scrollAccum = 0f
+                }
+                scrollAccum += dy
+                if (scrollAccum < -42f) {
+                    if (chipsExpanded) chipsExpanded = false
+                    scrollAccum = 0f
+                } else if (scrollAccum > 42f) {
+                    if (!chipsExpanded) chipsExpanded = true
+                    scrollAccum = 0f
                 }
                 return Offset.Zero
             }
@@ -175,11 +187,7 @@ fun LibraryScreen(
     }
     val splitProgress by animateFloatAsState(
         targetValue = if (chipsExpanded && !searchExpanded) 1f else 0f,
-        animationSpec = if (chipsExpanded && !searchExpanded) {
-            spring(dampingRatio = 0.52f, stiffness = 340f)
-        } else {
-            spring(dampingRatio = 0.85f, stiffness = 420f)
-        },
+        animationSpec = LiquidSprings.HeaderSmooth,
         label = "library_glass_split",
     )
 
@@ -210,11 +218,17 @@ fun LibraryScreen(
         if (qFilter.isEmpty()) onlinePlaylists
         else onlinePlaylists.filter { it.title.contains(qFilter, ignoreCase = true) }
     }
-    val contentTopPad = when {
-        searchExpanded -> 174.dp
-        activeSite.supportsCloudLists -> 212.dp
-        else -> 162.dp
-    }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val contentTopPad by animateDpAsState(
+        targetValue = statusBarTop + when {
+            searchExpanded -> 120.dp
+            !chipsExpanded -> 64.dp
+            activeSite.supportsCloudLists -> 166.dp
+            else -> 116.dp
+        },
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+        label = "library_content_top_pad",
+    )
 
     LaunchedEffect(tabNavNonce) {
         if (tabNavNonce > 0) {
@@ -814,8 +828,8 @@ fun LibraryScreen(
                 ) {
                     Row(
                         modifier = Modifier
-                            .height(46.dp)
-                            .padding(horizontal = 15.dp),
+                            .height(44.dp)
+                            .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -856,17 +870,17 @@ fun LibraryScreen(
 
                 Spacer(Modifier.width(8.dp))
 
-                // 右侧等大圆形按钮组（统一 46.dp，与头像严丝合缝等大）：当前分类搜索 + 下载管理 + 清晰头像
+                // 右侧等大圆形按钮组（统一 44.dp，与头像严丝合缝等大）：搜索 + 收藏 + 下载管理 + 清晰头像
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LiquidGlassIconButton(
                         icon = if (searchExpanded) GlassIcons.Close else GlassIcons.Search,
                         contentDescription = stringResource(R.string.library_search_hint),
                         backdrop = pageBackdrop,
-                        size = 46.dp,
-                        iconSize = 20.dp,
+                        size = 44.dp,
+                        iconSize = 19.dp,
                         highlighted = searchExpanded || qFilter.isNotEmpty(),
                         onClick = {
                             if (searchExpanded) {
@@ -878,17 +892,30 @@ fun LibraryScreen(
                         },
                     )
                     LiquidGlassIconButton(
+                        icon = GlassIcons.Heart,
+                        contentDescription = stringResource(R.string.library_favorites, favorites.size),
+                        backdrop = pageBackdrop,
+                        size = 44.dp,
+                        iconSize = 19.dp,
+                        highlighted = tabIndex == LibraryTabs.FAVORITES,
+                        onClick = {
+                            activePlaylist = null
+                            searchExpanded = false
+                            tabIndex = LibraryTabs.FAVORITES
+                        },
+                    )
+                    LiquidGlassIconButton(
                         icon = GlassIcons.Download,
                         contentDescription = stringResource(R.string.settings_download_manager),
                         backdrop = pageBackdrop,
-                        size = 46.dp,
-                        iconSize = 20.dp,
+                        size = 44.dp,
+                        iconSize = 19.dp,
                         onClick = onOpenDownloads,
                     )
                     CrispUserAvatar(
                         avatarUrl = if (activeSite.supportsLogin) userProfile?.avatarUrl else null,
                         contentDescription = userProfile?.username ?: stringResource(R.string.account_sign_in),
-                        size = 46.dp,
+                        size = 44.dp,
                         blurred = privacySettings.blurAvatar,
                         onClick = { showAccountDialog = true },
                     )
@@ -955,79 +982,123 @@ fun LibraryScreen(
                 }
             }
 
-            // 多行 FlowRow 分类按钮（已移除下载按钮，与主页站点切换/分类保持完全统一的液态拉丝分裂动效）
+            // 2 行 × 3 列均匀对称分类栏（「收藏」已移至顶栏搜索右侧，下方 6 项严格 2×3 整齐排列，永不溢出重叠）
             val clampedAlpha = splitProgress.coerceIn(0f, 1f)
-            if (clampedAlpha > 0.02f) {
-                val mergeOffsetPx = with(density) { (-56.dp).toPx() }
-                val stretchPulse = kotlin.math.sin(clampedAlpha * Math.PI).toFloat()
-                FlowRow(
+            if (clampedAlpha > 0.008f) {
+                val mergeOffsetPx = with(density) { (-38.dp).toPx() }
+                Column(
                     modifier = Modifier
                         .zIndex(1f)
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 10.dp)
                         .graphicsLayer {
-                            translationY = lerp(mergeOffsetPx, 0f, splitProgress)
-                            scaleX = lerp(0.84f, 1f, clampedAlpha)
-                            scaleY = lerp(0.42f, 1f, clampedAlpha) + stretchPulse * 0.14f
+                            translationY = lerp(mergeOffsetPx, 0f, clampedAlpha)
+                            scaleX = lerp(0.92f, 1f, clampedAlpha)
+                            scaleY = lerp(0.80f, 1f, clampedAlpha)
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             alpha = clampedAlpha
                         },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LiquidGlassChip(
-                        text = stringResource(R.string.library_favorites, favorites.size),
-                        selected = tabIndex == LibraryTabs.FAVORITES,
-                        backdrop = pageBackdrop,
-                        leadingIcon = GlassIcons.Heart,
-                        onClick = { tabIndex = LibraryTabs.FAVORITES },
-                    )
-                    LiquidGlassChip(
-                        text = stringResource(R.string.library_history, history.size),
-                        selected = tabIndex == LibraryTabs.HISTORY,
-                        backdrop = pageBackdrop,
-                        leadingIcon = GlassIcons.History,
-                        onClick = { tabIndex = LibraryTabs.HISTORY },
-                    )
                     if (activeSite.supportsCloudLists) {
-                        LiquidGlassChip(
-                            text = stringResource(R.string.library_online_likes),
-                            selected = tabIndex == LibraryTabs.LIKES,
-                            backdrop = pageBackdrop,
-                            leadingIcon = GlassIcons.ThumbUp,
-                            onClick = { tabIndex = LibraryTabs.LIKES },
-                        )
-                        LiquidGlassChip(
-                            text = stringResource(R.string.library_online_later),
-                            selected = tabIndex == LibraryTabs.SAVES,
-                            backdrop = pageBackdrop,
-                            leadingIcon = GlassIcons.WatchLater,
-                            onClick = { tabIndex = LibraryTabs.SAVES },
-                        )
-                        LiquidGlassChip(
-                            text = stringResource(R.string.library_online_following),
-                            selected = tabIndex == LibraryTabs.FOLLOWING,
-                            backdrop = pageBackdrop,
-                            leadingIcon = GlassIcons.Follow,
-                            onClick = { tabIndex = LibraryTabs.FOLLOWING },
-                        )
-                        LiquidGlassChip(
-                            text = stringResource(R.string.profile_btn_creators),
-                            selected = tabIndex == LibraryTabs.CREATORS,
-                            backdrop = pageBackdrop,
-                            leadingIcon = GlassIcons.Account,
-                            onClick = { tabIndex = LibraryTabs.CREATORS },
-                        )
-                        LiquidGlassChip(
-                            text = stringResource(R.string.library_online_playlists),
-                            selected = tabIndex == LibraryTabs.PLAYLISTS,
-                            backdrop = pageBackdrop,
-                            leadingIcon = GlassIcons.Playlist,
-                            onClick = {
-                                activePlaylist = null
-                                tabIndex = LibraryTabs.PLAYLISTS
-                            },
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LiquidGlassChip(
+                                text = stringResource(R.string.library_history, history.size),
+                                selected = tabIndex == LibraryTabs.HISTORY,
+                                backdrop = pageBackdrop,
+                                leadingIcon = GlassIcons.History,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    activePlaylist = null
+                                    tabIndex = LibraryTabs.HISTORY
+                                },
+                            )
+                            LiquidGlassChip(
+                                text = stringResource(R.string.library_online_likes),
+                                selected = tabIndex == LibraryTabs.LIKES,
+                                backdrop = pageBackdrop,
+                                leadingIcon = GlassIcons.ThumbUp,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    activePlaylist = null
+                                    tabIndex = LibraryTabs.LIKES
+                                },
+                            )
+                            LiquidGlassChip(
+                                text = stringResource(R.string.library_online_later),
+                                selected = tabIndex == LibraryTabs.SAVES,
+                                backdrop = pageBackdrop,
+                                leadingIcon = GlassIcons.WatchLater,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    activePlaylist = null
+                                    tabIndex = LibraryTabs.SAVES
+                                },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LiquidGlassChip(
+                                text = stringResource(R.string.library_online_following),
+                                selected = tabIndex == LibraryTabs.FOLLOWING,
+                                backdrop = pageBackdrop,
+                                leadingIcon = GlassIcons.Follow,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    activePlaylist = null
+                                    tabIndex = LibraryTabs.FOLLOWING
+                                },
+                            )
+                            LiquidGlassChip(
+                                text = stringResource(R.string.profile_btn_creators),
+                                selected = tabIndex == LibraryTabs.CREATORS,
+                                backdrop = pageBackdrop,
+                                leadingIcon = GlassIcons.Account,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    activePlaylist = null
+                                    tabIndex = LibraryTabs.CREATORS
+                                },
+                            )
+                            LiquidGlassChip(
+                                text = stringResource(R.string.library_online_playlists),
+                                selected = tabIndex == LibraryTabs.PLAYLISTS,
+                                backdrop = pageBackdrop,
+                                leadingIcon = GlassIcons.Playlist,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    activePlaylist = null
+                                    tabIndex = LibraryTabs.PLAYLISTS
+                                },
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LiquidGlassChip(
+                                text = stringResource(R.string.library_history, history.size),
+                                selected = tabIndex == LibraryTabs.HISTORY,
+                                backdrop = pageBackdrop,
+                                leadingIcon = GlassIcons.History,
+                                onClick = {
+                                    activePlaylist = null
+                                    tabIndex = LibraryTabs.HISTORY
+                                },
+                            )
+                        }
                     }
                 }
             }

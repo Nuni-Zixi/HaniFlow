@@ -554,4 +554,11 @@
     <string name="player_screenshot">截取纯净画面</string>
     <string name="player_screenshot_failed">当前暂时无法截取视频画面，请等待首帧渲染后重试</string>
     <string name="player_screenshot_saved">纯净视频画面已保存至相册：%1$s</string>
+    <string name="player_frame_sync_title">实时插帧与帧率同步</string>
+    <string name="frame_sync_short_native">原帧</string>
+    <string name="frame_sync_short_display">满帧</string>
+    <string name="frame_sync_short_oversample">插帧</string>
+    <string name="frame_sync_short_smooth">丝滑</string>
+    <string name="action_expand_title">展开完整标题</string>
+    <string name="video_intro_label">视频简介</string>
 </resources>

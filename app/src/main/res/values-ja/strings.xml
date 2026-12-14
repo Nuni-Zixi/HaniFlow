@@ -554,4 +554,11 @@
     <string name="player_screenshot">動画フレームをスクショ</string>
     <string name="player_screenshot_failed">現在フレームを保存できません。再生開始後にお試しください</string>
     <string name="player_screenshot_saved">動画フレームを保存しました：%1$s</string>
+    <string name="player_frame_sync_title">リアルタイムフレーム補間・同期</string>
+    <string name="frame_sync_short_native">原画</string>
+    <string name="frame_sync_short_display">同期</string>
+    <string name="frame_sync_short_oversample">補間</string>
+    <string name="frame_sync_short_smooth">滑らか</string>
+    <string name="action_expand_title">タイトルをすべて表示</string>
+    <string name="video_intro_label">作品紹介</string>
 </resources>

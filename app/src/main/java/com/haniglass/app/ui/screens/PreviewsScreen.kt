@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -85,16 +86,26 @@ fun PreviewsScreen(
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var activeRequestId by remember { mutableIntStateOf(0) }
+    val gridState = rememberLazyGridState()
 
     fun loadPreviews(page: Int, append: Boolean) {
+        val reqId = ++activeRequestId
         scope.launch {
-            if (append) isLoadingMore = true else isLoading = true
+            if (append) {
+                isLoadingMore = true
+            } else {
+                isLoading = true
+                allItems = emptyList()
+                selectedDay = null
+            }
             errorMsg = null
             network.fetchHanime1Previews(
                 year = selectedYear,
                 month = selectedMonth,
                 page = page,
             ).onSuccess { res ->
+                if (reqId != activeRequestId) return@onSuccess
                 currentPage = res.currentPage
                 maxPage = res.maxPage
                 allItems = if (append) {
@@ -102,10 +113,14 @@ fun PreviewsScreen(
                 } else {
                     res.items
                 }
-                if (!append) selectedDay = null
+                if (!append) {
+                    selectedDay = null
+                    gridState.scrollToItem(0)
+                }
                 isLoading = false
                 isLoadingMore = false
             }.onFailure { err ->
+                if (reqId != activeRequestId) return@onFailure
                 errorMsg = err.message ?: context.getString(R.string.error_network_default)
                 isLoading = false
                 isLoadingMore = false
@@ -165,6 +180,7 @@ fun PreviewsScreen(
                 else -> {
                     val topPad = if (availableDays.isNotEmpty()) 248.dp else 204.dp
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(2),
                         modifier = Modifier
                             .fillMaxSize()
@@ -256,11 +272,23 @@ fun PreviewsScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
+                        val periodLabel = when {
+                            selectedYear != null && selectedMonth != null ->
+                                "${stringResource(R.string.previews_year_fmt, selectedYear!!)}${stringResource(R.string.previews_month_fmt, selectedMonth!!)}"
+                            selectedYear != null ->
+                                stringResource(R.string.previews_year_fmt, selectedYear!!)
+                            else -> null
+                        }
                         Text(
-                            text = stringResource(R.string.previews_timeline_title),
+                            text = if (periodLabel != null) {
+                                "${stringResource(R.string.previews_timeline_title)} · $periodLabel"
+                            } else {
+                                stringResource(R.string.previews_timeline_title)
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = cs.onSurface,
+                            maxLines = 1,
                         )
                     }
                 }
