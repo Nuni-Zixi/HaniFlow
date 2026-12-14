@@ -310,6 +310,32 @@ class HanimeNetwork(
         "User-Agent" to browserUserAgent,
     )
 
+    /**
+     * 识别当前实际生效的播放网络线路（HTTP 代理 / VPN 隧道 / 内置优选 Host / 内置 DoH / 系统直连）。
+     */
+    fun resolvePlaybackRoute(mediaUrl: String): ResolvedRouteInfo {
+        val net = prefs.networkSettings.value
+        if (net.httpProxyHost.isNotBlank() && net.httpProxyPort in 1..65535) {
+            return ResolvedRouteInfo(ResolvedRouteKind.HTTP_PROXY, "${net.httpProxyHost}:${net.httpProxyPort}")
+        }
+        val host = runCatching { mediaUrl.toHttpUrl().host }.getOrNull()
+            ?: runCatching { currentBaseUrl().toHttpUrl().host }.getOrNull()
+            ?: activeSite().displayHost
+        val recorded = directDns.lastRouteForHost(host)
+            ?: directDns.lastRouteForHost(activeSite().displayHost)
+        if (recorded != null) return recorded
+
+        return when (DirectConnectMode.fromId(net.directConnectMode)) {
+            DirectConnectMode.FORCE_HOSTS -> ResolvedRouteInfo(
+                ResolvedRouteKind.BUILTIN_HOSTS,
+                net.preferredCfIp.ifBlank { "Cloudflare Edge" },
+            )
+            DirectConnectMode.DOH_ONLY -> ResolvedRouteInfo(ResolvedRouteKind.BUILTIN_DOH, "DoH")
+            DirectConnectMode.AUTO -> ResolvedRouteInfo(ResolvedRouteKind.BUILTIN_DOH, "Auto")
+            DirectConnectMode.SYSTEM -> ResolvedRouteInfo(ResolvedRouteKind.DIRECT, "System")
+        }
+    }
+
     suspend fun fetchHomePage(): Result<HomePageData> = withContext(Dispatchers.IO) {
         runCatching {
             val site = activeSite()
@@ -414,9 +440,29 @@ class HanimeNetwork(
                     MultiSiteParser.parseHentaiClubDetail(html, videoCode, baseUrl)
                 }
                 SiteSource.DARADARA -> {
-                    val url = "${baseUrl}anime/$videoCode"
-                    val html = executeGet(url)
-                    MultiSiteParser.parseDaradaraDetail(html, videoCode, baseUrl)
+                    // 支持从 DaraDara 自动关联跳转的 Hanime1 剧集（前缀 h1:）直接加载正片播放流
+                    if (videoCode.startsWith("h1:")) {
+                        val h1Code = videoCode.removePrefix("h1:")
+                        val h1Base = prefs.getSiteBaseUrl(SiteSource.HANIME1)
+                        val h1Url = "${h1Base}watch?v=$h1Code"
+                        val h1Html = executeGet(h1Url)
+                        HanimeParser.parseVideoDetail(h1Html, h1Code, h1Base, ::rewriteMediaCdn)
+                            .copy(
+                                videoCode = videoCode,
+                                webPageUrl = h1Url,
+                                siteId = SiteSource.DARADARA.id,
+                            )
+                    } else {
+                        val url = "${baseUrl}anime/$videoCode"
+                        val html = executeGet(url)
+                        val parsed = MultiSiteParser.parseDaradaraDetail(html, videoCode, baseUrl)
+                        if (parsed.streams.isNotEmpty()) {
+                            parsed
+                        } else {
+                            // DaraDara 番剧资料页无直接视频源时，自动检索姊妹站 Hanime1 匹配正片播放源与分集
+                            enrichDaradaraWithHanimeStreams(parsed)
+                        }
+                    }
                 }
             }
         }
@@ -638,6 +684,41 @@ class HanimeNetwork(
             }
             return resp.body?.string().orEmpty()
         }
+    }
+
+    private fun enrichDaradaraWithHanimeStreams(detail: VideoDetail): VideoDetail {
+        val queryTitle = (detail.chineseTitle ?: detail.title)
+            .replace(Regex("""[（(].*?[)）]"""), "")
+            .replace(Regex("""\s*-\s*動畫.*$"""), "")
+            .trim()
+        if (queryTitle.length < 2) return detail
+
+        return runCatching {
+            val h1Base = prefs.getSiteBaseUrl(SiteSource.HANIME1)
+            val searchUrl = "${h1Base}search".toHttpUrl().newBuilder()
+                .addQueryParameter("query", queryTitle)
+                .build()
+                .toString()
+            val searchHtml = executeGet(searchUrl)
+            val searchRes = HanimeParser.parseSearchResult(searchHtml, h1Base, 1, ::rewriteMediaCdn)
+            val firstHit = searchRes.items.firstOrNull() ?: return detail
+
+            val watchHtml = executeGet("${h1Base}watch?v=${firstHit.videoCode}")
+            val matchedDetail = HanimeParser.parseVideoDetail(watchHtml, firstHit.videoCode, h1Base, ::rewriteMediaCdn)
+            if (matchedDetail.streams.isEmpty()) return detail
+
+            val matchedEpisodes = (matchedDetail.playlistVideos.ifEmpty { searchRes.items.take(12) })
+                .map { ep -> ep.copy(videoCode = "h1:${ep.videoCode}") }
+
+            detail.copy(
+                coverUrl = detail.coverUrl.ifBlank { matchedDetail.coverUrl },
+                streams = matchedDetail.streams,
+                versions = matchedDetail.versions,
+                currentVersionKey = matchedDetail.currentVersionKey,
+                playlistTitle = matchedDetail.playlistTitle ?: detail.chineseTitle ?: detail.title,
+                playlistVideos = matchedEpisodes,
+            )
+        }.getOrDefault(detail)
     }
 
     private fun executeGet(url: String): String {

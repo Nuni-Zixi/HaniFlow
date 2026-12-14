@@ -95,6 +95,8 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
+import com.haniglass.app.data.DisplaySettings
+import com.haniglass.app.data.DownloadRecord
 import com.haniglass.app.data.SearchFilter
 import com.haniglass.app.data.SiteSource
 import com.haniglass.app.data.UserProfile
@@ -118,6 +120,7 @@ import com.haniglass.app.ui.screens.ComicReaderScreen
 import com.haniglass.app.ui.screens.HomeScreen
 import com.haniglass.app.ui.screens.LibraryScreen
 import com.haniglass.app.ui.screens.LibraryTabs
+import com.haniglass.app.ui.screens.LocalMediaViewerScreen
 import com.haniglass.app.ui.screens.SearchScreen
 import com.haniglass.app.ui.screens.SettingsScreen
 import com.haniglass.app.ui.screens.VideoLaunchTarget
@@ -167,6 +170,7 @@ class MainActivity : ComponentActivity() {
         )
 
         val app = application as HaniGlassApp
+        applyDisplaySettings(app.prefs.displaySettings.value)
 
         setContent {
             val glassConfig by app.prefs.glassConfig.collectAsState()
@@ -174,7 +178,12 @@ class MainActivity : ComponentActivity() {
             val activeSite by app.prefs.activeSite.collectAsState()
             val userProfile by app.prefs.userProfile.collectAsState()
             val privacySettings by app.prefs.privacySettings.collectAsState()
+            val displaySettings by app.prefs.displaySettings.collectAsState()
             val currentCountry by app.network.currentCountry.collectAsState()
+
+            LaunchedEffect(displaySettings) {
+                applyDisplaySettings(displaySettings)
+            }
 
             HaniGlassTheme(config = glassConfig) {
                 val isDark = LocalIsDarkTheme.current
@@ -197,6 +206,76 @@ class MainActivity : ComponentActivity() {
                 val videoBackStack = remember { mutableStateListOf<VideoLaunchTarget>() }
                 val activeVideo = videoBackStack.lastOrNull()
                 var activeArtist by remember { mutableStateOf<Pair<VideoArtist, String>?>(null) }
+                var activeLocalMedia by remember { mutableStateOf<DownloadRecord?>(null) }
+
+                fun mimeForDownload(fileName: String): String {
+                    val lower = fileName.lowercase(Locale.US)
+                    return when {
+                        lower.endsWith(".pdf") -> "application/pdf"
+                        lower.endsWith(".zip") -> "application/zip"
+                        lower.endsWith(".webp") -> "image/webp"
+                        lower.endsWith(".png") -> "image/png"
+                        lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+                        lower.endsWith(".gif") -> "image/gif"
+                        lower.endsWith(".mp4") -> "video/mp4"
+                        lower.endsWith(".mkv") -> "video/x-matroska"
+                        else -> "*/*"
+                    }
+                }
+
+                fun isBuiltinMediaViewerFile(fileName: String): Boolean {
+                    val lower = fileName.lowercase(Locale.US)
+                    return lower.endsWith(".pdf") || lower.endsWith(".zip") ||
+                        lower.endsWith(".webp") || lower.endsWith(".png") ||
+                        lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".gif")
+                }
+
+                fun shareableUriFor(savedUri: String): android.net.Uri {
+                    return if (savedUri.startsWith("file://")) {
+                        val file = File(savedUri.toUri().path.orEmpty())
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    } else {
+                        savedUri.toUri()
+                    }
+                }
+
+                fun openDownloadExternally(rec: DownloadRecord) {
+                    runCatching {
+                        val uri = shareableUriFor(rec.savedUri)
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, mimeForDownload(rec.fileName))
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, rec.fileName))
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.comic_open_file_failed, err.message.orEmpty()),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+
+                fun shareDownloadFile(rec: DownloadRecord) {
+                    runCatching {
+                        val uri = shareableUriFor(rec.savedUri)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = mimeForDownload(rec.fileName)
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, rec.title)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(
+                            Intent.createChooser(intent, context.getString(R.string.downloads_share_file)),
+                        )
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.comic_open_file_failed, err.message.orEmpty()),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
 
                 fun navigateToTab(tab: MainTab) {
                     scope.launch {
@@ -219,7 +298,9 @@ class MainActivity : ComponentActivity() {
                     searchFilter = SearchFilter()
                 }
 
-                if (activeArtist != null) {
+                if (activeLocalMedia != null) {
+                    BackHandler { activeLocalMedia = null }
+                } else if (activeArtist != null) {
                     BackHandler { activeArtist = null }
                 } else if (activeVideo == null && drawerState.isOpen) {
                     BackHandler { scope.launch { drawerState.close() } }
@@ -232,7 +313,7 @@ class MainActivity : ComponentActivity() {
 
                 ModalNavigationDrawer(
                     drawerState = drawerState,
-                    gesturesEnabled = activeArtist == null && activeVideo == null && pagerState.currentPage == 0,
+                    gesturesEnabled = activeLocalMedia == null && activeArtist == null && activeVideo == null && pagerState.currentPage == 0,
                     drawerContent = {
                         SideProfileDrawerSheet(
                             activeSite = activeSite,
@@ -286,14 +367,21 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         AnimatedContent(
-                            targetState = activeArtist to activeVideo,
+                            targetState = Triple(activeLocalMedia, activeArtist, activeVideo),
                             transitionSpec = {
                                 (fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = LiquidSprings.SoftJelly)) togetherWith
                                     fadeOut(tween(140))
                             },
                             label = "root_screen_transition",
-                        ) { (artistEntry, target) ->
-                            if (artistEntry != null) {
+                        ) { (localMedia, artistEntry, target) ->
+                            if (localMedia != null) {
+                                LocalMediaViewerScreen(
+                                    record = localMedia,
+                                    onBack = { activeLocalMedia = null },
+                                    onOpenExternal = { openDownloadExternally(it) },
+                                    onShare = { shareDownloadFile(it) },
+                                )
+                            } else if (artistEntry != null) {
                                 ArtistScreen(
                                     artist = artistEntry.first,
                                     csrfToken = artistEntry.second,
@@ -381,6 +469,7 @@ class MainActivity : ComponentActivity() {
                                                     activeAnime4KBadge = pluginState.activePreset.badge,
                                                     userProfile = userProfile,
                                                     onOpenDrawer = { scope.launch { drawerState.open() } },
+                                                    onSwitchSite = { site -> switchSite(site) },
                                                     onOpenVideo = { code ->
                                                         videoBackStack.add(VideoLaunchTarget(videoCode = code))
                                                     },
@@ -415,44 +504,11 @@ class MainActivity : ComponentActivity() {
                                                         activeArtist = artist to csrf
                                                     },
                                                     onPlayLocalDownload = { rec ->
-                                                        val lower = rec.fileName.lowercase(Locale.US)
-                                                        val mime = when {
-                                                            lower.endsWith(".pdf") -> "application/pdf"
-                                                            lower.endsWith(".zip") -> "application/zip"
-                                                            lower.endsWith(".webp") -> "image/webp"
-                                                            lower.endsWith(".png") -> "image/png"
-                                                            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
-                                                            lower.endsWith(".gif") -> "image/gif"
-                                                            else -> null
-                                                        }
-                                                        if (mime != null) {
-                                                            runCatching {
-                                                                val viewUri = if (rec.savedUri.startsWith("file://")) {
-                                                                    val file = File(rec.savedUri.toUri().path.orEmpty())
-                                                                    FileProvider.getUriForFile(
-                                                                        context,
-                                                                        "${context.packageName}.fileprovider",
-                                                                        file,
-                                                                    )
-                                                                } else {
-                                                                    rec.savedUri.toUri()
-                                                                }
-                                                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                                    setDataAndType(viewUri, mime)
-                                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                                }
-                                                                context.startActivity(Intent.createChooser(intent, rec.fileName))
-                                                            }.onFailure { err ->
-                                                                Toast.makeText(
-                                                                    context,
-                                                                    context.getString(
-                                                                        R.string.comic_open_file_failed,
-                                                                        err.message.orEmpty(),
-                                                                    ),
-                                                                    Toast.LENGTH_LONG,
-                                                                ).show()
-                                                            }
+                                                        if (isBuiltinMediaViewerFile(rec.fileName)) {
+                                                            // 内置打开已下载的图片 / ZIP 漫画包 / PDF 文档
+                                                            activeLocalMedia = rec
                                                         } else {
+                                                            // 内置 MPV 播放器打开本地视频
                                                             videoBackStack.add(
                                                                 VideoLaunchTarget(
                                                                     videoCode = rec.videoCode,
@@ -462,6 +518,8 @@ class MainActivity : ComponentActivity() {
                                                             )
                                                         }
                                                     },
+                                                    onOpenExternalDownload = { rec -> openDownloadExternally(rec) },
+                                                    onShareDownload = { rec -> shareDownloadFile(rec) },
                                                 )
                                                 MainTab.SETTINGS -> SettingsScreen(
                                                     app = app,
@@ -495,21 +553,43 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 主动请求当前屏幕物理分辨率下的最高刷新率（90/120/144Hz）。
+     * 按用户所选硬件分辨率与刷新率应用对应 Display.Mode（为 0 时自动采用满帧最高模式）。
      */
-    private fun requestMaxDisplayRefreshRate() {
+    @Suppress("DEPRECATION")
+    private fun applyDisplaySettings(ds: DisplaySettings) {
         runCatching {
-            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else null
-            val currentMode = disp?.mode ?: return
-            val best = disp.supportedModes
-                .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
-                .maxByOrNull { it.refreshRate }
-            if (best != null && best.modeId != currentMode.modeId) {
+            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+            val modes = disp?.supportedModes?.toList().orEmpty()
+            if (modes.isEmpty()) return
+            val currentMode = disp?.mode
+
+            val resFiltered = if (ds.preferredWidth > 0 && ds.preferredHeight > 0) {
+                modes.filter { it.physicalWidth == ds.preferredWidth && it.physicalHeight == ds.preferredHeight }
+                    .ifEmpty { modes }
+            } else if (currentMode != null) {
+                modes.filter {
+                    it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight
+                }.ifEmpty { modes }
+            } else {
+                modes
+            }
+
+            val best = if (ds.preferredRefreshHz > 0) {
+                resFiltered.minByOrNull { abs(it.refreshRate - ds.preferredRefreshHz.toFloat()) }
+            } else {
+                resFiltered.maxByOrNull { it.refreshRate }
+            }
+
+            if (best != null && window.attributes.preferredDisplayModeId != best.modeId) {
                 window.attributes = window.attributes.apply {
                     preferredDisplayModeId = best.modeId
                 }
             }
         }
+    }
+
+    private fun requestMaxDisplayRefreshRate() {
+        applyDisplaySettings(DisplaySettings())
     }
 }
 

@@ -302,12 +302,28 @@ object MultiSiteParser {
     fun parseDaradaraDetail(html: String, animeId: String, baseUrl: String): VideoDetail {
         val doc = Jsoup.parse(html, baseUrl)
         val csrf = doc.selectFirst("meta[name=csrf-token]")?.attr("content").orEmpty()
-        val title = doc.selectFirst("h1, h2, .anime-title, title")?.text()?.trim()
+        val rawTitle = doc.selectFirst("h1, div.photo-cover h3, h2, .anime-title, title")?.text()?.trim()
             ?.substringBefore(" - daradara")
             ?.takeIf { it.isNotBlank() }
             ?: "Anime #$animeId"
-        val cover = doc.selectFirst("img.cover, .anime-cover img, meta[property=og:image]")
-            ?.let { it.absUrl("src").ifBlank { it.attr("content") } }.orEmpty()
+        val cleanCnTitle = rawTitle
+            .substringBefore(" (")
+            .substringBefore(" - ")
+            .trim()
+            .ifBlank { rawTitle }
+
+        // 优先抓取宽屏横幅图，其次高清竖版封面（避免抓到 logo.png）
+        val bannerStyleUrl = Regex("""background-image:\s*url\(['"]?(https?://[^'")]+)['"]?\)""", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.getOrNull(1)
+            ?.takeIf { !it.contains("logo", ignoreCase = true) }
+        val photoBanner = doc.selectFirst("div.photo-banner img")?.absUrl("src")
+            ?.takeIf { it.startsWith("http") && !it.contains("logo", ignoreCase = true) }
+        val ogCover = doc.selectFirst("meta[property=og:image]")?.attr("content")
+            ?.takeIf { it.startsWith("http") && !it.contains("logo", ignoreCase = true) }
+        val photoCover = doc.selectFirst("div.photo-cover img, img.cover, .anime-cover img")?.absUrl("src")
+            ?.takeIf { it.startsWith("http") && !it.contains("logo", ignoreCase = true) }
+        val cover = photoBanner ?: bannerStyleUrl ?: ogCover ?: photoCover ?: ""
+
         val intro = doc.selectFirst(".description, .synopsis, .anime-description, meta[name=description]")
             ?.let { it.text().ifBlank { it.attr("content") } }?.trim()
 
@@ -333,8 +349,8 @@ object MultiSiteParser {
 
         return VideoDetail(
             videoCode = animeId,
-            title = title,
-            chineseTitle = null,
+            title = rawTitle,
+            chineseTitle = cleanCnTitle,
             coverUrl = cover,
             views = null,
             uploadTime = null,

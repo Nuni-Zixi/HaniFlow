@@ -47,7 +47,25 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
         appScope.launch {
             network.refreshCurrentCountry()
         }
+        appScope.launch {
+            checkAndRunAutoCacheCleanup()
+        }
         MpvPlayerEngine.initGlobalMpv(this)
+    }
+
+    private fun checkAndRunAutoCacheCleanup() {
+        val st = prefs.storageSettings.value
+        val hours = st.autoClearCacheHours
+        if (hours <= 0) return
+        val now = System.currentTimeMillis()
+        if (st.lastCacheClearedAtMs <= 0L) {
+            prefs.updateStorageSettings { it.copy(lastCacheClearedAtMs = now) }
+            return
+        }
+        val intervalMs = hours.toLong() * 3_600_000L
+        if (now - st.lastCacheClearedAtMs >= intervalMs) {
+            clearAllCaches()
+        }
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -89,6 +107,7 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
         runCatching {
             cacheDir.resolve("image_cache").deleteRecursively()
         }
+        prefs.updateStorageSettings { it.copy(lastCacheClearedAtMs = System.currentTimeMillis()) }
     }
 
     override fun onTrimMemory(level: Int) {

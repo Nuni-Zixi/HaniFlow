@@ -35,6 +35,19 @@ data class DirectProbeResult(
     val latencyMs: Long,
 )
 
+enum class ResolvedRouteKind {
+    DIRECT,
+    VPN_TUN,
+    BUILTIN_DOH,
+    BUILTIN_HOSTS,
+    HTTP_PROXY,
+}
+
+data class ResolvedRouteInfo(
+    val kind: ResolvedRouteKind,
+    val detail: String = "",
+)
+
 /**
  * 中国大陆直连加速与防 DNS 污染解析引擎：
  * - 内置加密 DoH（DNSPod 1.12.12.12 / Cloudflare 1.1.1.1 / Google 8.8.8.8），规避运营商 DNS 污染；
@@ -100,9 +113,13 @@ class DirectConnectDns(
     private data class CacheEntry(val addresses: List<InetAddress>, val expiresAt: Long)
 
     private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val lastRoutes = ConcurrentHashMap<String, ResolvedRouteInfo>()
+
+    fun lastRouteForHost(host: String): ResolvedRouteInfo? = lastRoutes[host.trim().lowercase()]
 
     fun clearCache() {
         cache.clear()
+        lastRoutes.clear()
     }
 
     override fun lookup(hostname: String): List<InetAddress> {
@@ -111,13 +128,17 @@ class DirectConnectDns(
 
         // IP 字面量直接放行
         if (isIpLiteral(host)) {
+            lastRoutes[host] = ResolvedRouteInfo(ResolvedRouteKind.DIRECT, host)
             return listOf(InetAddress.getByName(host))
         }
 
         val net = prefs.networkSettings.value
         val mode = DirectConnectMode.fromId(net.directConnectMode)
         if (mode == DirectConnectMode.SYSTEM) {
-            return Dns.SYSTEM.lookup(host)
+            val sys = Dns.SYSTEM.lookup(host)
+            val kind = if (sys.any { isTunFakeIp(it) }) ResolvedRouteKind.VPN_TUN else ResolvedRouteKind.DIRECT
+            lastRoutes[host] = ResolvedRouteInfo(kind, sys.firstOrNull()?.hostAddress.orEmpty())
+            return sys
         }
 
         val isCfTarget = isCloudflareTargetHost(host)
@@ -125,6 +146,10 @@ class DirectConnectDns(
         // 1. 强制内置优选 Host / 公益 CDN 模式：直接将 5 大站点映射到优选边缘 IP
         if (mode == DirectConnectMode.FORCE_HOSTS && isCfTarget) {
             resolvePreferredCloudflareAddresses(net.preferredCfIp).takeIf { it.isNotEmpty() }?.let {
+                lastRoutes[host] = ResolvedRouteInfo(
+                    ResolvedRouteKind.BUILTIN_HOSTS,
+                    net.preferredCfIp.ifBlank { it.firstOrNull()?.hostAddress.orEmpty() },
+                )
                 return it
             }
         }
@@ -139,6 +164,7 @@ class DirectConnectDns(
         if (mode == DirectConnectMode.AUTO) {
             val sysAddrs = runCatching { Dns.SYSTEM.lookup(host) }.getOrNull().orEmpty()
             if (sysAddrs.any { isTunFakeIp(it) }) {
+                lastRoutes[host] = ResolvedRouteInfo(ResolvedRouteKind.VPN_TUN, "TUN")
                 return sysAddrs
             }
             // 若用户手动设置了优选 IP 且目标是 Cloudflare 站点，优先返回优选 IP + 真实解析兜底
@@ -146,12 +172,14 @@ class DirectConnectDns(
                 val custom = resolvePreferredCloudflareAddresses(net.preferredCfIp)
                 if (custom.isNotEmpty()) {
                     cache[host] = CacheEntry(custom, now + CACHE_TTL_MS)
+                    lastRoutes[host] = ResolvedRouteInfo(ResolvedRouteKind.BUILTIN_HOSTS, net.preferredCfIp)
                     return custom
                 }
             }
             // 若系统 DNS 返回的 IP 未被明显污染且不是需要直连加速的 Cloudflare 站点，直接使用
             if (!isCfTarget && sysAddrs.isNotEmpty() && sysAddrs.none { isLikelyPoisoned(it) }) {
                 cache[host] = CacheEntry(sysAddrs, now + CACHE_TTL_MS)
+                lastRoutes[host] = ResolvedRouteInfo(ResolvedRouteKind.DIRECT, sysAddrs.firstOrNull()?.hostAddress.orEmpty())
                 return sysAddrs
             }
         }
@@ -160,13 +188,13 @@ class DirectConnectDns(
         val dohAddrs = queryDoh(host).filterNot { isLikelyPoisoned(it) }
         if (dohAddrs.isNotEmpty()) {
             val combined = if (isCfTarget && mode == DirectConnectMode.AUTO) {
-                // 自动模式下把优选边缘 IP 作为兜底追加，提升国内直连成功率
                 val edge = resolvePreferredCloudflareAddresses(net.preferredCfIp)
                 (dohAddrs + edge).distinctBy { it.hostAddress }
             } else {
                 dohAddrs
             }
             cache[host] = CacheEntry(combined, now + CACHE_TTL_MS)
+            lastRoutes[host] = ResolvedRouteInfo(ResolvedRouteKind.BUILTIN_DOH, dohAddrs.firstOrNull()?.hostAddress.orEmpty())
             return combined
         }
 
@@ -175,12 +203,21 @@ class DirectConnectDns(
             val fallback = resolvePreferredCloudflareAddresses(net.preferredCfIp)
             if (fallback.isNotEmpty()) {
                 cache[host] = CacheEntry(fallback, now + CACHE_TTL_MS)
+                lastRoutes[host] = ResolvedRouteInfo(
+                    ResolvedRouteKind.BUILTIN_HOSTS,
+                    fallback.firstOrNull()?.hostAddress.orEmpty(),
+                )
                 return fallback
             }
         }
 
         // 6. 最终回退系统 DNS
-        return Dns.SYSTEM.lookup(host)
+        val sysFallback = Dns.SYSTEM.lookup(host)
+        lastRoutes[host] = ResolvedRouteInfo(
+            if (sysFallback.any { isTunFakeIp(it) }) ResolvedRouteKind.VPN_TUN else ResolvedRouteKind.DIRECT,
+            sysFallback.firstOrNull()?.hostAddress.orEmpty(),
+        )
+        return sysFallback
     }
 
     /**

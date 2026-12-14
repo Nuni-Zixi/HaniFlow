@@ -83,6 +83,7 @@ import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
+import com.haniglass.app.data.ResolvedRouteKind
 import com.haniglass.app.data.UserPlaylist
 import com.haniglass.app.data.VideoArtist
 import com.haniglass.app.data.VideoComment
@@ -172,7 +173,38 @@ fun VideoScreen(
     val storageSettings by prefs.storageSettings.collectAsState()
     val activeSite by prefs.activeSite.collectAsState()
     val favorites by prefs.favorites.collectAsState()
+    val currentCountry by network.currentCountry.collectAsState()
+    val privacySettings by prefs.privacySettings.collectAsState()
     val movableSurface = rememberMovableMpvSurface(engine)
+
+    var lastPlaybackRouteLabel by remember(launchTarget) { mutableStateOf<String?>(null) }
+
+    fun formatRouteLabel(streamUrl: String): String {
+        val route = network.resolvePlaybackRoute(streamUrl)
+        return when (route.kind) {
+            ResolvedRouteKind.HTTP_PROXY -> context.getString(R.string.route_http_proxy, route.detail)
+            ResolvedRouteKind.VPN_TUN -> context.getString(R.string.route_vpn_proxy)
+            ResolvedRouteKind.BUILTIN_HOSTS -> context.getString(R.string.route_builtin_hosts, route.detail)
+            ResolvedRouteKind.BUILTIN_DOH -> context.getString(R.string.route_builtin_doh)
+            ResolvedRouteKind.DIRECT -> context.getString(R.string.route_direct)
+        }
+    }
+
+    fun prepareOnlineStream(stream: VideoStream, startPositionMs: Long) {
+        val routeText = formatRouteLabel(stream.url)
+        lastPlaybackRouteLabel = routeText
+        val countryText = if (privacySettings.hideUserId) {
+            context.getString(R.string.privacy_country_hidden)
+        } else {
+            context.getString(R.string.account_country_fmt, currentCountry)
+        }
+        Toast.makeText(
+            context,
+            context.getString(R.string.toast_playback_route_fmt, routeText, countryText),
+            Toast.LENGTH_LONG,
+        ).show()
+        engine.prepare(stream.url, network.mediaHeaders(), startPositionMs = startPositionMs)
+    }
 
     var detail by remember(launchTarget) { mutableStateOf<VideoDetail?>(null) }
     var isLoading by remember(launchTarget) { mutableStateOf(!isLocalPlayback) }
@@ -334,7 +366,7 @@ fun VideoScreen(
                     isLoading = false
                     if (chosen != null) {
                         val resumeMs = prefs.getLastPositionMs(videoCode)
-                        engine.prepare(chosen.url, network.mediaHeaders(), startPositionMs = resumeMs)
+                        prepareOnlineStream(chosen, startPositionMs = resumeMs)
                     }
                 }
                 .onFailure { err ->
@@ -539,7 +571,23 @@ fun VideoScreen(
             ) {
                 movableSurface(Modifier.fillMaxSize())
 
-                // 长按加速悬浮胶囊
+                // 自动加载封面底图（在缓冲首帧前或无直链时自动展现高清封面，避免纯黑屏）
+                val coverUrl = detail?.coverUrl.orEmpty()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !isLocalPlayback && coverUrl.isNotBlank() && playerState.videoWidth == 0,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    AsyncImage(
+                        model = coverUrl,
+                        contentDescription = detail?.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // 长按加速悬浮胶囊（统一通透玻璃）
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isLongPressBoosting,
                     enter = fadeIn() + scaleIn(initialScale = 0.8f, animationSpec = LiquidSprings.JellyBounce),
@@ -548,10 +596,7 @@ fun VideoScreen(
                         .align(Alignment.TopCenter)
                         .padding(top = 18.dp),
                 ) {
-                    LiquidGlassCapsule(
-                        backdrop = null,
-                        tint = cs.primary.copy(alpha = 0.78f),
-                    ) {
+                    PlayerGlassPill(highlighted = true, onClick = null) {
                         Text(
                             text = stringResource(R.string.player_boost_badge, playerSettings.longPressSpeed),
                             style = MaterialTheme.typography.labelMedium,
@@ -587,51 +632,50 @@ fun VideoScreen(
                     }
                 }
 
-                // 播放错误提示
+                // 播放错误提示（统一通透暗玻璃）
                 playerState.error?.let { pErr ->
                     Box(modifier = Modifier.align(Alignment.Center).padding(16.dp)) {
-                        LiquidGlassSurface(
-                            shape = RoundedCornerShape(18.dp),
-                            backdrop = null,
-                            elevated = true,
-                            tint = Color(0xCC0A0E16),
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0x460A0E16))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(pErr, color = Color.White, style = MaterialTheme.typography.bodySmall)
-                                Spacer(Modifier.height(8.dp))
-                                LiquidGlassChip(
-                                    text = stringResource(R.string.player_retry),
-                                    selected = true,
-                                    backdrop = null,
-                                    onClick = {
-                                        if (isLocalPlayback) {
-                                            engine.prepare(launchTarget.localUri!!, emptyMap(), playerState.positionMs)
-                                        } else {
-                                            selectedStream?.let { s ->
-                                                engine.prepare(s.url, network.mediaHeaders(), playerState.positionMs)
-                                            }
+                            Text(pErr, color = Color.White, style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(10.dp))
+                            PlayerGlassPill(
+                                highlighted = true,
+                                onClick = {
+                                    if (isLocalPlayback) {
+                                        engine.prepare(launchTarget.localUri!!, emptyMap(), playerState.positionMs)
+                                    } else {
+                                        selectedStream?.let { s ->
+                                            prepareOnlineStream(s, startPositionMs = playerState.positionMs)
                                         }
-                                    },
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.player_retry),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
                                 )
                             }
                         }
                     }
                 }
 
-                // 手势中央果冻反馈胶囊（暂停/继续、±10s、拖动进度、亮度、音量）
+                // 手势中央果冻反馈胶囊（统一极简透明玻璃，彻底去除灰暗厚重胶囊）
                 androidx.compose.animation.AnimatedVisibility(
                     visible = gestureHudText != null,
                     enter = fadeIn() + scaleIn(initialScale = 0.78f, animationSpec = LiquidSprings.JellyBounce),
                     exit = fadeOut() + scaleOut(targetScale = 0.88f),
                     modifier = Modifier.align(Alignment.Center),
                 ) {
-                    LiquidGlassCapsule(
-                        backdrop = null,
-                        tint = Color(0xBA0C111C),
-                    ) {
+                    PlayerGlassPill(onClick = null) {
                         Text(
                             text = gestureHudText.orEmpty(),
                             style = MaterialTheme.typography.titleMedium,
@@ -670,7 +714,7 @@ fun VideoScreen(
                     )
                 }
 
-                // 右侧 Anime4K / 画质 / 倍速抽屉
+                // 右侧 Anime4K / 画质 / 倍速抽屉（统一通透玻璃，不遮挡视频画面）
                 androidx.compose.animation.AnimatedVisibility(
                     visible = activeDrawer != PlayerDrawer.NONE,
                     enter = slideInHorizontally(
@@ -684,14 +728,13 @@ fun VideoScreen(
                         .fillMaxHeight()
                         .padding(10.dp),
                 ) {
-                    LiquidGlassSurface(
+                    Box(
                         modifier = Modifier
                             .width(248.dp)
-                            .fillMaxHeight(),
-                        shape = RoundedCornerShape(22.dp),
-                        backdrop = null,
-                        elevated = true,
-                        tint = Color(0xDC0C111C),
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0x46080B12))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(22.dp)),
                     ) {
                         LazyColumn(
                             contentPadding = PaddingValues(14.dp),
@@ -796,11 +839,7 @@ fun VideoScreen(
                                             forceDarkSurface = true,
                                             onClick = {
                                                 selectedStream = stream
-                                                engine.prepare(
-                                                    stream.url,
-                                                    network.mediaHeaders(),
-                                                    startPositionMs = playerState.positionMs,
-                                                )
+                                                prepareOnlineStream(stream, startPositionMs = playerState.positionMs)
                                                 activeDrawer = PlayerDrawer.NONE
                                             },
                                             modifier = Modifier.fillMaxWidth(),
@@ -925,6 +964,20 @@ fun VideoScreen(
                                                     color = cs.primary,
                                                 )
                                             }
+                                            // 当前播放线路与所在国家/地区状态显示
+                                            val countryDisplay = if (privacySettings.hideUserId) {
+                                                stringResource(R.string.privacy_country_hidden)
+                                            } else {
+                                                stringResource(R.string.account_country_fmt, currentCountry)
+                                            }
+                                            val routeDisplay = lastPlaybackRouteLabel
+                                                ?: formatRouteLabel(selectedStream?.url ?: d.webPageUrl)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = "$routeDisplay  •  $countryDisplay",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant,
+                                            )
 
                                             // 标题下方视频简介（支持点击展开/收起）
                                             d.introduction?.takeIf { it.isNotBlank() }?.let { intro ->
@@ -1675,10 +1728,10 @@ private fun PlayerLiquidGlassHud(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0.0f to Color(0x52000000),
-                    0.22f to Color.Transparent,
-                    0.76f to Color.Transparent,
-                    1.0f to Color(0x66000000),
+                    0.0f to Color(0x30000000),
+                    0.20f to Color.Transparent,
+                    0.78f to Color.Transparent,
+                    1.0f to Color(0x3D000000),
                 ),
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),

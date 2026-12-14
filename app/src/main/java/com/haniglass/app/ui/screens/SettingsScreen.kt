@@ -142,6 +142,8 @@ fun SettingsScreen(
     val storageSettings by prefs.storageSettings.collectAsState()
     val networkSettings by prefs.networkSettings.collectAsState()
     val privacySettings by prefs.privacySettings.collectAsState()
+    val displaySettings by prefs.displaySettings.collectAsState()
+    val downloads by app.downloader.downloads.collectAsState()
     val currentCountry by app.network.currentCountry.collectAsState()
     val pluginState by anime4kManager.state.collectAsState()
     val userProfile by prefs.userProfile.collectAsState()
@@ -151,6 +153,8 @@ fun SettingsScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showCookieDialog by remember { mutableStateOf(false) }
     var showDirectHostDialog by remember { mutableStateOf(false) }
+    var showAutoCacheDialog by remember { mutableStateOf(false) }
+    var autoCacheInput by remember { mutableStateOf("") }
     var directHostInput by remember { mutableStateOf(networkSettings.preferredCfIp) }
     var probingDirectIp by remember { mutableStateOf(false) }
     var pendingConfirm by remember { mutableStateOf<PendingSettingConfirm?>(null) }
@@ -516,6 +520,124 @@ fun SettingsScreen(
                     }
                 }
 
+                // ============ 1.5 屏幕分辨率与刷新率（自动识别设备硬件支持的分辨率与帧率） ============
+                item(key = "display_mode_section") {
+                    @Suppress("DEPRECATION")
+                    val supportedModes = remember(activity) {
+                        runCatching {
+                            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                activity?.display
+                            } else {
+                                activity?.windowManager?.defaultDisplay
+                            }
+                            disp?.supportedModes?.toList().orEmpty()
+                        }.getOrDefault(emptyList())
+                    }
+                    @Suppress("DEPRECATION")
+                    val activeMode = remember(activity, displaySettings) {
+                        runCatching {
+                            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                activity?.display
+                            } else {
+                                activity?.windowManager?.defaultDisplay
+                            }
+                            disp?.mode
+                        }.getOrNull()
+                    }
+                    val uniqueResolutions = remember(supportedModes) {
+                        supportedModes
+                            .map { it.physicalWidth to it.physicalHeight }
+                            .distinct()
+                            .sortedByDescending { it.first * it.second }
+                    }
+                    val uniqueRates = remember(supportedModes, displaySettings.preferredWidth, displaySettings.preferredHeight) {
+                        val filtered = if (displaySettings.preferredWidth > 0 && displaySettings.preferredHeight > 0) {
+                            supportedModes.filter {
+                                it.physicalWidth == displaySettings.preferredWidth &&
+                                    it.physicalHeight == displaySettings.preferredHeight
+                            }.ifEmpty { supportedModes }
+                        } else {
+                            supportedModes
+                        }
+                        filtered
+                            .map { kotlin.math.round(it.refreshRate).toInt() }
+                            .filter { it > 0 }
+                            .distinct()
+                            .sortedDescending()
+                    }
+
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_display))
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (activeMode != null) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.settings_display_hardware_info,
+                                            activeMode.physicalWidth,
+                                            activeMode.physicalHeight,
+                                            kotlin.math.round(activeMode.refreshRate).toInt(),
+                                            supportedModes.size,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.primary,
+                                    )
+                                }
+
+                                val resOptions = buildList {
+                                    add((0 to 0) to stringResource(R.string.settings_display_auto_res))
+                                    uniqueResolutions.forEach { (w, h) ->
+                                        add((w to h) to "${w} × ${h}")
+                                    }
+                                }
+                                val selectedResLabel = if (displaySettings.preferredWidth > 0 && displaySettings.preferredHeight > 0) {
+                                    "${displaySettings.preferredWidth} × ${displaySettings.preferredHeight}"
+                                } else {
+                                    stringResource(R.string.settings_display_auto_res)
+                                }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_display_resolution),
+                                    subtitle = stringResource(R.string.settings_display_resolution_desc),
+                                    selectedLabel = selectedResLabel,
+                                    options = resOptions,
+                                    onSelect = { (w, h) ->
+                                        prefs.updateDisplaySettings { it.copy(preferredWidth = w, preferredHeight = h) }
+                                    },
+                                )
+
+                                val hzOptions = buildList {
+                                    add(0 to stringResource(R.string.settings_display_auto_hz))
+                                    uniqueRates.forEach { hz ->
+                                        add(hz to "$hz Hz")
+                                    }
+                                }
+                                val selectedHzLabel = if (displaySettings.preferredRefreshHz > 0) {
+                                    "${displaySettings.preferredRefreshHz} Hz"
+                                } else {
+                                    stringResource(R.string.settings_display_auto_hz)
+                                }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_display_refresh_rate),
+                                    subtitle = stringResource(R.string.settings_display_refresh_rate_desc),
+                                    selectedLabel = selectedHzLabel,
+                                    options = hzOptions,
+                                    onSelect = { hz ->
+                                        prefs.updateDisplaySettings { it.copy(preferredRefreshHz = hz) }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // ============ 2. Anime4K 超分插件注入（按站点支持情况自动同步，不支持的站点置灰并红字标注） ============
                 item(key = "anime4k_section") {
                     val a4kSupported = activeSite.supportsAnime4K
@@ -875,6 +997,46 @@ fun SettingsScreen(
                                     onCheckedChange = { v -> prefs.updateStorageSettings { it.copy(keepPageCache = v) } },
                                 )
 
+                                // 自定义自动清除缓存时长（预设时间 + 手动输入）
+                                val autoClearOptions = listOf(
+                                    0 to stringResource(R.string.auto_clear_off),
+                                    1 to stringResource(R.string.auto_clear_hours_fmt, 1),
+                                    6 to stringResource(R.string.auto_clear_hours_fmt, 6),
+                                    24 to stringResource(R.string.auto_clear_days_fmt, 1),
+                                    72 to stringResource(R.string.auto_clear_days_fmt, 3),
+                                    168 to stringResource(R.string.auto_clear_days_fmt, 7),
+                                    720 to stringResource(R.string.auto_clear_days_fmt, 30),
+                                    -1 to stringResource(R.string.auto_clear_custom_option),
+                                )
+                                val currentAutoClearLabel = when (val h = storageSettings.autoClearCacheHours) {
+                                    0 -> stringResource(R.string.auto_clear_off)
+                                    24 -> stringResource(R.string.auto_clear_days_fmt, 1)
+                                    72 -> stringResource(R.string.auto_clear_days_fmt, 3)
+                                    168 -> stringResource(R.string.auto_clear_days_fmt, 7)
+                                    720 -> stringResource(R.string.auto_clear_days_fmt, 30)
+                                    else -> stringResource(R.string.auto_clear_hours_fmt, h)
+                                }
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_auto_clear_cache),
+                                    subtitle = stringResource(R.string.settings_auto_clear_cache_desc),
+                                    selectedLabel = currentAutoClearLabel,
+                                    options = autoClearOptions,
+                                    onSelect = { hours ->
+                                        if (hours == -1) {
+                                            autoCacheInput = storageSettings.autoClearCacheHours
+                                                .takeIf { it > 0 }?.toString().orEmpty()
+                                            showAutoCacheDialog = true
+                                        } else {
+                                            prefs.updateStorageSettings {
+                                                it.copy(
+                                                    autoClearCacheHours = hours,
+                                                    lastCacheClearedAtMs = System.currentTimeMillis(),
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+
                                 val dirLabel = storageSettings.downloadDirLabel
                                     .ifBlank { stringResource(R.string.download_default_dir) }
                                 val dlSupported = activeSite.supportsDownload
@@ -912,6 +1074,50 @@ fun SettingsScreen(
                                         tint = cs.primary,
                                         modifier = Modifier.size(22.dp),
                                     )
+                                }
+
+                                // 自定义下载路径下方：下载管理快捷入口
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .jellyClickable(
+                                            isGlassExpand = false,
+                                            clipShape = RoundedCornerShape(16.dp),
+                                        ) {
+                                            onOpenLibraryTab(LibraryTabs.DOWNLOADS)
+                                        }
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_download_manager),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = cs.onSurface,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_download_manager_desc, downloads.size),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.onSurfaceVariant,
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = GlassIcons.Download,
+                                            contentDescription = null,
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = GlassIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = cs.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
 
                                 val cacheMbText = String.format(Locale.US, "%.1f MB", cacheBytes / (1024.0 * 1024.0))
@@ -1377,6 +1583,68 @@ fun SettingsScreen(
                     onClick = {
                         item.onConfirm()
                         pendingConfirm = null
+                    },
+                )
+            },
+        )
+    }
+
+    // 自定义自动清除缓存时长（手动输入小时数）液态玻璃弹窗
+    if (showAutoCacheDialog) {
+        LiquidGlassDialog(
+            onDismissRequest = { showAutoCacheDialog = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.auto_clear_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.auto_clear_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = autoCacheInput,
+                        onValueChange = { s -> autoCacheInput = s.filter { it.isDigit() }.take(4) },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.auto_clear_dialog_hint)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            dismissButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { showAutoCacheDialog = false },
+                )
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_save),
+                    primary = true,
+                    onClick = {
+                        val parsed = autoCacheInput.toIntOrNull()?.coerceIn(0, 8760) ?: 0
+                        prefs.updateStorageSettings {
+                            it.copy(
+                                autoClearCacheHours = parsed,
+                                lastCacheClearedAtMs = System.currentTimeMillis(),
+                            )
+                        }
+                        showAutoCacheDialog = false
+                        Toast.makeText(
+                            context,
+                            if (parsed > 0) {
+                                context.getString(R.string.auto_clear_saved_toast, parsed)
+                            } else {
+                                context.getString(R.string.auto_clear_off)
+                            },
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                 )
             },

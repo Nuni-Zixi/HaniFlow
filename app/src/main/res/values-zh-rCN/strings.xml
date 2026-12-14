@@ -389,4 +389,44 @@
     <string name="downloads_delete_local_files_on">勾选后将一并清除已保存到本地的视频 / 图片 / PDF / ZIP 文件</string>
     <string name="downloads_delete_local_files_off">仅清除软件内下载记录，保留本地已下载文件</string>
     <string name="downloads_deleted_toast">已删除 %1$d 条下载记录</string>
+
+    <!-- v3.3.0 DaraDara 修复、顶栏拉丝切站、分辨率帧率、定时清缓存与内置离线打开 -->
+    <string name="route_http_proxy">HTTP 代理 (%1$s)</string>
+    <string name="route_vpn_proxy">VPN / 代理隧道</string>
+    <string name="route_builtin_hosts">内置优选 Host (%1$s)</string>
+    <string name="route_builtin_doh">内置加密 DNS (DoH)</string>
+    <string name="route_direct">直连播放</string>
+    <string name="toast_playback_route_fmt">当前线路：%1$s\n%2$s</string>
+
+    <string name="home_switch_site_cd">切换站点</string>
+
+    <string name="local_viewer_loading">正在内置打开 %1$s…</string>
+    <string name="downloads_share_open">分享 / 第三方打开</string>
+    <string name="downloads_share_dialog_title">打开或分享文件</string>
+    <string name="downloads_open_builtin">使用软件内置打开</string>
+    <string name="downloads_open_third_party">使用第三方播放器 / 图库打开</string>
+    <string name="downloads_share_file">分享文件给其他应用</string>
+
+    <string name="settings_sec_display">屏幕分辨率与帧率</string>
+    <string name="settings_display_hardware_info">当前硬件输出：%1$d×%2$d @ %3$dHz · 共识别 %4$d 种模式</string>
+    <string name="settings_display_auto_res">自动（当前最高）</string>
+    <string name="settings_display_resolution">屏幕分辨率</string>
+    <string name="settings_display_resolution_desc">自动识别当前屏幕硬件支持的物理分辨率</string>
+    <string name="settings_display_auto_hz">自动（满帧最高）</string>
+    <string name="settings_display_refresh_rate">屏幕刷新率（帧率）</string>
+    <string name="settings_display_refresh_rate_desc">自动识别屏幕支持的刷新率档位（60/90/120/144Hz）</string>
+
+    <string name="settings_auto_clear_cache">自动清除缓存时长</string>
+    <string name="settings_auto_clear_cache_desc">到期启动时自动清理图片与页面缓存</string>
+    <string name="auto_clear_off">关闭（手动）</string>
+    <string name="auto_clear_hours_fmt">每 %1$d 小时</string>
+    <string name="auto_clear_days_fmt">每 %1$d 天</string>
+    <string name="auto_clear_custom_option">自定义时长（手动输入）…</string>
+    <string name="auto_clear_dialog_title">自定义自动清缓存时长</string>
+    <string name="auto_clear_dialog_desc">请输入自动清理间隔小时数（1–8760），输入 0 则关闭自动清理。</string>
+    <string name="auto_clear_dialog_hint">输入小时数（如 12）</string>
+    <string name="auto_clear_saved_toast">已设为每 %1$d 小时自动清除缓存</string>
+
+    <string name="settings_download_manager">下载管理</string>
+    <string name="settings_download_manager_desc">当前共 %1$d 项 · 支持内置打开、第三方播放与批量管理</string>
 </resources>

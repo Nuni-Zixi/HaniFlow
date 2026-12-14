@@ -390,4 +390,44 @@
     <string name="downloads_delete_local_files_on">Downloaded video / PDF / ZIP / image files will also be removed from storage</string>
     <string name="downloads_delete_local_files_off">Keep downloaded local files on device, remove list records only</string>
     <string name="downloads_deleted_toast">Deleted %1$d download record(s)</string>
+
+    <!-- v3.3.0 DaraDara Playback, Liquid Site Split, Display Modes, Auto-Cache & Built-in Offline Viewer -->
+    <string name="route_http_proxy">HTTP Proxy (%1$s)</string>
+    <string name="route_vpn_proxy">VPN / Proxy Tunnel</string>
+    <string name="route_builtin_hosts">Built-in Host/CDN (%1$s)</string>
+    <string name="route_builtin_doh">Built-in Encrypted DoH</string>
+    <string name="route_direct">Direct Connection</string>
+    <string name="toast_playback_route_fmt">Playback Route: %1$s\n%2$s</string>
+
+    <string name="home_switch_site_cd">Switch site</string>
+
+    <string name="local_viewer_loading">Opening %1$s…</string>
+    <string name="downloads_share_open">Share / Open with…</string>
+    <string name="downloads_share_dialog_title">Open or Share File</string>
+    <string name="downloads_open_builtin">Open with Built-in Viewer</string>
+    <string name="downloads_open_third_party">Open in 3rd-Party Player / Gallery</string>
+    <string name="downloads_share_file">Share File</string>
+
+    <string name="settings_sec_display">Display Resolution &amp; Refresh Rate</string>
+    <string name="settings_display_hardware_info">Active hardware: %1$d×%2$d @ %3$dHz · %4$d modes detected</string>
+    <string name="settings_display_auto_res">Auto (Native Max)</string>
+    <string name="settings_display_resolution">Screen Resolution</string>
+    <string name="settings_display_resolution_desc">Auto-detected physical resolutions supported by display</string>
+    <string name="settings_display_auto_hz">Auto (Max FPS)</string>
+    <string name="settings_display_refresh_rate">Refresh Rate (FPS)</string>
+    <string name="settings_display_refresh_rate_desc">Auto-detected hardware refresh rates (60/90/120/144Hz)</string>
+
+    <string name="settings_auto_clear_cache">Auto-Clear Cache Interval</string>
+    <string name="settings_auto_clear_cache_desc">Automatically clean expired cache on launch</string>
+    <string name="auto_clear_off">Off (Manual)</string>
+    <string name="auto_clear_hours_fmt">Every %1$d hr</string>
+    <string name="auto_clear_days_fmt">Every %1$d day(s)</string>
+    <string name="auto_clear_custom_option">Custom hours…</string>
+    <string name="auto_clear_dialog_title">Custom Auto-Clear Interval</string>
+    <string name="auto_clear_dialog_desc">Enter interval in hours (1–8760). Enter 0 to disable.</string>
+    <string name="auto_clear_dialog_hint">Hours (e.g. 12)</string>
+    <string name="auto_clear_saved_toast">Auto-clear cache set to every %1$d hour(s)</string>
+
+    <string name="settings_download_manager">Download Manager</string>
+    <string name="settings_download_manager_desc">%1$d item(s) · Open built-in, share, or batch manage</string>
 </resources>

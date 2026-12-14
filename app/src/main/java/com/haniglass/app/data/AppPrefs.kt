@@ -52,6 +52,14 @@ data class StorageSettings(
     val keepPageCache: Boolean = true,
     val downloadTreeUri: String = "",
     val downloadDirLabel: String = "",
+    val autoClearCacheHours: Int = 0,
+    val lastCacheClearedAtMs: Long = 0L,
+)
+
+data class DisplaySettings(
+    val preferredWidth: Int = 0,
+    val preferredHeight: Int = 0,
+    val preferredRefreshHz: Int = 0,
 )
 
 data class NetworkSettings(
@@ -92,6 +100,9 @@ class AppPrefs(context: Context) {
 
     private val _privacySettings = MutableStateFlow(loadPrivacySettings())
     val privacySettings: StateFlow<PrivacySettings> = _privacySettings.asStateFlow()
+
+    private val _displaySettings = MutableStateFlow(loadDisplaySettings())
+    val displaySettings: StateFlow<DisplaySettings> = _displaySettings.asStateFlow()
 
     private val _userProfile = MutableStateFlow(loadUserProfile(_activeSite.value))
     val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
@@ -269,6 +280,8 @@ class AppPrefs(context: Context) {
             keepPageCache = sp.getBoolean("storage_keep_page_cache", true),
             downloadTreeUri = tree,
             downloadDirLabel = label,
+            autoClearCacheHours = sp.getInt("storage_auto_clear_hours", 0),
+            lastCacheClearedAtMs = sp.getLong("storage_last_clear_ms", 0L),
         )
     }
 
@@ -281,6 +294,24 @@ class AppPrefs(context: Context) {
             .putBoolean("storage_keep_page_cache", next.keepPageCache)
             .putString("site_${site.id}_dl_tree_uri", next.downloadTreeUri)
             .putString("site_${site.id}_dl_dir_label", next.downloadDirLabel)
+            .putInt("storage_auto_clear_hours", next.autoClearCacheHours)
+            .putLong("storage_last_clear_ms", next.lastCacheClearedAtMs)
+            .apply()
+    }
+
+    private fun loadDisplaySettings(): DisplaySettings = DisplaySettings(
+        preferredWidth = sp.getInt("display_pref_w", 0),
+        preferredHeight = sp.getInt("display_pref_h", 0),
+        preferredRefreshHz = sp.getInt("display_pref_hz", 0),
+    )
+
+    fun updateDisplaySettings(transform: (DisplaySettings) -> DisplaySettings) {
+        val next = transform(_displaySettings.value)
+        _displaySettings.value = next
+        sp.edit()
+            .putInt("display_pref_w", next.preferredWidth)
+            .putInt("display_pref_h", next.preferredHeight)
+            .putInt("display_pref_hz", next.preferredRefreshHz)
             .apply()
     }
 

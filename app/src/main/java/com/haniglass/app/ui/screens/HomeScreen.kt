@@ -4,10 +4,13 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -68,12 +76,14 @@ import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
+import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     network: HanimeNetwork,
@@ -83,6 +93,7 @@ fun HomeScreen(
     activeAnime4KBadge: String,
     userProfile: UserProfile?,
     onOpenDrawer: () -> Unit,
+    onSwitchSite: (SiteSource) -> Unit,
     onOpenVideo: (String) -> Unit,
     onOpenGenreSearch: (String) -> Unit,
     onOpenSearch: () -> Unit,
@@ -189,6 +200,20 @@ fun HomeScreen(
         }
     }
 
+    val isDark = LocalIsDarkTheme.current
+    var siteMenuExpanded by remember { mutableStateOf(false) }
+    val siteSplitProgress by animateFloatAsState(
+        targetValue = if (siteMenuExpanded) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f),
+        label = "home_site_liquid_split",
+    )
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && siteMenuExpanded) {
+            siteMenuExpanded = false
+        }
+    }
+
     LaunchedEffect(activeSite, networkSettings.baseUrl) {
         loadHome(force = pageCache.homeData.value == null, showFeedback = false)
     }
@@ -283,16 +308,120 @@ fun HomeScreen(
                 activeSite = activeSite,
                 activeAnime4KBadge = activeAnime4KBadge,
                 isRefreshing = isRefreshing,
+                siteSplitProgress = siteSplitProgress,
                 onOpenDrawer = onOpenDrawer,
+                onToggleSiteMenu = { siteMenuExpanded = !siteMenuExpanded },
                 onRefresh = { loadHome(force = true, showFeedback = true) },
                 onSearchClick = onOpenSearch,
-                onPluginClick = onOpenPlugins,
                 modifier = Modifier
-                    .zIndex(2f)
+                    .zIndex(3f)
                     .padding(horizontal = 16.dp),
             )
 
-            val clampedAlpha = splitProgress.coerceIn(0f, 1f)
+            // 点击软件名胶囊后：120Hz 液态玻璃向下拉丝分裂出 5 大站点快捷切换胶囊
+            if (siteSplitProgress > 0.01f) {
+                val p = siteSplitProgress.coerceIn(0f, 1.15f)
+                val clampedP = p.coerceIn(0f, 1f)
+                val pullDownPx = with(density) { (-44.dp).toPx() }
+                Box(
+                    modifier = Modifier
+                        .zIndex(2f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    // 液态拉丝连接颈（在展开 0.02..0.82 区间拉丝拉伸并在分裂点收细断开）
+                    val bridgeStrength = when {
+                        clampedP < 0.45f -> (clampedP / 0.45f)
+                        clampedP < 0.86f -> (1f - (clampedP - 0.45f) / 0.41f)
+                        else -> 0f
+                    }.coerceIn(0f, 1f)
+                    if (bridgeStrength > 0.02f) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .align(Alignment.TopStart),
+                        ) {
+                            val cx = (size.width * 0.34f).coerceIn(90.dp.toPx(), size.width * 0.52f)
+                            val topHalfW = lerp(36.dp.toPx(), 16.dp.toPx(), clampedP)
+                            val waistHalfW = lerp(24.dp.toPx(), 2.5.dp.toPx(), clampedP) * bridgeStrength
+                            val h = size.height * lerp(0.35f, 1.0f, clampedP)
+                            val neckPath = Path().apply {
+                                moveTo(cx - topHalfW, 0f)
+                                cubicTo(
+                                    cx - topHalfW * 0.7f, h * 0.45f,
+                                    cx - waistHalfW, h * 0.55f,
+                                    cx - topHalfW * 0.85f, h,
+                                )
+                                lineTo(cx + topHalfW * 0.85f, h)
+                                cubicTo(
+                                    cx + waistHalfW, h * 0.55f,
+                                    cx + topHalfW * 0.7f, h * 0.45f,
+                                    cx + topHalfW, 0f,
+                                )
+                                close()
+                            }
+                            val fillBrush = Brush.verticalGradient(
+                                colors = if (isDark) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.16f * bridgeStrength),
+                                        Color.White.copy(alpha = 0.07f * bridgeStrength),
+                                        Color.White.copy(alpha = 0.14f * bridgeStrength),
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.82f * bridgeStrength),
+                                        Color.White.copy(alpha = 0.52f * bridgeStrength),
+                                        Color.White.copy(alpha = 0.76f * bridgeStrength),
+                                    )
+                                },
+                            )
+                            drawPath(neckPath, brush = fillBrush)
+                            drawPath(
+                                neckPath,
+                                color = Color.White.copy(alpha = (if (isDark) 0.28f else 0.92f) * bridgeStrength),
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .graphicsLayer {
+                                translationY = lerp(pullDownPx, 0f, p)
+                                // 拉丝阶段微竖拉，分裂落定后弹性复原为 1.0
+                                val stretchPulse = kotlin.math.sin(clampedP * Math.PI).toFloat()
+                                scaleX = lerp(0.58f, 1f, clampedP)
+                                scaleY = lerp(0.38f, 1f, clampedP) + stretchPulse * 0.14f
+                                transformOrigin = TransformOrigin(0.32f, 0f)
+                                alpha = clampedP
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SiteSource.entries.forEachIndexed { idx, site ->
+                            val fanOffsetPx = with(density) { ((idx - 1.5f) * 18.dp.toPx()) }
+                            LiquidGlassChip(
+                                text = site.displayName,
+                                selected = activeSite == site,
+                                leadingIcon = GlassIcons.Globe,
+                                backdrop = pageBackdrop,
+                                modifier = Modifier.graphicsLayer {
+                                    translationX = lerp(-fanOffsetPx, 0f, clampedP)
+                                },
+                                onClick = {
+                                    siteMenuExpanded = false
+                                    onSwitchSite(site)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            val clampedAlpha = (splitProgress * (1f - siteSplitProgress.coerceIn(0f, 1f) * 0.88f)).coerceIn(0f, 1f)
             if (clampedAlpha > 0.02f) {
                 val mergeOffsetPx = with(density) { (-58.dp).toPx() }
                 LazyRow(
@@ -332,10 +461,11 @@ private fun HomeFloatingGlassTopBar(
     activeSite: SiteSource,
     activeAnime4KBadge: String,
     isRefreshing: Boolean,
+    siteSplitProgress: Float,
     onOpenDrawer: () -> Unit,
+    onToggleSiteMenu: () -> Unit,
     onRefresh: () -> Unit,
     onSearchClick: () -> Unit,
-    onPluginClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -363,7 +493,7 @@ private fun HomeFloatingGlassTopBar(
                 refractionHeight = 14.dp,
                 refractionAmount = 22.dp,
                 blurRadius = 7.dp,
-                onClick = onPluginClick,
+                onClick = onToggleSiteMenu,
             ) {
                 Row(
                     modifier = Modifier
@@ -382,8 +512,19 @@ private fun HomeFloatingGlassTopBar(
                         color = cs.onSurface,
                         maxLines = 1,
                     )
+                    Spacer(Modifier.width(5.dp))
+                    Icon(
+                        imageVector = GlassIcons.ChevronDown,
+                        contentDescription = stringResource(R.string.home_switch_site_cd),
+                        tint = cs.primary,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer {
+                                rotationZ = lerp(0f, 180f, siteSplitProgress.coerceIn(0f, 1f))
+                            },
+                    )
                     if (activeSite.supportsAnime4K && activeAnime4KBadge != "OFF") {
-                        Spacer(Modifier.width(7.dp))
+                        Spacer(Modifier.width(6.dp))
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)

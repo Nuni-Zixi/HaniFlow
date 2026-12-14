@@ -744,4 +744,24 @@ object GlassIcons {
             }
         }
     }
+
+    val Share: ImageVector by lazy {
+        icon("Share") {
+            strokePath {
+                moveTo(18f, 5f)
+                arcTo(2.2f, 2.2f, 0f, true, false, 18f, 9.4f)
+                arcTo(2.2f, 2.2f, 0f, true, false, 18f, 5f)
+                moveTo(6f, 10f)
+                arcTo(2.2f, 2.2f, 0f, true, false, 6f, 14.4f)
+                arcTo(2.2f, 2.2f, 0f, true, false, 6f, 10f)
+                moveTo(18f, 15f)
+                arcTo(2.2f, 2.2f, 0f, true, false, 18f, 19.4f)
+                arcTo(2.2f, 2.2f, 0f, true, false, 18f, 15f)
+                moveTo(8.1f, 11.1f)
+                lineTo(15.9f, 8.2f)
+                moveTo(8.1f, 13.3f)
+                lineTo(15.9f, 16.2f)
+            }
+        }
+    }
 }

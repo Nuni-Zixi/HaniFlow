@@ -114,6 +114,8 @@ fun LibraryScreen(
     onOpenVideo: (String) -> Unit,
     onOpenArtist: (VideoArtist, String) -> Unit = { _, _ -> },
     onPlayLocalDownload: (DownloadRecord) -> Unit,
+    onOpenExternalDownload: (DownloadRecord) -> Unit = {},
+    onShareDownload: (DownloadRecord) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -136,6 +138,7 @@ fun LibraryScreen(
     var selectedDownloadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDeleteDownloads by remember { mutableStateOf<List<DownloadRecord>>(emptyList()) }
     var deleteLocalFilesChecked by remember { mutableStateOf(true) }
+    var pendingShareDownload by remember { mutableStateOf<DownloadRecord?>(null) }
 
     var onlineVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var onlinePlaylists by remember { mutableStateOf<List<UserPlaylist>>(emptyList()) }
@@ -494,13 +497,24 @@ fun LibraryScreen(
                                                 )
                                             }
                                         }
-                                        Spacer(Modifier.width(8.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        if (rec.status == DownloadStatus.COMPLETED && rec.savedUri.isNotBlank()) {
+                                            LiquidGlassIconButton(
+                                                icon = GlassIcons.Share,
+                                                contentDescription = stringResource(R.string.downloads_share_open),
+                                                backdrop = null,
+                                                size = 40.dp,
+                                                iconSize = 19.dp,
+                                                onClick = { pendingShareDownload = rec },
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                        }
                                         LiquidGlassIconButton(
                                             icon = if (rec.status == DownloadStatus.RUNNING) GlassIcons.Close else GlassIcons.Delete,
                                             contentDescription = stringResource(R.string.action_delete),
                                             backdrop = null,
-                                            size = 42.dp,
-                                            iconSize = 20.dp,
+                                            size = 40.dp,
+                                            iconSize = 19.dp,
                                             onClick = {
                                                 if (rec.status == DownloadStatus.RUNNING) {
                                                     downloader.cancelDownload(rec.id)
@@ -1211,6 +1225,71 @@ fun LibraryScreen(
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
+                )
+            },
+        )
+    }
+
+    // 下载文件分享 / 第三方播放器或图库打开液态玻璃弹窗
+    pendingShareDownload?.let { rec ->
+        LiquidGlassDialog(
+            onDismissRequest = { pendingShareDownload = null },
+            title = {
+                Text(
+                    text = stringResource(R.string.downloads_share_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = rec.fileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    LiquidGlassChip(
+                        text = stringResource(R.string.downloads_open_builtin),
+                        selected = true,
+                        leadingIcon = GlassIcons.Play,
+                        backdrop = null,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            pendingShareDownload = null
+                            onPlayLocalDownload(rec)
+                        },
+                    )
+                    LiquidGlassChip(
+                        text = stringResource(R.string.downloads_open_third_party),
+                        selected = false,
+                        leadingIcon = GlassIcons.Globe,
+                        backdrop = null,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            pendingShareDownload = null
+                            onOpenExternalDownload(rec)
+                        },
+                    )
+                    LiquidGlassChip(
+                        text = stringResource(R.string.downloads_share_file),
+                        selected = false,
+                        leadingIcon = GlassIcons.Share,
+                        backdrop = null,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            pendingShareDownload = null
+                            onShareDownload(rec)
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_close),
+                    onClick = { pendingShareDownload = null },
                 )
             },
         )
