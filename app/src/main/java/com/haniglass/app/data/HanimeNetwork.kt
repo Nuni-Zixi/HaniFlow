@@ -2,6 +2,8 @@ package com.haniglass.app.data
 
 import android.content.Context
 import android.content.Intent
+import android.webkit.CookieManager
+import android.webkit.WebSettings
 import com.haniglass.app.ui.CloudflareActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,9 +16,12 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -25,6 +30,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 5 站点统一轻量网络层：
@@ -37,6 +43,18 @@ class HanimeNetwork(
     private val prefs: AppPrefs,
 ) {
     private val serverCookies = ConcurrentHashMap<String, Cookie>()
+    val directDns = DirectConnectDns(prefs)
+
+    // 读取本机原生 System WebView UA：确保 OkHttp / Coil / MPV / WebView 四端 UA 100% 统一
+    val browserUserAgent: String by lazy {
+        runCatching { WebSettings.getDefaultUserAgent(context) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: HanimeMirrors.USER_AGENT
+    }
+
+    private val cfLock = Any()
+    private val lastCfSuccessMs = ConcurrentHashMap<String, AtomicLong>()
 
     private val _currentCountry = MutableStateFlow(formatCountryIso(Locale.getDefault().country))
     val currentCountry: StateFlow<String> = _currentCountry.asStateFlow()
@@ -61,20 +79,35 @@ class HanimeNetwork(
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
             val merged = LinkedHashMap<String, Cookie>()
+            // 1. 先载入 OkHttp 内存 Cookie
             serverCookies.values
                 .filter { it.matches(url) }
                 .sortedByDescending { it.path.length }
-                .forEach { merged.putIfAbsent(it.name, it) }
+                .forEach { merged[it.name] = it }
 
+            // 2. 再用 WebView CookieManager 实时 Cookie 覆盖（保证验证页里能打开的资源，App 内同步生效）
             val targetSite = siteForHost(url.host)
+            runCatching {
+                val cm = CookieManager.getInstance()
+                val live = cm.getCookie(url.toString())
+                    ?.takeIf { it.isNotBlank() }
+                    ?: cm.getCookie(prefs.getSiteBaseUrl(targetSite))
+                if (!live.isNullOrBlank()) {
+                    parseCookieHeader(live, url.host).forEach { merged[it.name] = it }
+                }
+            }
+
+            // 3. 覆盖站点持久化的 CF 验证 Cookie（直接覆盖而非 putIfAbsent，避免旧 Cookie 挡住新 cf_clearance）
             val cfCookie = prefs.getSiteCfCookie(targetSite)
             if (cfCookie.isNotBlank()) {
-                parseCookieHeader(cfCookie, url.host).forEach { merged.putIfAbsent(it.name, it) }
+                parseCookieHeader(cfCookie, url.host).forEach { merged[it.name] = it }
             }
+
+            // 4. 覆盖站点独立登录 Cookie
             if (targetSite.supportsLogin) {
                 val loginCookie = prefs.getSiteLoginCookie(targetSite)
                 if (loginCookie.isNotBlank()) {
-                    parseCookieHeader(loginCookie, url.host).forEach { merged.putIfAbsent(it.name, it) }
+                    parseCookieHeader(loginCookie, url.host).forEach { merged[it.name] = it }
                 }
             }
 
@@ -88,84 +121,170 @@ class HanimeNetwork(
         }
     }
 
-    fun clearSessionCookies(site: SiteSource = prefs.activeSite.value) {
+    fun onCookiesUpdated(site: SiteSource = prefs.activeSite.value) {
         val hostKey = site.displayHost.substringBefore('.')
         serverCookies.keys.removeAll { it.contains(hostKey, ignoreCase = true) }
+    }
+
+    fun clearSessionCookies(site: SiteSource = prefs.activeSite.value) {
+        onCookiesUpdated(site)
         prefs.clearLoginSession(site)
     }
 
     private val userAgentAndRefererInterceptor = Interceptor { chain ->
-        val reqUrl = chain.request().url
+        val original = chain.request()
+        val reqUrl = original.url
         val site = siteForHost(reqUrl.host)
         val referer = prefs.getSiteBaseUrl(site)
-        val req = chain.request().newBuilder()
-            .header("User-Agent", HanimeMirrors.USER_AGENT)
-            .header("Referer", referer)
+        val builder = original.newBuilder()
+            .header("User-Agent", browserUserAgent)
             .header("Accept-Language", "zh-TW,zh-CN;q=0.9,zh;q=0.8,en;q=0.7")
-            .build()
-        chain.proceed(req)
+        if (original.header("Referer").isNullOrBlank()) {
+            builder.header("Referer", referer)
+        }
+        if (original.header("Accept").isNullOrBlank()) {
+            builder.header(
+                "Accept",
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            )
+        }
+        chain.proceed(builder.build())
+    }
+
+    private fun isChallengeResponse(response: Response): Boolean {
+        val code = response.code
+        if (code == 492) return true
+        if (code != 403 && code != 503) return false
+        if (response.header("cf-mitigated") == "challenge") return true
+        val snippet = runCatching { response.peekBody(4096).string() }.getOrDefault("")
+        return snippet.contains("Just a moment", ignoreCase = true) ||
+            snippet.contains("cf_chl_opt", ignoreCase = true) ||
+            snippet.contains("challenge-platform", ignoreCase = true) ||
+            snippet.contains("__cdnlah_pow_config", ignoreCase = true) ||
+            snippet.contains("Attention Required", ignoreCase = true) ||
+            snippet.contains("Checking your browser", ignoreCase = true) ||
+            snippet.contains("工作量验证")
     }
 
     private val cloudflareInterceptor = Interceptor { chain ->
         val request = chain.request()
         val response = chain.proceed(request)
-        val isCfChallenge = response.code == 403 && response.header("cf-mitigated") == "challenge"
-        val isWafChallenge = response.code == 492
-        if (isCfChallenge || isWafChallenge) {
-            response.close()
-            val targetSite = siteForHost(request.url.host)
-            val latch = CountDownLatch(1)
-            CloudflareActivity.onVerificationDone = { cookie, _ ->
-                if (!cookie.isNullOrBlank()) {
-                    prefs.setSiteCfCookie(targetSite, cookie)
-                }
-                latch.countDown()
-            }
-            val intent = Intent(context, CloudflareActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(CloudflareActivity.EXTRA_URL, request.url.toString())
-                putExtra(CloudflareActivity.EXTRA_SITE_ID, targetSite.id)
-            }
-            try {
-                context.startActivity(intent)
-                latch.await(90, TimeUnit.SECONDS)
-            } catch (_: Exception) {
-                CloudflareActivity.onVerificationDone = null
-            }
-            return@Interceptor chain.proceed(request)
+        if (!isChallengeResponse(response)) {
+            return@Interceptor response
         }
-        response
+
+        val targetSite = siteForHost(request.url.host)
+        response.close()
+
+        var verifiedHtml: String? = null
+        synchronized(cfLock) {
+            val now = System.currentTimeMillis()
+            val lastOk = lastCfSuccessMs.computeIfAbsent(targetSite.id) { AtomicLong(0L) }.get()
+            // 若 8 秒内已有并发请求刚完成验证，直接复用新 Cookie 重试，不再重复弹窗或死锁
+            if (now - lastOk > 8_000L) {
+                val latch = CountDownLatch(1)
+                CloudflareActivity.onVerificationDone = { cookie, html, _ ->
+                    if (!cookie.isNullOrBlank()) {
+                        prefs.setSiteCfCookie(targetSite, cookie)
+                        onCookiesUpdated(targetSite)
+                        lastCfSuccessMs.computeIfAbsent(targetSite.id) { AtomicLong(0L) }
+                            .set(System.currentTimeMillis())
+                    }
+                    verifiedHtml = html
+                    latch.countDown()
+                }
+                val intent = Intent(context, CloudflareActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(CloudflareActivity.EXTRA_URL, request.url.toString())
+                    putExtra(CloudflareActivity.EXTRA_SITE_ID, targetSite.id)
+                }
+                try {
+                    context.startActivity(intent)
+                    latch.await(90, TimeUnit.SECONDS)
+                } catch (_: Exception) {
+                    CloudflareActivity.onVerificationDone = null
+                }
+            }
+        }
+
+        // 先用刚同步的最新 Cookie 重新发起 OkHttp 请求
+        val retryResponse = chain.proceed(request)
+        if (!isChallengeResponse(retryResponse)) {
+            return@Interceptor retryResponse
+        }
+
+        // 若因 TLS 指纹差异 OkHttp 仍被 CF/WAF 拦住，但用户已在内置验证 WebView 成功打开该页，则直接返回已验证页面 HTML
+        val fallbackHtml = verifiedHtml
+        if (!fallbackHtml.isNullOrBlank() && request.method.equals("GET", ignoreCase = true)) {
+            retryResponse.close()
+            return@Interceptor Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .header("Content-Type", "text/html; charset=utf-8")
+                .body(fallbackHtml.toResponseBody("text/html; charset=utf-8".toMediaType()))
+                .build()
+        }
+        retryResponse
     }
 
     @Volatile
-    private var cachedProxyKey: String = ""
+    private var cachedNetKey: String = ""
 
     @Volatile
-    private var client: OkHttpClient = buildClient("", 0)
+    private var client: OkHttpClient = buildClient("", 0, enableChallengeUi = true)
 
-    fun okHttpClient(): OkHttpClient {
+    @Volatile
+    private var imageClient: OkHttpClient = buildClient("", 0, enableChallengeUi = false)
+
+    private fun ensureClientsUpToDate() {
         val net = prefs.networkSettings.value
-        val key = "${net.httpProxyHost}:${net.httpProxyPort}"
-        if (key != cachedProxyKey) {
+        val key = "${net.httpProxyHost}:${net.httpProxyPort}|${net.directConnectMode}|${net.preferredCfIp}"
+        if (key != cachedNetKey) {
             synchronized(this) {
-                if (key != cachedProxyKey) {
-                    client = buildClient(net.httpProxyHost, net.httpProxyPort)
-                    cachedProxyKey = key
+                if (key != cachedNetKey) {
+                    directDns.clearCache()
+                    client = buildClient(net.httpProxyHost, net.httpProxyPort, enableChallengeUi = true)
+                    imageClient = buildClient(net.httpProxyHost, net.httpProxyPort, enableChallengeUi = false)
+                    cachedNetKey = key
                 }
             }
         }
+    }
+
+    fun okHttpClient(): OkHttpClient {
+        ensureClientsUpToDate()
         return client
     }
 
-    private fun buildClient(proxyHost: String, proxyPort: Int): OkHttpClient {
+    /**
+     * 图片/媒体专用 OkHttpClient：共享同一份 CookieJar、直连 DoH/Hosts 与 UA，
+     * 但不挂载交互式 CloudflareActivity 拦截器，彻底根治并发图片请求互相覆盖回调导致转圈卡死的问题。
+     */
+    fun imageOkHttpClient(): OkHttpClient {
+        ensureClientsUpToDate()
+        return imageClient
+    }
+
+    private fun buildClient(
+        proxyHost: String,
+        proxyPort: Int,
+        enableChallengeUi: Boolean,
+    ): OkHttpClient {
         val builder = OkHttpClient.Builder()
+            .dns(directDns)
             .cookieJar(cookieJar)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(true)
             .addInterceptor(userAgentAndRefererInterceptor)
-            .addInterceptor(cloudflareInterceptor)
+
+        if (enableChallengeUi) {
+            builder.addInterceptor(cloudflareInterceptor)
+        }
 
         if (proxyHost.isNotBlank() && proxyPort in 1..65535) {
             builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyHost, proxyPort)))
@@ -188,7 +307,7 @@ class HanimeNetwork(
 
     fun mediaHeaders(): Map<String, String> = mapOf(
         "Referer" to currentBaseUrl(),
-        "User-Agent" to HanimeMirrors.USER_AGENT,
+        "User-Agent" to browserUserAgent,
     )
 
     suspend fun fetchHomePage(): Result<HomePageData> = withContext(Dispatchers.IO) {
@@ -522,12 +641,34 @@ class HanimeNetwork(
     }
 
     private fun executeGet(url: String): String {
-        val request = Request.Builder().url(url).get().build()
-        okHttpClient().newCall(request).execute().use { resp: Response ->
-            if (!resp.isSuccessful) {
-                throw IOException("HTTP ${resp.code}: ${resp.message}")
+        fun perform(targetUrl: String): String {
+            val request = Request.Builder().url(targetUrl).get().build()
+            okHttpClient().newCall(request).execute().use { resp: Response ->
+                if (!resp.isSuccessful) {
+                    throw IOException("HTTP ${resp.code}: ${resp.message}")
+                }
+                return resp.body?.string() ?: throw IOException("Empty response body")
             }
-            return resp.body?.string() ?: throw IOException("Empty response body")
+        }
+
+        return try {
+            perform(url)
+        } catch (primaryErr: IOException) {
+            // Hanime1 主域名连接超时/被阻断时，自动无缝故障切换至官方镜像 hanimeone.me
+            val fallbackUrl = when {
+                url.startsWith("https://hanime1.me/") -> url.replaceFirst("https://hanime1.me/", "https://hanimeone.me/")
+                url.startsWith("https://hanimeone.me/") -> url.replaceFirst("https://hanimeone.me/", "https://hanime1.me/")
+                else -> null
+            }
+            if (fallbackUrl != null && !primaryErr.message.orEmpty().startsWith("HTTP 404")) {
+                try {
+                    perform(fallbackUrl)
+                } catch (_: Exception) {
+                    throw primaryErr
+                }
+            } else {
+                throw primaryErr
+            }
         }
     }
 

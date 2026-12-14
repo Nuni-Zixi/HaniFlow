@@ -220,6 +220,7 @@ fun LiquidGlassCapsule(
     backdrop: Backdrop? = LocalBackdrop.current,
     elevated: Boolean = true,
     tint: Color? = null,
+    border: BorderStroke? = null,
     refractionHeight: Dp = 15.dp,
     refractionAmount: Dp = 24.dp,
     blurRadius: Dp = 7.dp,
@@ -231,8 +232,15 @@ fun LiquidGlassCapsule(
     } else {
         Modifier.jellyTouchFeedback(isGlassExpand = true)
     }
+    val borderMod = if (border != null) {
+        Modifier.border(border, CircleShape)
+    } else {
+        Modifier
+    }
     LiquidGlassSurface(
-        modifier = modifier.then(clickMod),
+        modifier = modifier
+            .then(clickMod)
+            .then(borderMod),
         shape = CircleShape,
         backdrop = backdrop,
         elevated = elevated,
@@ -344,8 +352,8 @@ fun LiquidGlassChip(
         modifier = modifier
             .height(42.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.46f }
-            .then(selectedBorder)
-            .jellyClickable(enabled = enabled, isGlassExpand = true, clipShape = CircleShape, onClick = onClick),
+            .jellyClickable(enabled = enabled, isGlassExpand = true, clipShape = CircleShape, onClick = onClick)
+            .then(selectedBorder),
         shape = CircleShape,
         backdrop = backdrop,
         elevated = enabled,
@@ -488,16 +496,16 @@ fun LiquidGlassDialogButton(
         primary -> cs.primary
         else -> cs.onSurface
     }
-    val borderMod = if (primary || destructive) {
-        Modifier.border(1.1.dp, textColor.copy(alpha = 0.45f), CircleShape)
+    val dialogBorder = if (primary || destructive) {
+        BorderStroke(1.1.dp, textColor.copy(alpha = 0.45f))
     } else {
-        Modifier
+        null
     }
 
     LiquidGlassCapsule(
-        modifier = borderMod,
         backdrop = null,
         elevated = false,
+        border = dialogBorder,
         onClick = onClick,
     ) {
         Text(

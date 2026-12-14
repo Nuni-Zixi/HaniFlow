@@ -37,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +76,8 @@ import com.haniglass.app.BuildConfig
 import com.haniglass.app.HaniGlassApp
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
+import com.haniglass.app.data.DirectConnectDns
+import com.haniglass.app.data.DirectConnectMode
 import com.haniglass.app.data.HanimeMirrors
 import com.haniglass.app.data.SiteSource
 import com.haniglass.app.player.Anime4KPluginManager
@@ -147,6 +150,9 @@ fun SettingsScreen(
     var previewShaderNode by remember { mutableStateOf<ShaderPluginNode?>(null) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showCookieDialog by remember { mutableStateOf(false) }
+    var showDirectHostDialog by remember { mutableStateOf(false) }
+    var directHostInput by remember { mutableStateOf(networkSettings.preferredCfIp) }
+    var probingDirectIp by remember { mutableStateOf(false) }
     var pendingConfirm by remember { mutableStateOf<PendingSettingConfirm?>(null) }
     var cookieInput by remember { mutableStateOf("") }
     var cacheBytes by remember { mutableLongStateOf(app.computeCacheBytes()) }
@@ -1002,6 +1008,124 @@ fun SettingsScreen(
                                     onCheckedChange = { v -> prefs.updateNetworkSettings { it.copy(useBackupCdn = v) } },
                                 )
 
+                                // 中国大陆直连加速（加密 DoH + 内置优选 Cloudflare Host/公益 CDN）
+                                val directModes = listOf(
+                                    DirectConnectMode.AUTO.id to stringResource(R.string.direct_mode_auto),
+                                    DirectConnectMode.FORCE_HOSTS.id to stringResource(R.string.direct_mode_force_hosts),
+                                    DirectConnectMode.DOH_ONLY.id to stringResource(R.string.direct_mode_doh_only),
+                                    DirectConnectMode.SYSTEM.id to stringResource(R.string.direct_mode_system),
+                                )
+                                LiquidGlassDropdownRow(
+                                    title = stringResource(R.string.settings_direct_connect),
+                                    subtitle = stringResource(
+                                        R.string.settings_direct_connect_desc,
+                                        networkSettings.preferredCfIp.ifBlank { stringResource(R.string.direct_ip_auto) },
+                                    ),
+                                    selectedLabel = directModes.firstOrNull { it.first == networkSettings.directConnectMode }?.second
+                                        ?: directModes.first().second,
+                                    options = directModes,
+                                    onSelect = { modeId ->
+                                        prefs.updateNetworkSettings { it.copy(directConnectMode = modeId) }
+                                        app.network.directDns.clearCache()
+                                        app.pageCache.clearAll()
+                                    },
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    LiquidGlassCapsule(
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            if (probingDirectIp) return@LiquidGlassCapsule
+                                            probingDirectIp = true
+                                            scope.launch {
+                                                val best = app.network.directDns.findFastestDirectIp()
+                                                probingDirectIp = false
+                                                if (best != null) {
+                                                    prefs.updateNetworkSettings {
+                                                        it.copy(
+                                                            preferredCfIp = best.ip,
+                                                            directConnectMode = DirectConnectMode.FORCE_HOSTS.id,
+                                                        )
+                                                    }
+                                                    app.network.directDns.clearCache()
+                                                    app.pageCache.clearAll()
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.toast_direct_probe_ok, best.ip, best.latencyMs),
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                } else {
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.toast_direct_probe_fail),
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                }
+                                            }
+                                        },
+                                        backdrop = null,
+                                        elevated = false,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 46.dp)
+                                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (probingDirectIp) {
+                                                CircularProgressIndicator(
+                                                    color = cs.primary,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = GlassIcons.Sparkles,
+                                                    contentDescription = null,
+                                                    tint = cs.primary,
+                                                    modifier = Modifier.size(17.dp),
+                                                )
+                                            }
+                                            Spacer(Modifier.width(7.dp))
+                                            Text(
+                                                text = stringResource(
+                                                    if (probingDirectIp) R.string.settings_direct_probing else R.string.settings_direct_probe_btn,
+                                                ),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = cs.primary,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+
+                                    LiquidGlassCapsule(
+                                        onClick = {
+                                            directHostInput = networkSettings.preferredCfIp
+                                            showDirectHostDialog = true
+                                        },
+                                        backdrop = null,
+                                        elevated = false,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 46.dp)
+                                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.settings_direct_custom_btn),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = cs.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+
                                 LiquidGlassCapsule(
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
@@ -1253,6 +1377,89 @@ fun SettingsScreen(
                     onClick = {
                         item.onConfirm()
                         pendingConfirm = null
+                    },
+                )
+            },
+        )
+    }
+
+    // 自定义优选直连 IP / 公益 CDN Host 液态玻璃弹窗
+    if (showDirectHostDialog) {
+        val quickPresets = listOf(
+            "" to stringResource(R.string.direct_ip_auto),
+            "104.16.132.229" to "104.16.132.229",
+            "162.159.135.42" to "162.159.135.42",
+            "visa.cn" to "visa.cn",
+            "icook.hk" to "icook.hk",
+        )
+        LiquidGlassDialog(
+            onDismissRequest = { showDirectHostDialog = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.direct_host_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.direct_host_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        quickPresets.forEach { (value, label) ->
+                            LiquidGlassChip(
+                                text = label,
+                                selected = directHostInput.trim() == value,
+                                backdrop = null,
+                                onClick = { directHostInput = value },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = directHostInput,
+                        onValueChange = { directHostInput = it },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.direct_host_dialog_hint)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            dismissButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { showDirectHostDialog = false },
+                )
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_save),
+                    primary = true,
+                    onClick = {
+                        val cleaned = directHostInput.trim()
+                        prefs.updateNetworkSettings {
+                            it.copy(
+                                preferredCfIp = cleaned,
+                                directConnectMode = if (cleaned.isNotBlank()) DirectConnectMode.FORCE_HOSTS.id else it.directConnectMode,
+                            )
+                        }
+                        app.network.directDns.clearCache()
+                        app.pageCache.clearAll()
+                        showDirectHostDialog = false
+                        Toast.makeText(
+                            context,
+                            context.getString(
+                                R.string.toast_direct_host_saved,
+                                cleaned.ifBlank { context.getString(R.string.direct_ip_auto) },
+                            ),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                 )
             },
@@ -1610,6 +1817,9 @@ private fun CustomMonetPalettePanel(
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
+                                .jellyClickable(isGlassExpand = true, clipShape = CircleShape) {
+                                    onSelectColor(preset.colorLong)
+                                }
                                 .clip(CircleShape)
                                 .background(Color(preset.colorLong.toInt()))
                                 .then(
@@ -1618,10 +1828,7 @@ private fun CustomMonetPalettePanel(
                                     } else {
                                         Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                     },
-                                )
-                                .jellyClickable(isGlassExpand = true) {
-                                    onSelectColor(preset.colorLong)
-                                },
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (isSelected) {

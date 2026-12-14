@@ -88,10 +88,10 @@ class VideoDownloader(
                 val req = Request.Builder()
                     .url(stream.url)
                     .header("Referer", network.currentBaseUrl())
-                    .header("User-Agent", HanimeMirrors.USER_AGENT)
+                    .header("User-Agent", network.browserUserAgent)
                     .build()
 
-                network.okHttpClient().newCall(req).execute().use { resp ->
+                network.imageOkHttpClient().newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
                     val body = resp.body ?: error("Empty stream")
                     val total = body.contentLength()
@@ -399,10 +399,20 @@ class VideoDownloader(
         updateRecord(id) { it.copy(status = DownloadStatus.CANCELED) }
     }
 
-    fun deleteRecord(record: DownloadRecord) {
-        activeJobs.remove(record.id)?.cancel()
-        deleteUriQuietly(record.savedUri)
-        val next = _downloads.value.filterNot { it.id == record.id }
+    fun deleteRecord(record: DownloadRecord, deleteLocalFile: Boolean = true) {
+        deleteRecords(listOf(record), deleteLocalFile = deleteLocalFile)
+    }
+
+    fun deleteRecords(records: Collection<DownloadRecord>, deleteLocalFile: Boolean = true) {
+        if (records.isEmpty()) return
+        val idsToRemove = records.mapTo(HashSet()) { it.id }
+        records.forEach { record ->
+            activeJobs.remove(record.id)?.cancel()
+            if (deleteLocalFile && record.savedUri.isNotBlank()) {
+                deleteUriQuietly(record.savedUri)
+            }
+        }
+        val next = _downloads.value.filterNot { it.id in idsToRemove }
         _downloads.value = next
         persistRecords(next)
     }
@@ -421,9 +431,9 @@ class VideoDownloader(
         val req = Request.Builder()
             .url(url)
             .header("Referer", refererUrl)
-            .header("User-Agent", HanimeMirrors.USER_AGENT)
+            .header("User-Agent", network.browserUserAgent)
             .build()
-        network.okHttpClient().newCall(req).execute().use { resp ->
+        network.imageOkHttpClient().newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
             return resp.body?.bytes() ?: error("Empty image body")
         }

@@ -13,8 +13,8 @@ import org.json.JSONObject
 object HanimeMirrors {
     val HANIME1_URLS = listOf(
         "https://hanime1.me/",
-        "https://hanime1.com/",
         "https://hanimeone.me/",
+        "https://hanime1.com/",
     )
     val URLS = HANIME1_URLS + listOf(
         SiteSource.JAVCHU.defaultBaseUrl,
@@ -58,6 +58,8 @@ data class NetworkSettings(
     val baseUrl: String = HanimeMirrors.HANIME1_URLS.first(),
     val hanimeMirrorUrl: String = HanimeMirrors.HANIME1_URLS.first(),
     val useBackupCdn: Boolean = false,
+    val directConnectMode: String = DirectConnectMode.AUTO.id,
+    val preferredCfIp: String = "",
     val cloudflareCookie: String = "",
     val loginCookie: String = "",
     val httpProxyHost: String = "",
@@ -289,6 +291,9 @@ class AppPrefs(context: Context) {
             baseUrl = getSiteBaseUrl(site),
             hanimeMirrorUrl = mirror,
             useBackupCdn = sp.getBoolean("net_backup_cdn", false),
+            directConnectMode = sp.getString("net_direct_mode", DirectConnectMode.AUTO.id)
+                ?: DirectConnectMode.AUTO.id,
+            preferredCfIp = sp.getString("net_preferred_cf_ip", "") ?: "",
             cloudflareCookie = getSiteCfCookie(site),
             loginCookie = getSiteLoginCookie(site),
             httpProxyHost = sp.getString("net_proxy_host", "") ?: "",
@@ -302,6 +307,8 @@ class AppPrefs(context: Context) {
         _networkSettings.value = next
         val ed = sp.edit()
             .putBoolean("net_backup_cdn", next.useBackupCdn)
+            .putString("net_direct_mode", next.directConnectMode)
+            .putString("net_preferred_cf_ip", next.preferredCfIp)
             .putString("site_${site.id}_cf_cookie", next.cloudflareCookie)
             .putString("site_${site.id}_login_cookie", next.loginCookie)
             .putString("net_proxy_host", next.httpProxyHost)

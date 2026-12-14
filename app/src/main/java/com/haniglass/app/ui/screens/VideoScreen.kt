@@ -932,12 +932,12 @@ fun VideoScreen(
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(14.dp))
-                                                        .background(cs.surfaceVariant.copy(alpha = 0.42f))
                                                         .jellyClickable(
                                                             isGlassExpand = false,
                                                             clipShape = RoundedCornerShape(14.dp),
                                                         ) { descExpanded = !descExpanded }
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(cs.surfaceVariant.copy(alpha = 0.42f))
                                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                                 ) {
                                                     Text(

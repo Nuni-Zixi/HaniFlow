@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.haniglass.app.HaniGlassApp
 import com.haniglass.app.R
-import com.haniglass.app.data.HanimeMirrors
 import com.haniglass.app.data.SiteSource
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.HaniGlassTheme
@@ -50,11 +49,13 @@ import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.util.LocaleHelper
+import org.json.JSONTokener
 
 /**
  * 统一 Cloudflare / WAF 安全验证页：
- * - 校验通过后自动同步 Cookie 至对应站点、弹出成功提示并自动返回软件原页面；
- * - 验证失败或网络/HTTP/SSL 报错时弹出 Toast 明确告知失败原因与错误详情。
+ * - 保持系统原生 WebView User-Agent（与 OkHttp/Coil/MPV 100% 一致，防止 cf_clearance 因 UA 不匹配失效）；
+ * - 仅在页面彻底离开验证页并加载出真实内容后，才同步全量 Cookie + 验证后页面 HTML 回传 App 并自动返回；
+ * - 验证失败或网络/HTTP/SSL 报错时弹出 Toast 明确告知失败原因。
  */
 class CloudflareActivity : ComponentActivity() {
 
@@ -63,11 +64,12 @@ class CloudflareActivity : ComponentActivity() {
         const val EXTRA_SITE_ID = "extra_site_id"
 
         @Volatile
-        var onVerificationDone: ((cookie: String?, errorReason: String?) -> Unit)? = null
+        var onVerificationDone: ((cookie: String?, verifiedHtml: String?, errorReason: String?) -> Unit)? = null
     }
 
     private val progressState = mutableIntStateOf(0)
     private var completed = false
+    private var checkingDom = false
     private var lastErrorReason: String? = null
     private lateinit var targetSite: SiteSource
 
@@ -117,6 +119,7 @@ class CloudflareActivity : ComponentActivity() {
                                         onClick = {
                                             finishWithResult(
                                                 cookie = null,
+                                                verifiedHtml = null,
                                                 errorReason = lastErrorReason ?: getString(R.string.toast_cf_canceled),
                                             )
                                         },
@@ -169,7 +172,8 @@ class CloudflareActivity : ComponentActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                userAgentString = HanimeMirrors.USER_AGENT
+                // 使用与 HanimeNetwork 完全一致的系统原生 WebView UA，避免 Sec-CH-UA 冲突导致 cf_clearance 失效
+                userAgentString = app.network.browserUserAgent
             }
             val cookieManager = CookieManager.getInstance().apply {
                 setAcceptCookie(true)
@@ -232,21 +236,59 @@ class CloudflareActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                     super.onPageFinished(view, loadedUrl)
-                    checkVerificationPassed(app, view, cookieManager, loadedUrl ?: url)
+                    view?.postDelayed({
+                        checkVerificationPassed(app, view, cookieManager, loadedUrl ?: url)
+                    }, 550)
                 }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progressState.intValue = newProgress
-                    if (newProgress >= 90 && !completed) {
+                    if (newProgress == 100 && !completed) {
                         view?.postDelayed({
                             checkVerificationPassed(app, view, cookieManager, view.url ?: url)
-                        }, 700)
+                        }, 800)
                     }
                 }
             }
             loadUrl(url)
         }
+    }
+
+    private fun collectMergedCookies(cookieManager: CookieManager, currentUrl: String, baseUrl: String): String {
+        val merged = LinkedHashMap<String, String>()
+        val urls = listOf(
+            baseUrl,
+            baseUrl.replace("://www.", "://"),
+            currentUrl,
+        ).distinct()
+        urls.forEach { u ->
+            cookieManager.getCookie(u)
+                ?.split(";")
+                ?.forEach { pair ->
+                    val trimmed = pair.trim()
+                    val eq = trimmed.indexOf('=')
+                    if (eq > 0) {
+                        merged[trimmed.substring(0, eq).trim()] = trimmed.substring(eq + 1).trim()
+                    }
+                }
+        }
+        return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    private fun isChallengeTitle(title: String): Boolean {
+        val t = title.trim()
+        if (t.isBlank()) return true
+        return t.contains("Just a moment", ignoreCase = true) ||
+            t.contains("Attention Required", ignoreCase = true) ||
+            t.contains("Checking your browser", ignoreCase = true) ||
+            t.contains("One more step", ignoreCase = true) ||
+            t.contains("Cloudflare", ignoreCase = true) ||
+            t.contains("DDoS-Guard", ignoreCase = true) ||
+            t.contains("安全防御", ignoreCase = true) ||
+            t.contains("工作量验证", ignoreCase = true) ||
+            t.contains("请稍候", ignoreCase = true) ||
+            t.contains("验证", ignoreCase = true)
     }
 
     private fun checkVerificationPassed(
@@ -255,29 +297,48 @@ class CloudflareActivity : ComponentActivity() {
         cookieManager: CookieManager,
         currentUrl: String,
     ) {
-        if (completed) return
+        if (completed || checkingDom || view == null) return
+        val pageTitle = view.title.orEmpty()
+        if (isChallengeTitle(pageTitle)) return
+
         val baseUrl = app.prefs.getSiteBaseUrl(targetSite)
-        val cookies = cookieManager.getCookie(currentUrl)
-            ?.takeIf { it.isNotBlank() }
-            ?: cookieManager.getCookie(baseUrl).orEmpty()
-        val pageTitle = view?.title.orEmpty()
-        val isChallengeTitle = pageTitle.contains("Just a moment", ignoreCase = true) ||
-            pageTitle.contains("安全防御", ignoreCase = true) ||
-            pageTitle.contains("验证", ignoreCase = true) ||
-            pageTitle.contains("Cloudflare", ignoreCase = true)
+        val cookies = collectMergedCookies(cookieManager, currentUrl, baseUrl)
+        val hasClearance = cookies.contains("cf_clearance=") || cookies.contains("_chg_waf_pow=")
 
-        val passed = cookies.contains("cf_clearance") ||
-            cookies.contains("_chg_waf_pow") ||
-            (cookies.isNotBlank() && !isChallengeTitle && pageTitle.isNotBlank())
+        checkingDom = true
+        view.evaluateJavascript("(function(){return document.documentElement ? document.documentElement.outerHTML : '';})()") { rawJson ->
+            checkingDom = false
+            if (completed) return@evaluateJavascript
+            val html = runCatching {
+                val parsed = JSONTokener(rawJson).nextValue()
+                parsed as? String ?: ""
+            }.getOrDefault("")
 
-        if (passed) {
-            cookieManager.flush()
-            app.prefs.setSiteCfCookie(targetSite, cookies)
-            finishWithResult(cookie = cookies, errorReason = null)
+            val stillChallengeDom = html.contains("__cdnlah_pow_config", ignoreCase = true) ||
+                html.contains("cf_chl_opt", ignoreCase = true) ||
+                html.contains("challenge-platform", ignoreCase = true) ||
+                html.contains("turnstile/v0", ignoreCase = true)
+
+            if (stillChallengeDom) return@evaluateJavascript
+
+            // 确认验证页已跳转至真实目标页（带有有效 clearance Cookie 或真实业务页面 HTML）
+            val realPageLoaded = hasClearance || (html.length > 2500 && currentUrl.contains(targetSite.displayHost, ignoreCase = true))
+            if (realPageLoaded) {
+                cookieManager.flush()
+                if (cookies.isNotBlank()) {
+                    app.prefs.setSiteCfCookie(targetSite, cookies)
+                }
+                app.network.onCookiesUpdated(targetSite)
+                finishWithResult(
+                    cookie = cookies.ifBlank { "verified=1" },
+                    verifiedHtml = html.takeIf { it.length > 1000 },
+                    errorReason = null,
+                )
+            }
         }
     }
 
-    private fun finishWithResult(cookie: String?, errorReason: String?) {
+    private fun finishWithResult(cookie: String?, verifiedHtml: String?, errorReason: String?) {
         if (completed) return
         completed = true
         if (!cookie.isNullOrBlank()) {
@@ -287,7 +348,7 @@ class CloudflareActivity : ComponentActivity() {
         }
         val callback = onVerificationDone
         onVerificationDone = null
-        callback?.invoke(cookie, errorReason)
+        callback?.invoke(cookie, verifiedHtml, errorReason)
         finish()
     }
 
@@ -295,7 +356,7 @@ class CloudflareActivity : ComponentActivity() {
         if (!completed) {
             val callback = onVerificationDone
             onVerificationDone = null
-            callback?.invoke(null, lastErrorReason ?: getString(R.string.toast_cf_canceled))
+            callback?.invoke(null, null, lastErrorReason ?: getString(R.string.toast_cf_canceled))
         }
         super.onDestroy()
     }

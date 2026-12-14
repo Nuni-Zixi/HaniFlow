@@ -358,4 +358,35 @@
     <string name="comic_prev_page">上一页</string>
     <string name="comic_next_page">下一页</string>
     <string name="comic_reader_gesture_hint">双指/双击缩放 · 点击左右边缘翻页</string>
+
+    <!-- v3.2.0 中国大陆直连加速、下载批量删除提醒与果冻描边贴合 -->
+    <string name="action_save">保存</string>
+    <string name="direct_mode_auto">自动智能直连（DoH + 内置优选）</string>
+    <string name="direct_mode_force_hosts">强制内置优选 Host / 公益 CDN</string>
+    <string name="direct_mode_doh_only">仅加密 DoH 防污染</string>
+    <string name="direct_mode_system">系统默认网络</string>
+    <string name="settings_direct_connect">大陆直连加速（DoH / 优选 Host）</string>
+    <string name="settings_direct_connect_desc">无 VPN 防污染直连加速 · 当前节点：%1$s</string>
+    <string name="direct_ip_auto">自动优选</string>
+    <string name="settings_direct_probe_btn">一键测速优选节点</string>
+    <string name="settings_direct_probing">正在测速优选…</string>
+    <string name="settings_direct_custom_btn">自定义 Host/IP</string>
+    <string name="toast_direct_probe_ok">已自动优选最低延迟直连节点：%1$s（%2$dms）</string>
+    <string name="toast_direct_probe_fail">暂未测到可用直连节点，请检查网络环境</string>
+    <string name="direct_host_dialog_title">自定义优选 IP / 公益 CDN Host</string>
+    <string name="direct_host_dialog_desc">可选择内置 Cloudflare 优选边缘 IP 或公开公益 CDN 域名，在无法打开 VPN 时尝试直连各站点；留空则恢复自动。</string>
+    <string name="direct_host_dialog_hint">留空为自动优选，或输入优选 IP / 域名</string>
+    <string name="toast_direct_host_saved">已切换直连节点：%1$s</string>
+
+    <string name="downloads_select_all">全选</string>
+    <string name="downloads_deselect_all">取消全选</string>
+    <string name="downloads_delete_records">删除记录</string>
+    <string name="downloads_delete_selected_fmt">删除记录 (%1$d)</string>
+    <string name="downloads_delete_confirm_title">删除确认</string>
+    <string name="downloads_delete_single_msg">确定要删除「%1$s」的下载记录吗？</string>
+    <string name="downloads_delete_batch_msg">确定要批量删除选中的 %1$d 条下载记录吗？</string>
+    <string name="downloads_delete_local_files">同时删除本地文件</string>
+    <string name="downloads_delete_local_files_on">勾选后将一并清除已保存到本地的视频 / 图片 / PDF / ZIP 文件</string>
+    <string name="downloads_delete_local_files_off">仅清除软件内下载记录，保留本地已下载文件</string>
+    <string name="downloads_deleted_toast">已删除 %1$d 条下载记录</string>
 </resources>

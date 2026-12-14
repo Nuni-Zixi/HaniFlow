@@ -1,9 +1,11 @@
 package com.haniglass.app.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +85,7 @@ import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -130,6 +133,9 @@ fun LibraryScreen(
     var showCookieDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var cookieInput by remember { mutableStateOf("") }
+    var selectedDownloadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingDeleteDownloads by remember { mutableStateOf<List<DownloadRecord>>(emptyList()) }
+    var deleteLocalFilesChecked by remember { mutableStateOf(true) }
 
     var onlineVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var onlinePlaylists by remember { mutableStateOf<List<UserPlaylist>>(emptyList()) }
@@ -328,27 +334,115 @@ fun LibraryScreen(
                     if (downloads.isEmpty()) {
                         EmptyHintBox(stringResource(R.string.library_downloads_empty))
                     } else {
+                        val validIds = remember(downloads) { downloads.map { it.id }.toSet() }
+                        val activeSelectedIds = remember(selectedDownloadIds, validIds) {
+                            selectedDownloadIds.intersect(validIds)
+                        }
+                        val allSelected = activeSelectedIds.size == downloads.size && downloads.isNotEmpty()
+
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 168.dp, bottom = 118.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            // 批量管理栏：全选按钮 + 紧邻其旁的删除记录按钮
+                            item(key = "downloads_batch_bar") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    LiquidGlassChip(
+                                        text = if (allSelected) {
+                                            stringResource(R.string.downloads_deselect_all)
+                                        } else {
+                                            stringResource(R.string.downloads_select_all)
+                                        },
+                                        selected = allSelected,
+                                        leadingIcon = GlassIcons.Check,
+                                        backdrop = null,
+                                        onClick = {
+                                            selectedDownloadIds = if (allSelected) emptySet() else validIds
+                                        },
+                                    )
+                                    val deleteBtnLabel = if (activeSelectedIds.isNotEmpty()) {
+                                        stringResource(R.string.downloads_delete_selected_fmt, activeSelectedIds.size)
+                                    } else {
+                                        stringResource(R.string.downloads_delete_records)
+                                    }
+                                    LiquidGlassChip(
+                                        text = deleteBtnLabel,
+                                        selected = activeSelectedIds.isNotEmpty(),
+                                        leadingIcon = GlassIcons.Delete,
+                                        backdrop = null,
+                                        onClick = {
+                                            val targets = if (activeSelectedIds.isNotEmpty()) {
+                                                downloads.filter { it.id in activeSelectedIds }
+                                            } else {
+                                                downloads
+                                            }
+                                            if (targets.isNotEmpty()) {
+                                                deleteLocalFilesChecked = true
+                                                pendingDeleteDownloads = targets
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+
                             items(downloads, key = { it.id }) { rec ->
+                                val isChecked = rec.id in activeSelectedIds
                                 LiquidGlassCard(
                                     modifier = Modifier.fillMaxWidth(),
-                                    onClick = if (rec.status == DownloadStatus.COMPLETED && rec.savedUri.isNotBlank()) {
-                                        { onPlayLocalDownload(rec) }
-                                    } else {
-                                        null
+                                    onClick = {
+                                        if (activeSelectedIds.isNotEmpty()) {
+                                            selectedDownloadIds = if (isChecked) {
+                                                activeSelectedIds - rec.id
+                                            } else {
+                                                activeSelectedIds + rec.id
+                                            }
+                                        } else if (rec.status == DownloadStatus.COMPLETED && rec.savedUri.isNotBlank()) {
+                                            onPlayLocalDownload(rec)
+                                        }
                                     },
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
+                                        // 勾选圆环（果冻缩放作用于边框与底色整体，贴合无分离）
                                         Box(
                                             modifier = Modifier
-                                                .width(116.dp)
+                                                .size(26.dp)
+                                                .jellyClickable(isGlassExpand = true, clipShape = CircleShape) {
+                                                    selectedDownloadIds = if (isChecked) {
+                                                        activeSelectedIds - rec.id
+                                                    } else {
+                                                        activeSelectedIds + rec.id
+                                                    }
+                                                }
+                                                .clip(CircleShape)
+                                                .background(if (isChecked) cs.primary else Color.Transparent)
+                                                .border(
+                                                    width = 1.6.dp,
+                                                    color = if (isChecked) cs.primary else cs.outline.copy(alpha = 0.65f),
+                                                    shape = CircleShape,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (isChecked) {
+                                                Icon(
+                                                    imageVector = GlassIcons.Check,
+                                                    contentDescription = null,
+                                                    tint = cs.onPrimary,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .width(104.dp)
                                                 .aspectRatio(16f / 10f)
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .background(cs.surfaceVariant),
@@ -370,7 +464,7 @@ fun LibraryScreen(
                                                 Text(rec.quality, style = MaterialTheme.typography.labelSmall, color = Color.White)
                                             }
                                         }
-                                        Spacer(Modifier.width(12.dp))
+                                        Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = rec.title,
@@ -411,7 +505,8 @@ fun LibraryScreen(
                                                 if (rec.status == DownloadStatus.RUNNING) {
                                                     downloader.cancelDownload(rec.id)
                                                 } else {
-                                                    downloader.deleteRecord(rec)
+                                                    deleteLocalFilesChecked = true
+                                                    pendingDeleteDownloads = listOf(rec)
                                                 }
                                             },
                                         )
@@ -1002,6 +1097,120 @@ fun LibraryScreen(
                 LiquidGlassDialogButton(
                     text = stringResource(R.string.action_cancel),
                     onClick = { showCookieDialog = false },
+                )
+            },
+        )
+    }
+
+    // 下载删除二次确认液态玻璃弹窗（支持单条/批量删除，并提供“同时删除本地文件”勾选项）
+    if (pendingDeleteDownloads.isNotEmpty()) {
+        val targets = pendingDeleteDownloads
+        val singleItem = targets.singleOrNull()
+        LiquidGlassDialog(
+            onDismissRequest = { pendingDeleteDownloads = emptyList() },
+            title = {
+                Text(
+                    text = stringResource(R.string.downloads_delete_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (singleItem != null) {
+                            stringResource(R.string.downloads_delete_single_msg, singleItem.title)
+                        } else {
+                            stringResource(R.string.downloads_delete_batch_msg, targets.size)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                    )
+
+                    val optShape = RoundedCornerShape(16.dp)
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .jellyClickable(isGlassExpand = false, clipShape = optShape) {
+                                deleteLocalFilesChecked = !deleteLocalFilesChecked
+                            },
+                        shape = optShape,
+                        backdrop = null,
+                        elevated = false,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(if (deleteLocalFilesChecked) cs.error else Color.Transparent)
+                                    .border(
+                                        width = 1.6.dp,
+                                        color = if (deleteLocalFilesChecked) cs.error else cs.outline.copy(alpha = 0.7f),
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (deleteLocalFilesChecked) {
+                                    Icon(
+                                        imageVector = GlassIcons.Check,
+                                        contentDescription = null,
+                                        tint = cs.onError,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.downloads_delete_local_files),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (deleteLocalFilesChecked) cs.error else cs.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (deleteLocalFilesChecked) {
+                                            R.string.downloads_delete_local_files_on
+                                        } else {
+                                            R.string.downloads_delete_local_files_off
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { pendingDeleteDownloads = emptyList() },
+                )
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_delete),
+                    destructive = true,
+                    onClick = {
+                        val removeIds = targets.map { it.id }.toSet()
+                        downloader.deleteRecords(targets, deleteLocalFile = deleteLocalFilesChecked)
+                        selectedDownloadIds = selectedDownloadIds - removeIds
+                        pendingDeleteDownloads = emptyList()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.downloads_deleted_toast, targets.size),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
                 )
             },
         )

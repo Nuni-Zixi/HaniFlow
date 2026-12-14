@@ -359,4 +359,35 @@
     <string name="comic_prev_page">Previous page</string>
     <string name="comic_next_page">Next page</string>
     <string name="comic_reader_gesture_hint">Pinch / double-tap zoom · Tap edges to flip</string>
+
+    <!-- v3.2.0 China Direct DoH/CDN Hosts, Batch Download Delete & Jelly Border Fix -->
+    <string name="action_save">Save</string>
+    <string name="direct_mode_auto">Auto Direct (DoH + Built-in Hosts)</string>
+    <string name="direct_mode_force_hosts">Force Built-in Hosts / CDN</string>
+    <string name="direct_mode_doh_only">Encrypted DoH Only</string>
+    <string name="direct_mode_system">System Default</string>
+    <string name="settings_direct_connect">Direct Connect &amp; Anti-Poisoning</string>
+    <string name="settings_direct_connect_desc">Built-in DoH + Cloudflare edge Hosts · Node: %1$s</string>
+    <string name="direct_ip_auto">Auto</string>
+    <string name="settings_direct_probe_btn">Speedtest Fastest Node</string>
+    <string name="settings_direct_probing">Testing nodes…</string>
+    <string name="settings_direct_custom_btn">Custom Host/IP</string>
+    <string name="toast_direct_probe_ok">Fastest direct node selected: %1$s (%2$dms)</string>
+    <string name="toast_direct_probe_fail">No reachable direct edge IP found, check network</string>
+    <string name="direct_host_dialog_title">Preferred Direct IP / Public CDN</string>
+    <string name="direct_host_dialog_desc">Choose a built-in Cloudflare preferred edge IP or public CDN CNAME for direct access without VPN, or enter your own IP/domain.</string>
+    <string name="direct_host_dialog_hint">Leave blank for Auto, or enter IP / domain</string>
+    <string name="toast_direct_host_saved">Direct node updated: %1$s</string>
+
+    <string name="downloads_select_all">Select All</string>
+    <string name="downloads_deselect_all">Deselect All</string>
+    <string name="downloads_delete_records">Delete Records</string>
+    <string name="downloads_delete_selected_fmt">Delete Records (%1$d)</string>
+    <string name="downloads_delete_confirm_title">Confirm Delete</string>
+    <string name="downloads_delete_single_msg">Remove download record \"%1$s\"?</string>
+    <string name="downloads_delete_batch_msg">Remove %1$d selected download records?</string>
+    <string name="downloads_delete_local_files">Also delete local file(s)</string>
+    <string name="downloads_delete_local_files_on">Downloaded video / PDF / ZIP / image files will also be removed from storage</string>
+    <string name="downloads_delete_local_files_off">Keep downloaded local files on device, remove list records only</string>
+    <string name="downloads_deleted_toast">Deleted %1$d download record(s)</string>
 </resources>

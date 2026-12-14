@@ -358,4 +358,35 @@
     <string name="comic_prev_page">前のページ</string>
     <string name="comic_next_page">次のページ</string>
     <string name="comic_reader_gesture_hint">ピンチ/ダブルタップ拡大 · 左右端タップでページ送り</string>
+
+    <!-- v3.2.0 直接接続 DoH/CDN・一括削除確認・ジェリー枠線修正 -->
+    <string name="action_save">保存</string>
+    <string name="direct_mode_auto">自動直接接続（DoH + 内蔵 Hosts）</string>
+    <string name="direct_mode_force_hosts">内蔵最適化 Host / CDN を強制</string>
+    <string name="direct_mode_doh_only">暗号化 DoH のみ</string>
+    <string name="direct_mode_system">システム既定</string>
+    <string name="settings_direct_connect">直接接続・DNS 保護（DoH / Hosts）</string>
+    <string name="settings_direct_connect_desc">VPN なし直接接続支援 · 現在のノード：%1$s</string>
+    <string name="direct_ip_auto">自動</string>
+    <string name="settings_direct_probe_btn">最速ノードを自動測定</string>
+    <string name="settings_direct_probing">ノード測定中…</string>
+    <string name="settings_direct_custom_btn">カスタム Host/IP</string>
+    <string name="toast_direct_probe_ok">最速直接ノードを設定しました：%1$s（%2$dms）</string>
+    <string name="toast_direct_probe_fail">接続可能な直接ノードが見つかりませんでした</string>
+    <string name="direct_host_dialog_title">優先 IP / パブリック CDN 設定</string>
+    <string name="direct_host_dialog_desc">内蔵 Cloudflare 最適化 IP または CDN ホストを選択するか、任意の IP/ドメインを入力できます。</string>
+    <string name="direct_host_dialog_hint">空欄で自動、または IP / ドメインを入力</string>
+    <string name="toast_direct_host_saved">直接ノードを保存しました：%1$s</string>
+
+    <string name="downloads_select_all">すべて選択</string>
+    <string name="downloads_deselect_all">選択解除</string>
+    <string name="downloads_delete_records">履歴を削除</string>
+    <string name="downloads_delete_selected_fmt">履歴を削除 (%1$d)</string>
+    <string name="downloads_delete_confirm_title">削除の確認</string>
+    <string name="downloads_delete_single_msg">「%1$s」のダウンロード履歴を削除しますか？</string>
+    <string name="downloads_delete_batch_msg">選択した %1$d 件のダウンロード履歴を削除しますか？</string>
+    <string name="downloads_delete_local_files">ローカルファイルも同時に削除</string>
+    <string name="downloads_delete_local_files_on">保存済みの動画・画像・PDF・ZIP ファイルも端末から削除されます</string>
+    <string name="downloads_delete_local_files_off">アプリ内の履歴のみ削除し、保存済みファイルは残します</string>
+    <string name="downloads_deleted_toast">%1$d 件のダウンロード履歴を削除しました</string>
 </resources>

@@ -358,4 +358,35 @@
     <string name="comic_prev_page">上一頁</string>
     <string name="comic_next_page">下一頁</string>
     <string name="comic_reader_gesture_hint">雙指/雙擊縮放 · 點擊左右邊緣翻頁</string>
+
+    <!-- v3.2.0 直連加速、下載批次刪除提醒與果凍描邊貼合 -->
+    <string name="action_save">儲存</string>
+    <string name="direct_mode_auto">自動智慧直連（DoH + 內建優選）</string>
+    <string name="direct_mode_force_hosts">強制內建優選 Host / 公益 CDN</string>
+    <string name="direct_mode_doh_only">僅加密 DoH 防汙染</string>
+    <string name="direct_mode_system">系統預設網路</string>
+    <string name="settings_direct_connect">直連加速（DoH / 優選 Host）</string>
+    <string name="settings_direct_connect_desc">無 VPN 防汙染直連加速 · 當前節點：%1$s</string>
+    <string name="direct_ip_auto">自動優選</string>
+    <string name="settings_direct_probe_btn">一鍵測速優選節點</string>
+    <string name="settings_direct_probing">正在測速優選…</string>
+    <string name="settings_direct_custom_btn">自訂 Host/IP</string>
+    <string name="toast_direct_probe_ok">已自動優選最低延遲直連節點：%1$s（%2$dms）</string>
+    <string name="toast_direct_probe_fail">暫未測得可用直連節點，請檢查網路環境</string>
+    <string name="direct_host_dialog_title">自訂優選 IP / 公益 CDN Host</string>
+    <string name="direct_host_dialog_desc">可選擇內建 Cloudflare 優選邊緣 IP 或公開公益 CDN 網域，於無法開啟 VPN 時嘗試直連各站點；留空則恢復自動。</string>
+    <string name="direct_host_dialog_hint">留空為自動優選，或輸入優選 IP / 網域</string>
+    <string name="toast_direct_host_saved">已切換直連節點：%1$s</string>
+
+    <string name="downloads_select_all">全選</string>
+    <string name="downloads_deselect_all">取消全選</string>
+    <string name="downloads_delete_records">刪除紀錄</string>
+    <string name="downloads_delete_selected_fmt">刪除紀錄 (%1$d)</string>
+    <string name="downloads_delete_confirm_title">刪除確認</string>
+    <string name="downloads_delete_single_msg">確定要刪除「%1$s」的下載紀錄嗎？</string>
+    <string name="downloads_delete_batch_msg">確定要批次刪除選取的 %1$d 筆下載紀錄嗎？</string>
+    <string name="downloads_delete_local_files">同時刪除本機檔案</string>
+    <string name="downloads_delete_local_files_on">勾選後將一併清除已儲存至本機的影片 / 圖片 / PDF / ZIP 檔案</string>
+    <string name="downloads_delete_local_files_off">僅清除軟體內下載紀錄，保留本機已下載檔案</string>
+    <string name="downloads_deleted_toast">已刪除 %1$d 筆下載紀錄</string>
 </resources>

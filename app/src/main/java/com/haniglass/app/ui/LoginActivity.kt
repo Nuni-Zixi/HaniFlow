@@ -186,7 +186,7 @@ class LoginActivity : ComponentActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                userAgentString = HanimeMirrors.USER_AGENT
+                userAgentString = app.network.browserUserAgent
             }
             val cookieManager = CookieManager.getInstance().apply {
                 setAcceptCookie(true)
@@ -264,6 +264,7 @@ class LoginActivity : ComponentActivity() {
                             if (cookies.contains("cf_clearance") || cookies.contains("_chg_waf_pow")) {
                                 app.prefs.setSiteCfCookie(targetSite, cookies)
                             }
+                            app.network.onCookiesUpdated(targetSite)
                             Toast.makeText(
                                 this@LoginActivity,
                                 getString(R.string.toast_login_success, targetSite.displayName),

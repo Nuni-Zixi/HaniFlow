@@ -349,7 +349,7 @@ fun ComicReaderScreen(
                                 ImageRequest.Builder(context)
                                     .data(imgUrl)
                                     .addHeader("Referer", referer)
-                                    .addHeader("User-Agent", HanimeMirrors.USER_AGENT)
+                                    .addHeader("User-Agent", network.browserUserAgent)
                                     .size(480, 680)
                                     .crossfade(true)
                                     .build()
@@ -358,15 +358,15 @@ fun ComicReaderScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(0.72f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(cs.surfaceVariant.copy(alpha = 0.55f))
                                     .jellyClickable(
                                         isGlassExpand = false,
                                         clipShape = RoundedCornerShape(14.dp),
                                     ) {
                                         readerStartPage = idx
                                         readerOpen = true
-                                    },
+                                    }
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(cs.surfaceVariant.copy(alpha = 0.55f)),
                             ) {
                                 AsyncImage(
                                     model = thumbReq,
@@ -393,11 +393,11 @@ fun ComicReaderScreen(
                                         .align(Alignment.BottomEnd)
                                         .padding(5.dp)
                                         .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0x8A000000))
                                         .jellyClickable(isGlassExpand = true, clipShape = CircleShape) {
                                             triggerSingleImageDownload(idx)
-                                        },
+                                        }
+                                        .clip(CircleShape)
+                                        .background(Color(0x8A000000)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -455,6 +455,7 @@ fun ComicReaderScreen(
                             ComicPageCard(
                                 imageUrl = images[idx],
                                 refererUrl = referer,
+                                userAgent = network.browserUserAgent,
                                 pageIndex = idx,
                                 totalPages = images.size,
                                 title = d.title,
@@ -576,6 +577,7 @@ fun ComicReaderScreen(
             FullScreenMangaReaderOverlay(
                 detail = loadedDetail,
                 refererUrl = loadedDetail.webPageUrl ?: activeSite.defaultBaseUrl,
+                userAgent = network.browserUserAgent,
                 initialPage = readerStartPage,
                 mode = readerMode,
                 onChangeMode = { readerMode = it },
@@ -903,6 +905,7 @@ private fun ComicOverviewHeaderCard(
 private fun ComicPageCard(
     imageUrl: String,
     refererUrl: String,
+    userAgent: String,
     pageIndex: Int,
     totalPages: Int,
     title: String,
@@ -916,11 +919,11 @@ private fun ComicPageCard(
     var isLoaded by remember(imageUrl) { mutableStateOf(false) }
     var hasError by remember(imageUrl) { mutableStateOf(false) }
 
-    val imageRequest = remember(imageUrl, refererUrl, retryNonce) {
+    val imageRequest = remember(imageUrl, refererUrl, userAgent, retryNonce) {
         ImageRequest.Builder(context)
             .data(imageUrl)
             .addHeader("Referer", refererUrl)
-            .addHeader("User-Agent", HanimeMirrors.USER_AGENT)
+            .addHeader("User-Agent", userAgent)
             .size(Size(1440, Dimension.Undefined))
             .crossfade(true)
             .setParameter("retry", retryNonce, memoryCacheKey = null)
@@ -933,8 +936,6 @@ private fun ComicPageCard(
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
             .aspectRatio(naturalRatio)
-            .clip(cardShape)
-            .background(cs.surfaceVariant.copy(alpha = 0.55f))
             .jellyClickable(isGlassExpand = false, clipShape = cardShape) {
                 if (hasError) {
                     hasError = false
@@ -942,7 +943,9 @@ private fun ComicPageCard(
                 } else {
                     onOpenReader()
                 }
-            },
+            }
+            .clip(cardShape)
+            .background(cs.surfaceVariant.copy(alpha = 0.55f)),
         contentAlignment = Alignment.Center,
     ) {
         AsyncImage(
@@ -1021,18 +1024,18 @@ private fun ComicPageCard(
             )
         }
 
-        // 右下角单图快捷保存按钮
+        // 右下角单图快捷保存按钮（果冻形变作用于整个描边+背景，确保边框紧贴按钮回弹）
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(10.dp)
                 .size(38.dp)
-                .clip(CircleShape)
-                .background(Color(0x8A000000))
-                .border(0.7.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .jellyClickable(isGlassExpand = true, clipShape = CircleShape) {
                     onDownloadSingle()
-                },
+                }
+                .clip(CircleShape)
+                .background(Color(0x8A000000))
+                .border(0.7.dp, Color.White.copy(alpha = 0.28f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1055,6 +1058,7 @@ private fun ComicPageCard(
 private fun FullScreenMangaReaderOverlay(
     detail: VideoDetail,
     refererUrl: String,
+    userAgent: String,
     initialPage: Int,
     mode: ReaderOrientationMode,
     onChangeMode: (ReaderOrientationMode) -> Unit,
@@ -1133,6 +1137,7 @@ private fun FullScreenMangaReaderOverlay(
                     FullscreenWebtoonStripImage(
                         imageUrl = images[idx],
                         refererUrl = refererUrl,
+                        userAgent = userAgent,
                         pageIndex = idx,
                         totalPages = total,
                     )
@@ -1149,6 +1154,7 @@ private fun FullScreenMangaReaderOverlay(
                 ZoomableComicPage(
                     imageUrl = images[pageIdx],
                     refererUrl = refererUrl,
+                    userAgent = userAgent,
                     pageIndex = pageIdx,
                     totalPages = total,
                     onTapCenter = { showHud = !showHud },
@@ -1331,6 +1337,7 @@ private fun FullScreenMangaReaderOverlay(
 private fun ZoomableComicPage(
     imageUrl: String,
     refererUrl: String,
+    userAgent: String,
     pageIndex: Int,
     totalPages: Int,
     onTapCenter: () -> Unit,
@@ -1344,11 +1351,11 @@ private fun ZoomableComicPage(
     var hasError by remember(imageUrl) { mutableStateOf(false) }
     var retryNonce by remember(imageUrl) { mutableIntStateOf(0) }
 
-    val req = remember(imageUrl, refererUrl, retryNonce) {
+    val req = remember(imageUrl, refererUrl, userAgent, retryNonce) {
         ImageRequest.Builder(context)
             .data(imageUrl)
             .addHeader("Referer", refererUrl)
-            .addHeader("User-Agent", HanimeMirrors.USER_AGENT)
+            .addHeader("User-Agent", userAgent)
             .size(Size(1800, Dimension.Undefined))
             .crossfade(true)
             .setParameter("retry", retryNonce, memoryCacheKey = null)
@@ -1488,6 +1495,7 @@ private fun ZoomableComicPage(
 private fun FullscreenWebtoonStripImage(
     imageUrl: String,
     refererUrl: String,
+    userAgent: String,
     pageIndex: Int,
     totalPages: Int,
 ) {
@@ -1495,11 +1503,11 @@ private fun FullscreenWebtoonStripImage(
     var naturalRatio by remember(imageUrl) { mutableFloatStateOf(0.72f) }
     var isLoaded by remember(imageUrl) { mutableStateOf(false) }
 
-    val req = remember(imageUrl, refererUrl) {
+    val req = remember(imageUrl, refererUrl, userAgent) {
         ImageRequest.Builder(context)
             .data(imageUrl)
             .addHeader("Referer", refererUrl)
-            .addHeader("User-Agent", HanimeMirrors.USER_AGENT)
+            .addHeader("User-Agent", userAgent)
             .size(Size(1600, Dimension.Undefined))
             .crossfade(true)
             .build()

@@ -53,7 +53,7 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader {
         val diskMb = prefs.storageSettings.value.imageCacheMb.coerceIn(16, 512).toLong()
         return ImageLoader.Builder(this)
-            .okHttpClient { network.okHttpClient() }
+            .okHttpClient { network.imageOkHttpClient() }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizeBytes(28 * 1024 * 1024)
