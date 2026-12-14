@@ -154,9 +154,20 @@ class Anime4KPluginManager(
     }
 
     fun selectPreset(presetId: String) {
+        if (!prefs.activeSite.value.supportsAnime4K) {
+            _state.value = _state.value.copy(activePresetId = "off")
+            return
+        }
         if (presets.none { it.id == presetId }) return
         prefs.anime4kPresetId = presetId
         _state.value = _state.value.copy(activePresetId = presetId)
+    }
+
+    /**
+     * 切换站点时同步当前站点的 Anime4K 状态（不支持超分的站点自动强制关闭并置灰）。
+     */
+    fun syncWithActiveSite() {
+        _state.value = _state.value.copy(activePresetId = prefs.anime4kPresetId)
     }
 
     /**

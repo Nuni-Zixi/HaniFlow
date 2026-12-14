@@ -314,17 +314,19 @@ fun LiquidGlassChip(
     backdrop: Backdrop? = LocalBackdrop.current,
     leadingIcon: ImageVector? = null,
     forceDarkSurface: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
 
     val washTint = when {
         forceDarkSurface -> Color(0x520D1016)
-        selected -> if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.56f)
+        selected && enabled -> if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.56f)
         else -> null
     }
     val contentColor by animateColorAsState(
         targetValue = when {
+            !enabled -> cs.onSurfaceVariant.copy(alpha = 0.55f)
             selected -> cs.primary
             forceDarkSurface -> Color.White
             else -> cs.onSurface
@@ -332,7 +334,7 @@ fun LiquidGlassChip(
         animationSpec = spring(stiffness = 400f),
         label = "chip_text",
     )
-    val selectedBorder = if (selected) {
+    val selectedBorder = if (selected && enabled) {
         Modifier.border(1.2.dp, cs.primary.copy(alpha = 0.52f), CircleShape)
     } else {
         Modifier
@@ -341,11 +343,12 @@ fun LiquidGlassChip(
     LiquidGlassSurface(
         modifier = modifier
             .height(42.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.46f }
             .then(selectedBorder)
-            .jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick),
+            .jellyClickable(enabled = enabled, isGlassExpand = true, clipShape = CircleShape, onClick = onClick),
         shape = CircleShape,
         backdrop = backdrop,
-        elevated = true,
+        elevated = enabled,
         tint = washTint,
         refractionHeight = 12.dp,
         refractionAmount = 20.dp,
@@ -361,7 +364,7 @@ fun LiquidGlassChip(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = if (selected) cs.primary else contentColor.copy(alpha = 0.85f),
+                    tint = if (selected && enabled) cs.primary else contentColor.copy(alpha = 0.85f),
                     modifier = Modifier.size(17.dp),
                 )
                 Spacer(Modifier.width(7.dp))
@@ -369,7 +372,7 @@ fun LiquidGlassChip(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected && enabled) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
             )
@@ -518,21 +521,19 @@ fun <T> LiquidGlassDropdownRow(
     options: List<Pair<T, String>>,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
     var expanded by remember { mutableStateOf(false) }
-    val rowInteraction = remember { MutableInteractionSource() }
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.45f }) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(
-                    interactionSource = rowInteraction,
-                    indication = null,
-                ) { expanded = true }
+                .jellyClickable(enabled = enabled, isGlassExpand = false, clipShape = RoundedCornerShape(16.dp)) {
+                    expanded = true
+                }
                 .padding(vertical = 10.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,

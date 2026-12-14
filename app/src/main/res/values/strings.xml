@@ -288,4 +288,42 @@
     <string name="loading_artist">Loading creator videos…</string>
     <string name="artist_videos_count">%1$d videos</string>
     <string name="artist_view_home">View Creator Page ›</string>
+
+    <!-- v3.0.0 5-Site Support, Privacy Masking, Creators & CF/Login Toasts -->
+    <string name="loading_site">Connecting to %1$s…</string>
+    <string name="toast_refreshed">Refreshed %1$s</string>
+    <string name="privacy_name_hidden">****</string>
+    <string name="profile_btn_creators">Creators</string>
+    <string name="site_feature_unsupported">Not supported by this site</string>
+    <string name="site_login_unsupported">Login not supported by this site</string>
+    <string name="site_cloud_unsupported">%1$s does not support cloud account lists</string>
+    <string name="site_anime4k_unsupported">Anime4K super-resolution is not supported on %1$s</string>
+    <string name="action_open_in_browser">Open Original Page</string>
+
+    <string name="toast_cf_success">Verification passed, returning…</string>
+    <string name="toast_cf_failed">Verification failed: %1$s</string>
+    <string name="toast_cf_canceled">Verification canceled before completion</string>
+    <string name="toast_login_success">Signed in to %1$s</string>
+    <string name="toast_login_failed">Sign-in failed: %1$s</string>
+    <string name="toast_login_canceled">Sign-in closed without completing</string>
+    <string name="toast_site_no_login">%1$s does not require login</string>
+
+    <string name="genre_pb_jp_uncensored">JP Uncensored</string>
+    <string name="genre_pb_cn_sub">CN Subtitles</string>
+    <string name="genre_pb_western">Western</string>
+    <string name="genre_pb_kr_jp">KR/JP Uncensored</string>
+    <string name="genre_pb_uniform">Uniform</string>
+    <string name="genre_pb_stars">AV Stars</string>
+    <string name="genre_pb_uncensored_zone">Uncensored</string>
+
+    <string name="genre_hc_r15">R-15</string>
+    <string name="genre_hc_r18">R-18</string>
+    <string name="genre_hc_r15_rand">Random R15</string>
+    <string name="genre_hc_r18_rand">Random R18</string>
+
+    <string name="genre_dd_trending">Trending</string>
+    <string name="genre_dd_latest">Latest</string>
+    <string name="genre_dd_score">Top Rated</string>
+    <string name="genre_dd_popular">Popular</string>
+    <string name="genre_dd_upcoming">Upcoming</string>
 </resources>

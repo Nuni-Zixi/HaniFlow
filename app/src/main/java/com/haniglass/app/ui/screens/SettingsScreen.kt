@@ -19,6 +19,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +76,7 @@ import com.haniglass.app.HaniGlassApp
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeMirrors
+import com.haniglass.app.data.SiteSource
 import com.haniglass.app.player.Anime4KPluginManager
 import com.haniglass.app.player.ShaderPluginNode
 import com.haniglass.app.ui.CloudflareActivity
@@ -112,6 +116,7 @@ private data class PendingSettingConfirm(
     val onConfirm: () -> Unit,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     app: HaniGlassApp,
@@ -119,6 +124,7 @@ fun SettingsScreen(
     anime4kManager: Anime4KPluginManager,
     sharedBackdrop: Backdrop,
     onOpenLibraryTab: (Int) -> Unit = {},
+    onSwitchSite: (SiteSource) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -127,6 +133,7 @@ fun SettingsScreen(
     val isDark = LocalIsDarkTheme.current
     val pageBackdrop = rememberLayerBackdrop()
 
+    val activeSite by prefs.activeSite.collectAsState()
     val glassConfig by prefs.glassConfig.collectAsState()
     val playerSettings by prefs.playerSettings.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
@@ -184,10 +191,14 @@ fun SettingsScreen(
     }
 
     fun launchOfficialLogin() {
+        if (!activeSite.supportsLogin) return
         LoginActivity.onLoginSuccess = {
             scope.launch { app.network.fetchHomePage() }
         }
-        context.startActivity(Intent(context, LoginActivity::class.java))
+        context.startActivity(
+            Intent(context, LoginActivity::class.java)
+                .putExtra(LoginActivity.EXTRA_SITE_ID, activeSite.id),
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -218,19 +229,25 @@ fun SettingsScreen(
                                 .padding(horizontal = 18.dp, vertical = 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            // 居中高清大头像（同步隐私「模糊头像」开关）
+                            // 居中高清大头像（同步隐私「模糊头像」开关与当前站点）
                             CrispUserAvatar(
-                                avatarUrl = userProfile?.avatarUrl,
+                                avatarUrl = if (activeSite.supportsLogin) userProfile?.avatarUrl else null,
                                 contentDescription = userProfile?.username,
                                 size = 78.dp,
                                 blurred = privacySettings.blurAvatar,
-                                onClick = { launchOfficialLogin() },
+                                onClick = if (activeSite.supportsLogin) ({ launchOfficialLogin() }) else null,
                             )
 
                             Spacer(Modifier.height(10.dp))
 
+                            val displayNameText = when {
+                                !activeSite.supportsLogin -> activeSite.displayName
+                                userProfile == null -> "${activeSite.displayName} · ${stringResource(R.string.account_not_logged_in)}"
+                                privacySettings.hideUserId -> stringResource(R.string.privacy_name_hidden)
+                                else -> userProfile!!.username
+                            }
                             Text(
-                                text = userProfile?.username ?: stringResource(R.string.account_not_logged_in),
+                                text = displayNameText,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = cs.onSurface,
@@ -238,20 +255,27 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(3.dp))
-                            val uidLine = when {
-                                userProfile == null -> stringResource(R.string.account_sign_in_hint)
-                                privacySettings.hideUserId -> stringResource(R.string.privacy_id_hidden)
-                                else -> stringResource(R.string.account_id_fmt, userProfile!!.userId)
+                            if (!activeSite.supportsLogin) {
+                                Text(
+                                    text = stringResource(R.string.site_login_unsupported),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.error,
+                                )
+                            } else {
+                                val uidLine = when {
+                                    userProfile == null -> stringResource(R.string.account_sign_in_hint)
+                                    privacySettings.hideUserId -> stringResource(R.string.privacy_id_hidden)
+                                    else -> stringResource(R.string.account_id_fmt, userProfile!!.userId)
+                                }
+                                Text(
+                                    text = uidLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (userProfile != null) cs.primary else cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            Text(
-                                text = uidLine,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (userProfile != null) cs.primary else cs.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                             Spacer(Modifier.height(2.dp))
-                            // ID 下方显示当前国家：中文国家名称（English Country Name），同步「隐藏 ID」开关
                             Text(
                                 text = if (privacySettings.hideUserId) {
                                     stringResource(R.string.privacy_country_hidden)
@@ -266,12 +290,28 @@ fun SettingsScreen(
 
                             Spacer(Modifier.height(14.dp))
 
-                            // 登录 / Cookie / 退出登录按钮行
+                            // 登录 / Cookie / 退出登录按钮行（无登录站点自动置灰并禁用）
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (userProfile == null) {
+                                if (!activeSite.supportsLogin) {
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.account_sign_in),
+                                        selected = false,
+                                        enabled = false,
+                                        backdrop = null,
+                                        leadingIcon = GlassIcons.Account,
+                                        onClick = {},
+                                    )
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.account_cookie_login),
+                                        selected = false,
+                                        enabled = false,
+                                        backdrop = null,
+                                        onClick = {},
+                                    )
+                                } else if (userProfile == null) {
                                     LiquidGlassChip(
                                         text = stringResource(R.string.account_sign_in),
                                         selected = true,
@@ -296,14 +336,14 @@ fun SettingsScreen(
                                         text = stringResource(R.string.account_logout),
                                         selected = false,
                                         backdrop = null,
-                                        onClick = { app.network.clearSessionCookies() },
+                                        onClick = { app.network.clearSessionCookies(activeSite) },
                                     )
                                 }
                             }
 
                             Spacer(Modifier.height(10.dp))
 
-                            // 隐私保护开关行：隐藏 ID（同步隐藏国家） / 模糊头像（全应用同步）
+                            // 隐私保护开关行：隐藏 ID（同步打码名字+ID+国家） / 模糊头像（全应用同步）
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -332,7 +372,7 @@ fun SettingsScreen(
                             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
                             Spacer(Modifier.height(16.dp))
 
-                            // 5 个官方个人信息数据大气快捷按钮（两行均衡布局）
+                            // 6 个官方个人信息数据大气快捷按钮（2×3 均衡布局，含「关注的作者」）
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -347,13 +387,16 @@ fun SettingsScreen(
                                     icon = GlassIcons.Heart,
                                     label = stringResource(R.string.profile_btn_favorites),
                                     onClick = {
-                                        onOpenLibraryTab(if (userProfile != null) LibraryTabs.SAVES else LibraryTabs.FAVORITES)
+                                        onOpenLibraryTab(
+                                            if (activeSite.supportsCloudLists && userProfile != null) LibraryTabs.SAVES else LibraryTabs.FAVORITES,
+                                        )
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
                                 ProfileQuickActionTile(
                                     icon = GlassIcons.ThumbUp,
                                     label = stringResource(R.string.profile_btn_likes),
+                                    enabled = activeSite.supportsCloudLists,
                                     onClick = { onOpenLibraryTab(LibraryTabs.LIKES) },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -366,14 +409,31 @@ fun SettingsScreen(
                                 ProfileQuickActionTile(
                                     icon = GlassIcons.Follow,
                                     label = stringResource(R.string.profile_btn_following),
+                                    enabled = activeSite.supportsCloudLists,
                                     onClick = { onOpenLibraryTab(LibraryTabs.FOLLOWING) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ProfileQuickActionTile(
+                                    icon = GlassIcons.Account,
+                                    label = stringResource(R.string.profile_btn_creators),
+                                    enabled = activeSite.supportsCloudLists,
+                                    onClick = { onOpenLibraryTab(LibraryTabs.CREATORS) },
                                     modifier = Modifier.weight(1f),
                                 )
                                 ProfileQuickActionTile(
                                     icon = GlassIcons.Playlist,
                                     label = stringResource(R.string.profile_btn_playlists),
+                                    enabled = activeSite.supportsCloudLists,
                                     onClick = { onOpenLibraryTab(LibraryTabs.PLAYLISTS) },
                                     modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (!activeSite.supportsCloudLists) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(R.string.site_cloud_unsupported, activeSite.displayName),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.error,
                                 )
                             }
                         }
@@ -450,12 +510,16 @@ fun SettingsScreen(
                     }
                 }
 
-                // ============ 2. Anime4K 超分插件注入（单条下拉选项 + 外部导入） ============
+                // ============ 2. Anime4K 超分插件注入（按站点支持情况自动同步，不支持的站点置灰并红字标注） ============
                 item(key = "anime4k_section") {
+                    val a4kSupported = activeSite.supportsAnime4K
                     Column {
                         LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_anime4k))
                         LiquidGlassSurface(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .graphicsLayer { alpha = if (a4kSupported) 1f else 0.56f },
                             shape = RoundedCornerShape(24.dp),
                             backdrop = null,
                             elevated = false,
@@ -464,17 +528,26 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                if (!a4kSupported) {
+                                    Text(
+                                        text = stringResource(R.string.site_anime4k_unsupported, activeSite.displayName),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.error,
+                                    )
+                                }
                                 val presetOptions = pluginState.presets.map { p ->
                                     p.id to "${stringResource(anime4kPresetLabelRes(p.id))} [${p.badge}]"
                                 }
+                                val effectiveId = if (a4kSupported) pluginState.activePresetId else "off"
                                 LiquidGlassDropdownRow(
                                     title = stringResource(R.string.settings_anime4k_preset),
-                                    subtitle = stringResource(anime4kPresetDescRes(pluginState.activePresetId)),
-                                    selectedLabel = presetOptions.firstOrNull { it.first == pluginState.activePresetId }?.second
+                                    subtitle = stringResource(anime4kPresetDescRes(effectiveId)),
+                                    selectedLabel = presetOptions.firstOrNull { it.first == effectiveId }?.second
                                         ?: presetOptions.first().second,
                                     options = presetOptions,
+                                    enabled = a4kSupported,
                                     onSelect = { id ->
-                                        if (id != pluginState.activePresetId) {
+                                        if (a4kSupported && id != pluginState.activePresetId) {
                                             val optLabel = presetOptions.firstOrNull { it.first == id }?.second ?: id
                                             val (prosRes, consRes) = anime4kProsConsRes(id)
                                             pendingConfirm = PendingSettingConfirm(
@@ -494,7 +567,7 @@ fun SettingsScreen(
                                 ) {
                                     LiquidGlassCapsule(
                                         modifier = Modifier.weight(1f),
-                                        onClick = { shaderFilePicker.launch(arrayOf("*/*")) },
+                                        onClick = if (a4kSupported) ({ shaderFilePicker.launch(arrayOf("*/*")) }) else null,
                                         backdrop = null,
                                         elevated = false,
                                     ) {
@@ -798,12 +871,16 @@ fun SettingsScreen(
 
                                 val dirLabel = storageSettings.downloadDirLabel
                                     .ifBlank { stringResource(R.string.download_default_dir) }
-                                val dirInteraction = remember { MutableInteractionSource() }
+                                val dlSupported = activeSite.supportsDownload
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .clickable(interactionSource = dirInteraction, indication = null) {
+                                        .graphicsLayer { alpha = if (dlSupported) 1f else 0.48f }
+                                        .jellyClickable(
+                                            enabled = dlSupported,
+                                            isGlassExpand = false,
+                                            clipShape = RoundedCornerShape(16.dp),
+                                        ) {
                                             downloadDirPicker.launch(null)
                                         }
                                         .padding(vertical = 10.dp, horizontal = 4.dp),
@@ -812,15 +889,15 @@ fun SettingsScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = stringResource(R.string.settings_download_dir),
+                                            text = "${stringResource(R.string.settings_download_dir)} (${activeSite.displayName})",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = cs.onSurface,
                                         )
                                         Text(
-                                            text = dirLabel,
+                                            text = if (dlSupported) dirLabel else stringResource(R.string.site_feature_unsupported),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = cs.primary,
+                                            color = if (dlSupported) cs.primary else cs.error,
                                         )
                                     }
                                     Icon(
@@ -879,49 +956,37 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                // 多站点快速切换：Hanime1 / JavChu
-                                val isJavchuSite = HanimeMirrors.isJavchu(networkSettings.baseUrl)
-                                Row(
+                                // 5 大站点一键切换（各站点登录/超分/下载目录/片库完全独立同步）
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    LiquidGlassChip(
-                                        text = "Hanime1",
-                                        selected = !isJavchuSite,
-                                        backdrop = null,
-                                        leadingIcon = GlassIcons.Globe,
-                                        onClick = {
-                                            if (isJavchuSite) {
-                                                app.pageCache.clearAll()
-                                                prefs.updateNetworkSettings { it.copy(baseUrl = HanimeMirrors.URLS.first()) }
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    LiquidGlassChip(
-                                        text = "JavChu",
-                                        selected = isJavchuSite,
-                                        backdrop = null,
-                                        leadingIcon = GlassIcons.Globe,
-                                        onClick = {
-                                            if (!isJavchuSite) {
-                                                app.pageCache.clearAll()
-                                                prefs.updateNetworkSettings { it.copy(baseUrl = HanimeMirrors.JAVCHU_URL) }
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    SiteSource.entries.forEach { site ->
+                                        LiquidGlassChip(
+                                            text = site.displayName,
+                                            selected = activeSite == site,
+                                            backdrop = null,
+                                            leadingIcon = GlassIcons.Globe,
+                                            onClick = { onSwitchSite(site) },
+                                        )
+                                    }
                                 }
 
-                                val mirrorOptions = HanimeMirrors.URLS.map { url ->
-                                    val host = url.removePrefix("https://").removeSuffix("/")
-                                    url to if (HanimeMirrors.isJavchu(url)) "$host (JavChu)" else host
+                                val mirrorOptions = HanimeMirrors.HANIME1_URLS.map { url ->
+                                    url to url.removePrefix("https://").removeSuffix("/")
                                 }
                                 LiquidGlassDropdownRow(
                                     title = stringResource(R.string.settings_mirror_domain),
-                                    selectedLabel = mirrorOptions.firstOrNull { it.first == networkSettings.baseUrl }?.second
-                                        ?: networkSettings.baseUrl,
+                                    subtitle = if (activeSite != SiteSource.HANIME1) activeSite.displayHost else null,
+                                    selectedLabel = if (activeSite == SiteSource.HANIME1) {
+                                        mirrorOptions.firstOrNull { it.first == networkSettings.baseUrl }?.second
+                                            ?: activeSite.displayHost
+                                    } else {
+                                        activeSite.displayHost
+                                    },
                                     options = mirrorOptions,
+                                    enabled = activeSite == SiteSource.HANIME1,
                                     onSelect = { url ->
                                         if (url != networkSettings.baseUrl) {
                                             app.pageCache.clearAll()
@@ -942,7 +1007,8 @@ fun SettingsScreen(
                                     onClick = {
                                         context.startActivity(
                                             Intent(context, CloudflareActivity::class.java)
-                                                .putExtra(CloudflareActivity.EXTRA_URL, networkSettings.baseUrl),
+                                                .putExtra(CloudflareActivity.EXTRA_URL, networkSettings.baseUrl)
+                                                .putExtra(CloudflareActivity.EXTRA_SITE_ID, activeSite.id),
                                         )
                                     },
                                     backdrop = null,
@@ -1227,7 +1293,7 @@ fun SettingsScreen(
                     primary = true,
                     onClick = {
                         if (cookieInput.isNotBlank()) {
-                            prefs.updateNetworkSettings { it.copy(loginCookie = cookieInput.trim()) }
+                            prefs.setSiteLoginCookie(activeSite, cookieInput.trim())
                             scope.launch { app.network.fetchHomePage() }
                         }
                         showCookieDialog = false
@@ -1433,13 +1499,15 @@ private fun ProfileQuickActionTile(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val tileShape = RoundedCornerShape(18.dp)
     LiquidGlassSurface(
         modifier = modifier
             .defaultMinSize(minHeight = 68.dp)
-            .jellyClickable(isGlassExpand = true, clipShape = tileShape, onClick = onClick),
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
+            .jellyClickable(enabled = enabled, isGlassExpand = true, clipShape = tileShape, onClick = onClick),
         shape = tileShape,
         backdrop = null,
         elevated = false,

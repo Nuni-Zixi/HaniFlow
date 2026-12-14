@@ -287,4 +287,42 @@
     <string name="loading_artist">投稿者の動画を読み込み中…</string>
     <string name="artist_videos_count">全 %1$d 件</string>
     <string name="artist_view_home">投稿者ページを見る ›</string>
+
+    <!-- v3.0.0 マルチサイト・プライバシー・フォロー投稿者・CF/ログイントースト -->
+    <string name="loading_site">%1$s に接続中…</string>
+    <string name="toast_refreshed">%1$s を更新しました</string>
+    <string name="privacy_name_hidden">****</string>
+    <string name="profile_btn_creators">フォロー投稿者</string>
+    <string name="site_feature_unsupported">このサイトでは非対応です</string>
+    <string name="site_login_unsupported">このサイトはログイン非対応です</string>
+    <string name="site_cloud_unsupported">%1$s はクラウドアカウント一覧に非対応です</string>
+    <string name="site_anime4k_unsupported">このサイトでは Anime4K 超解像非対応です（%1$s）</string>
+    <string name="action_open_in_browser">元ページをブラウザで開く</string>
+
+    <string name="toast_cf_success">認証が完了しました</string>
+    <string name="toast_cf_failed">認証失敗：%1$s</string>
+    <string name="toast_cf_canceled">認証が完了しませんでした</string>
+    <string name="toast_login_success">%1$s にログインしました</string>
+    <string name="toast_login_failed">ログイン失敗：%1$s</string>
+    <string name="toast_login_canceled">ログインがキャンセルされました</string>
+    <string name="toast_site_no_login">%1$s はログイン不要です</string>
+
+    <string name="genre_pb_jp_uncensored">日本無修正</string>
+    <string name="genre_pb_cn_sub">中国語字幕</string>
+    <string name="genre_pb_western">欧米</string>
+    <string name="genre_pb_kr_jp">日韓無修正</string>
+    <string name="genre_pb_uniform">制服</string>
+    <string name="genre_pb_stars">AV女優</string>
+    <string name="genre_pb_uncensored_zone">無修正特集</string>
+
+    <string name="genre_hc_r15">R-15</string>
+    <string name="genre_hc_r18">R-18</string>
+    <string name="genre_hc_r15_rand">ランダム R15</string>
+    <string name="genre_hc_r18_rand">ランダム R18</string>
+
+    <string name="genre_dd_trending">トレンド</string>
+    <string name="genre_dd_latest">最新更新</string>
+    <string name="genre_dd_score">高評価</string>
+    <string name="genre_dd_popular">人気作品</string>
+    <string name="genre_dd_upcoming">新作予告</string>
 </resources>

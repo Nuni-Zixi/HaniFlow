@@ -287,4 +287,42 @@
     <string name="loading_artist">正在載入作者主頁影片…</string>
     <string name="artist_videos_count">共 %1$d 部影片</string>
     <string name="artist_view_home">進入作者主頁 ›</string>
+
+    <!-- v3.0.0 多站點、隱私打碼、關注作者與 CF/登入提示 -->
+    <string name="loading_site">正在連接 %1$s…</string>
+    <string name="toast_refreshed">已重新整理 %1$s</string>
+    <string name="privacy_name_hidden">****</string>
+    <string name="profile_btn_creators">關注的作者</string>
+    <string name="site_feature_unsupported">該站點不支援</string>
+    <string name="site_login_unsupported">該站點不支援登入</string>
+    <string name="site_cloud_unsupported">%1$s 不支援雲端帳號列表</string>
+    <string name="site_anime4k_unsupported">該站點不支援 Anime4K 超分（%1$s）</string>
+    <string name="action_open_in_browser">瀏覽器開啟原頁</string>
+
+    <string name="toast_cf_success">驗證成功，已自動返回</string>
+    <string name="toast_cf_failed">驗證失敗：%1$s</string>
+    <string name="toast_cf_canceled">未完成安全驗證</string>
+    <string name="toast_login_success">%1$s 登入成功，已自動返回</string>
+    <string name="toast_login_failed">登入失敗：%1$s</string>
+    <string name="toast_login_canceled">未完成帳號登入</string>
+    <string name="toast_site_no_login">%1$s 無需登入</string>
+
+    <string name="genre_pb_jp_uncensored">日本無碼</string>
+    <string name="genre_pb_cn_sub">中文字幕</string>
+    <string name="genre_pb_western">歐美精品</string>
+    <string name="genre_pb_kr_jp">日韓無碼</string>
+    <string name="genre_pb_uniform">制服誘惑</string>
+    <string name="genre_pb_stars">AV明星</string>
+    <string name="genre_pb_uncensored_zone">無碼專區</string>
+
+    <string name="genre_hc_r15">R-15</string>
+    <string name="genre_hc_r18">R-18</string>
+    <string name="genre_hc_r15_rand">隨機 R15</string>
+    <string name="genre_hc_r18_rand">隨機 R18</string>
+
+    <string name="genre_dd_trending">最近流行</string>
+    <string name="genre_dd_latest">最新更新</string>
+    <string name="genre_dd_score">最高評分</string>
+    <string name="genre_dd_popular">經典人氣</string>
+    <string name="genre_dd_upcoming">新番預告</string>
 </resources>

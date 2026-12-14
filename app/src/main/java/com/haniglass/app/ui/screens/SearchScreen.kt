@@ -59,10 +59,10 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
-import com.haniglass.app.data.HanimeMirrors
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PageCacheStore
 import com.haniglass.app.data.SearchFilter
+import com.haniglass.app.data.SiteSource
 import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
@@ -125,9 +125,11 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val cs = MaterialTheme.colorScheme
     val pageBackdrop = rememberLayerBackdrop()
+    val activeSite by prefs.activeSite.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
     val networkSettings by prefs.networkSettings.collectAsState()
-    val genreOptions = if (HanimeMirrors.isJavchu(networkSettings.baseUrl)) JAVCHU_SEARCH_GENRE_RES else SEARCH_GENRE_RES
+    val genreOptions = remember(activeSite) { activeSite.searchGenres() }
+    val showSortBar = activeSite == SiteSource.HANIME1 || activeSite == SiteSource.JAVCHU
     val gridState = rememberLazyGridState()
 
     var queryText by remember(initialFilter) { mutableStateOf(initialFilter.query) }
@@ -211,7 +213,7 @@ fun SearchScreen(
         }
     }
 
-    LaunchedEffect(initialFilter, networkSettings.baseUrl) {
+    LaunchedEffect(initialFilter, activeSite, networkSettings.baseUrl) {
         if (!(storageSettings.keepPageCache && pageCache.lastSearchFilter == initialFilter && pageCache.lastSearchItems.isNotEmpty())) {
             executeSearch(page = 1, append = false)
         }
@@ -229,7 +231,9 @@ fun SearchScreen(
         ) {
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             when {
-            isLoading && items.isEmpty() -> GlassLoadingBox(stringResource(R.string.loading_search))
+            isLoading && items.isEmpty() -> GlassLoadingBox(
+                stringResource(R.string.loading_site, activeSite.displayHost),
+            )
             errorMsg != null && items.isEmpty() -> GlassErrorPanel(
                 message = errorMsg.orEmpty(),
                 onRetry = { executeSearch(1, append = false) },
@@ -446,20 +450,22 @@ fun SearchScreen(
                         }
                     }
 
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(SEARCH_SORT_RES, key = { "s_${it.first}" }) { (param, labelRes) ->
-                            LiquidGlassChip(
-                                text = stringResource(labelRes),
-                                selected = selectedSort == param,
-                                backdrop = pageBackdrop,
-                                onClick = {
-                                    selectedSort = param
-                                    executeSearch(1, append = false)
-                                },
-                            )
+                    if (showSortBar) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(SEARCH_SORT_RES, key = { "s_${it.first}" }) { (param, labelRes) ->
+                                LiquidGlassChip(
+                                    text = stringResource(labelRes),
+                                    selected = selectedSort == param,
+                                    backdrop = pageBackdrop,
+                                    onClick = {
+                                        selectedSort = param
+                                        executeSearch(1, append = false)
+                                    },
+                                )
+                            }
                         }
                     }
                 }

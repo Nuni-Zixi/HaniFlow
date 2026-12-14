@@ -100,6 +100,9 @@ data class VideoDetail(
     val likeCount: Int = 0,
     val isWatchLater: Boolean = false,
     val userPlaylistsOnWatch: List<WatchPlaylistOption> = emptyList(),
+    val galleryImages: List<String> = emptyList(),
+    val webPageUrl: String = "",
+    val siteId: String = SiteSource.HANIME1.id,
 )
 
 @Immutable

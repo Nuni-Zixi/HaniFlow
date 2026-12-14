@@ -278,59 +278,93 @@ class MpvPlayerEngine(
         openPfd = null
     }
 
-    private fun resolveEffectiveHwdec(requestedHwdec: String, shadersActive: Boolean): String {
-        if (!shadersActive) return requestedHwdec
-        // Zero-copy 直出硬解无法经过 OpenGL/Vulkan GLSL 着色器钩子，开启超分时自动升级为对应的 copy 硬解模式
-        return when (requestedHwdec) {
+    private fun resolveEffectiveHwdec(requestedHwdec: String, vo: String, shadersActive: Boolean): String {
+        // OpenGL ES (vo=gpu) 不支持 vulkan 硬解后端，强制映射为对应的 mediacodec 避免 libmpv 原生崩溃
+        var hw = if (vo == "gpu") {
+            when (requestedHwdec) {
+                "vulkan" -> "mediacodec"
+                "vulkan-copy" -> "mediacodec-copy"
+                else -> requestedHwdec
+            }
+        } else {
+            requestedHwdec
+        }
+        if (!shadersActive) return hw
+        // Zero-copy 直出硬解无法经过 GLSL 着色器钩子，开启超分时自动升级为 copy 硬解模式
+        return when (hw) {
             "mediacodec" -> "mediacodec-copy"
             "vulkan" -> "vulkan-copy"
             "auto" -> "auto-copy"
-            else -> requestedHwdec
+            else -> hw
         }
+    }
+
+    private fun safeOption(key: String, value: String) {
+        runCatching { MPVLib.setOptionString(key, value) }
+            .onFailure { Log.w(TAG, "setOptionString($key=$value) failed: ${it.message}") }
+    }
+
+    private fun safePropString(key: String, value: String) {
+        runCatching { MPVLib.setPropertyString(key, value) }
+            .onFailure { Log.w(TAG, "setPropertyString($key=$value) failed: ${it.message}") }
+    }
+
+    private fun safeCommand(args: Array<String>) {
+        runCatching { MPVLib.command(args) }
+            .onFailure { Log.w(TAG, "command(${args.joinToString()}) failed: ${it.message}") }
     }
 
     private fun configureMpvOptions(headers: Map<String, String>) {
         val ps = prefs.playerSettings.value
         val net = prefs.networkSettings.value
-        val shaderPaths = pluginManager.resolveActiveShaderPaths()
+        val site = prefs.activeSite.value
+        val shaderPaths = if (site.supportsAnime4K) pluginManager.resolveActiveShaderPaths() else ""
         val shadersActive = shaderPaths.isNotBlank()
-        val effectiveHwdec = resolveEffectiveHwdec(ps.hwdec, shadersActive)
+        val effectiveVo = ps.renderer.ifBlank { "gpu" }
+        val effectiveHwdec = resolveEffectiveHwdec(ps.hwdec, effectiveVo, shadersActive)
 
-        MPVLib.setOptionString("vo", ps.renderer)
-        // 若启用超分且 profile=fast，自动用 default 避免 fast 禁用/裁剪着色器管线
+        safeOption("vo", effectiveVo)
+        safePropString("vo", effectiveVo)
         val effectiveProfile = if (shadersActive && ps.profile == "fast") "default" else ps.profile
-        MPVLib.setOptionString("profile", effectiveProfile)
-        MPVLib.setOptionString("hwdec", effectiveHwdec)
-        MPVLib.setOptionString("force-window", "yes")
-        MPVLib.setOptionString("cache", "yes")
-        MPVLib.setOptionString("cache-secs", ps.cacheSecs.coerceIn(10, 120).toString())
-        MPVLib.setOptionString("cache-pause", "yes")
-        MPVLib.setOptionString("framedrop", if (ps.framedrop) "vo" else "no")
-        MPVLib.setOptionString("deband", if (ps.deband) "yes" else "no")
-        MPVLib.setOptionString(
+        safeOption("profile", effectiveProfile)
+        safeOption("hwdec", effectiveHwdec)
+        safePropString("hwdec", effectiveHwdec)
+        safeOption("force-window", "yes")
+        safeOption("ytdl", "no")
+        safeOption("hls-bitrate", "max")
+        safeOption("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
+        safeOption("cache", "yes")
+        safeOption("cache-secs", ps.cacheSecs.coerceIn(10, 120).toString())
+        safeOption("cache-pause", "yes")
+        safeOption("framedrop", if (ps.framedrop) "vo" else "no")
+        safeOption("deband", if (ps.deband) "yes" else "no")
+        safeOption(
             "vd-lavc-threads",
             Runtime.getRuntime().availableProcessors().coerceAtMost(8).toString(),
         )
-        MPVLib.setOptionString("network-timeout", "20")
-        MPVLib.setOptionString("user-agent", HanimeMirrors.USER_AGENT)
-        MPVLib.setOptionString("glsl-shaders", shaderPaths)
+        safeOption("network-timeout", "25")
+        safeOption("user-agent", HanimeMirrors.USER_AGENT)
+        safeOption("glsl-shaders", shaderPaths)
 
-        if (pluginManager.certFile.exists()) {
-            MPVLib.setOptionString("tls-ca-file", pluginManager.certFile.absolutePath)
-            MPVLib.setOptionString("tls-verify", "yes")
+        // 第三方 HLS CDN（如 JavChu / PornBest）常含中间证书或自签证书，关闭严格 TLS 校避免拉流闪退/失败
+        if (site == com.haniglass.app.data.SiteSource.HANIME1 && pluginManager.certFile.exists()) {
+            safeOption("tls-ca-file", pluginManager.certFile.absolutePath)
+            safeOption("tls-verify", "yes")
+        } else {
+            safeOption("tls-verify", "no")
         }
 
         val headerFields = headers.entries
             .filterNot { it.key.equals("User-Agent", ignoreCase = true) }
             .joinToString(",") { "${it.key}: ${it.value}" }
         if (headerFields.isNotBlank()) {
-            MPVLib.setOptionString("http-header-fields", headerFields)
+            safeOption("http-header-fields", headerFields)
         }
 
         if (net.httpProxyHost.isNotBlank() && net.httpProxyPort in 1..65535) {
-            MPVLib.setOptionString("http-proxy", "http://${net.httpProxyHost}:${net.httpProxyPort}")
+            safeOption("http-proxy", "http://${net.httpProxyHost}:${net.httpProxyPort}")
         } else {
-            MPVLib.setOptionString("http-proxy", "")
+            safeOption("http-proxy", "")
         }
 
         val count = if (shadersActive) shaderPaths.split(":").count { it.isNotBlank() } else 0
@@ -350,23 +384,28 @@ class MpvPlayerEngine(
     }
 
     private fun issueLoadFile(source: String, startPositionMs: Long) {
-        MPVLib.setPropertyBoolean("pause", false)
-        if (startPositionMs > 1500L) {
-            MPVLib.setOptionString("start", (startPositionMs / 1000.0).toString())
-        } else {
-            MPVLib.setOptionString("start", "none")
+        runCatching {
+            MPVLib.setPropertyBoolean("pause", false)
+            if (startPositionMs > 1500L) {
+                safeOption("start", (startPositionMs / 1000.0).toString())
+            } else {
+                safeOption("start", "none")
+            }
+            MPVLib.setPropertyDouble("speed", _state.value.speed.toDouble())
+            safeCommand(arrayOf("loadfile", source, "replace"))
+        }.onFailure { err ->
+            Log.e(TAG, "issueLoadFile failed", err)
+            updateState { it.copy(isPreparing = false, isBuffering = false, error = "Play failed: ${err.message}") }
         }
-        MPVLib.setPropertyDouble("speed", _state.value.speed.toDouble())
-        MPVLib.command(arrayOf("loadfile", source, "replace"))
     }
 
     fun attachSurfaceTexture(surfaceTexture: SurfaceTexture) {
-        val surface = Surface(surfaceTexture)
+        val surface = runCatching { Surface(surfaceTexture) }.getOrNull() ?: return
         currentSurface = surface
         val gen = myGeneration
         controlExecutor.execute {
             if (gen == 0L || gen != generationCounter.get()) return@execute
-            MPVLib.attachSurface(surface)
+            runCatching { MPVLib.attachSurface(surface) }
             val src = pendingSource
             if (src != null) {
                 pendingSource = null
@@ -436,32 +475,33 @@ class MpvPlayerEngine(
         val gen = myGeneration
         controlExecutor.execute {
             if (gen == 0L || gen != generationCounter.get()) return@execute
-            val shadersActive = pluginManager.resolveActiveShaderPaths().isNotBlank()
-            val effective = resolveEffectiveHwdec(hwdecMode, shadersActive)
-            MPVLib.setPropertyString("hwdec", effective)
+            val shadersActive = prefs.activeSite.value.supportsAnime4K &&
+                pluginManager.resolveActiveShaderPaths().isNotBlank()
+            val effective = resolveEffectiveHwdec(hwdecMode, prefs.playerSettings.value.renderer, shadersActive)
+            safePropString("hwdec", effective)
         }
     }
 
-    /**
-     * 实时热注入/清除 Anime4K GLSL 着色器管线：
-     * - 先清空旧链，再精确设置新链；
-     * - 若开启超分但当前处于直出硬解（mediacodec/vulkan），自动切换为 copy 模式确保超分真正生效。
-     */
     fun injectCurrentAnime4KShaders() {
-        val shaderPaths = pluginManager.resolveActiveShaderPaths()
+        val siteAllows = prefs.activeSite.value.supportsAnime4K
+        val shaderPaths = if (siteAllows) pluginManager.resolveActiveShaderPaths() else ""
         val shadersActive = shaderPaths.isNotBlank()
         val count = if (shadersActive) shaderPaths.split(":").count { it.isNotBlank() } else 0
-        val desiredHwdec = resolveEffectiveHwdec(prefs.playerSettings.value.hwdec, shadersActive)
+        val desiredHwdec = resolveEffectiveHwdec(
+            prefs.playerSettings.value.hwdec,
+            prefs.playerSettings.value.renderer,
+            shadersActive,
+        )
         val gen = myGeneration
 
         updateState { it.copy(activeShaderCount = count) }
 
         controlExecutor.execute {
             if (gen == 0L || gen != generationCounter.get()) return@execute
-            MPVLib.setPropertyString("hwdec", desiredHwdec)
-            MPVLib.command(arrayOf("change-list", "glsl-shaders", "clr", ""))
+            safePropString("hwdec", desiredHwdec)
+            safeCommand(arrayOf("change-list", "glsl-shaders", "clr", ""))
             if (shadersActive) {
-                MPVLib.command(arrayOf("change-list", "glsl-shaders", "set", shaderPaths))
+                safeCommand(arrayOf("change-list", "glsl-shaders", "set", shaderPaths))
                 Log.i(TAG, "Anime4K injected ($count shaders, hwdec=$desiredHwdec): $shaderPaths")
             } else {
                 Log.i(TAG, "Anime4K cleared (hwdec=$desiredHwdec)")
@@ -479,16 +519,16 @@ class MpvPlayerEngine(
         currentSurface = null
 
         controlExecutor.execute {
-            MPVLib.removeObserver(observer)
+            runCatching { MPVLib.removeObserver(observer) }
             if (gen > 0L && gen == generationCounter.get()) {
-                MPVLib.command(arrayOf("change-list", "glsl-shaders", "clr", ""))
-                MPVLib.setPropertyBoolean("pause", true)
-                MPVLib.command(arrayOf("loadfile", "", "replace"))
-                MPVLib.setPropertyString("vo", "null")
-                MPVLib.setOptionString("force-window", "no")
-                MPVLib.detachSurface()
+                safeCommand(arrayOf("change-list", "glsl-shaders", "clr", ""))
+                runCatching { MPVLib.setPropertyBoolean("pause", true) }
+                safeCommand(arrayOf("loadfile", "", "replace"))
+                safePropString("vo", "null")
+                safeOption("force-window", "no")
+                runCatching { MPVLib.detachSurface() }
             }
-            surfaceToRelease?.release()
+            runCatching { surfaceToRelease?.release() }
             closeOpenPfd()
         }
     }

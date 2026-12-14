@@ -2,13 +2,18 @@ package com.haniglass.app.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.http.SslError
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -38,6 +43,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.haniglass.app.HaniGlassApp
 import com.haniglass.app.R
 import com.haniglass.app.data.HanimeMirrors
+import com.haniglass.app.data.SiteSource
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.HaniGlassTheme
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
@@ -46,18 +52,23 @@ import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.util.LocaleHelper
 
 /**
- * 官方 hanime1.me 账号登录页：
- * 直接加载官方 /login 页面（完整支持 CSRF 与 Cloudflare），登录跳转离开 /login 后自动同步会话 Cookie。
+ * 多站点独立官方账号登录页（支持 Hanime1 / JavChu / DaraDara 各自独立会话）：
+ * - 登录成功后自动同步当前站点独立 Cookie、提示成功并自动返回原页面；
+ * - 登录失败、网络/HTTP/SSL 报错或未登录退出时，Toast 明确提示失败与报错原因。
  */
 class LoginActivity : ComponentActivity() {
 
     companion object {
+        const val EXTRA_SITE_ID = "extra_site_id"
+
         @Volatile
         var onLoginSuccess: (() -> Unit)? = null
     }
 
     private val progressState = mutableIntStateOf(0)
     private var finished = false
+    private var lastErrorReason: String? = null
+    private lateinit var targetSite: SiteSource
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrapContext(newBase))
@@ -68,8 +79,20 @@ class LoginActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val app = application as HaniGlassApp
-        val baseUrl = app.network.currentBaseUrl()
+        targetSite = intent.getStringExtra(EXTRA_SITE_ID)?.let { SiteSource.fromId(it) }
+            ?: app.prefs.activeSite.value
+        val baseUrl = app.prefs.getSiteBaseUrl(targetSite)
         val loginUrl = "${baseUrl}login"
+
+        if (!targetSite.supportsLogin) {
+            Toast.makeText(
+                this,
+                getString(R.string.toast_site_no_login, targetSite.displayName),
+                Toast.LENGTH_SHORT,
+            ).show()
+            finish()
+            return
+        }
 
         setContent {
             val glassConfig by app.prefs.glassConfig.collectAsState()
@@ -101,14 +124,26 @@ class LoginActivity : ComponentActivity() {
                                     LiquidGlassIconButton(
                                         icon = GlassIcons.Back,
                                         contentDescription = stringResource(R.string.action_close),
-                                        onClick = { finish() },
+                                        onClick = {
+                                            if (!finished) {
+                                                val reason = lastErrorReason ?: getString(R.string.toast_login_canceled)
+                                                Toast.makeText(
+                                                    this@LoginActivity,
+                                                    getString(R.string.toast_login_failed, reason),
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                                onLoginSuccess = null
+                                                finished = true
+                                                finish()
+                                            }
+                                        },
                                         backdrop = null,
-                                        size = 36.dp,
+                                        size = 42.dp,
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column {
                                         Text(
-                                            text = stringResource(R.string.login_title),
+                                            text = "${targetSite.displayName} · ${stringResource(R.string.login_title)}",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = cs.onSurface,
                                         )
@@ -163,22 +198,80 @@ class LoginActivity : ComponentActivity() {
                     request: WebResourceRequest?,
                 ): Boolean = false
 
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val desc = error?.description?.toString().orEmpty()
+                        val code = error?.errorCode ?: -1
+                        lastErrorReason = "Network error ($code): $desc"
+                        Toast.makeText(
+                            this@LoginActivity,
+                            getString(R.string.toast_login_failed, lastErrorReason),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val code = errorResponse?.statusCode ?: 0
+                        if (code >= 400 && code != 403 && code != 422 && code != 503) {
+                            lastErrorReason = "HTTP $code ${errorResponse?.reasonPhrase.orEmpty()}".trim()
+                            Toast.makeText(
+                                this@LoginActivity,
+                                getString(R.string.toast_login_failed, lastErrorReason),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: SslError?,
+                ) {
+                    lastErrorReason = "SSL error (${error?.primaryError ?: -1})"
+                    Toast.makeText(
+                        this@LoginActivity,
+                        getString(R.string.toast_login_failed, lastErrorReason),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    handler?.cancel()
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     val current = url.orEmpty()
-                    if (!finished && current.startsWith(baseUrl) && !current.contains("/login") && !current.contains("/register")) {
-                        val cookies = cookieManager.getCookie(baseUrl).orEmpty()
+                    val host = targetSite.displayHost
+                    val onTargetHost = current.contains(host, ignoreCase = true) || current.startsWith(baseUrl)
+                    val leftAuthPage = !current.contains("/login") && !current.contains("/register") && !current.contains("/password")
+                    if (!finished && onTargetHost && leftAuthPage) {
+                        val cookies = cookieManager.getCookie(current)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: cookieManager.getCookie(baseUrl).orEmpty()
                         if (cookies.isNotBlank()) {
                             finished = true
                             cookieManager.flush()
-                            app.prefs.updateNetworkSettings {
-                                it.copy(
-                                    loginCookie = cookies,
-                                    cloudflareCookie = if (cookies.contains("cf_clearance")) cookies else it.cloudflareCookie,
-                                )
+                            app.prefs.setSiteLoginCookie(targetSite, cookies)
+                            if (cookies.contains("cf_clearance") || cookies.contains("_chg_waf_pow")) {
+                                app.prefs.setSiteCfCookie(targetSite, cookies)
                             }
-                            onLoginSuccess?.invoke()
+                            Toast.makeText(
+                                this@LoginActivity,
+                                getString(R.string.toast_login_success, targetSite.displayName),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            val cb = onLoginSuccess
                             onLoginSuccess = null
+                            cb?.invoke()
                             finish()
                         }
                     }

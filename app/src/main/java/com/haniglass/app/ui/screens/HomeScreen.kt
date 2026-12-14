@@ -1,10 +1,10 @@
 package com.haniglass.app.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -52,12 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
-import com.haniglass.app.data.HanimeMirrors
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PageCacheStore
+import com.haniglass.app.data.SiteSource
 import com.haniglass.app.data.UserProfile
 import com.haniglass.app.ui.CloudflareActivity
 import com.haniglass.app.ui.components.GlassErrorPanel
@@ -70,34 +68,11 @@ import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
-import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.MonetGlassCanvas
-import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
-
-private val QUICK_GENRE_RES = listOf(
-    "裏番" to R.string.genre_hentai,
-    "泡麵番" to R.string.genre_short,
-    "Motion Anime" to R.string.genre_motion,
-    "3DCG" to R.string.genre_3dcg,
-    "2.5D" to R.string.genre_25d,
-    "2D動畫" to R.string.genre_2d,
-    "AI生成" to R.string.genre_ai,
-    "MMD" to R.string.genre_mmd,
-    "Cosplay" to R.string.genre_cosplay,
-)
-
-private val JAVCHU_QUICK_GENRE_RES = listOf(
-    "日本AV" to R.string.genre_jav_jp,
-    "素人業餘" to R.string.genre_jav_amateur,
-    "高清無碼" to R.string.genre_jav_uncensored,
-    "AI解碼" to R.string.genre_jav_ai_decensor,
-    "國產AV" to R.string.genre_jav_cn,
-    "國產素人" to R.string.genre_jav_cn_amateur,
-)
 
 @Composable
 fun HomeScreen(
@@ -116,15 +91,17 @@ fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val cs = MaterialTheme.colorScheme
     val pageBackdrop = rememberLayerBackdrop()
+
+    val activeSite by prefs.activeSite.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
     val networkSettings by prefs.networkSettings.collectAsState()
     val privacySettings by prefs.privacySettings.collectAsState()
-    val isJavchu = HanimeMirrors.isJavchu(networkSettings.baseUrl)
-    val quickGenres = if (isJavchu) JAVCHU_QUICK_GENRE_RES else QUICK_GENRE_RES
     val cachedHome by pageCache.homeData.collectAsState()
 
-    // 复用上次离开主页时的滚动位置，退出视频返回零抖动、零重载
+    val quickGenres = remember(activeSite) { activeSite.quickGenres() }
+
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = pageCache.homeScrollIndex,
         initialFirstVisibleItemScrollOffset = pageCache.homeScrollOffset,
@@ -138,6 +115,7 @@ fun HomeScreen(
     }
 
     var isLoading by remember { mutableStateOf(cachedHome == null) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     var categoriesExpanded by remember { mutableStateOf(true) }
@@ -171,28 +149,48 @@ fun HomeScreen(
         label = "home_glass_split",
     )
 
-    fun loadHome(force: Boolean = false) {
+    fun loadHome(force: Boolean = false, showFeedback: Boolean = false) {
         if (!force && storageSettings.keepPageCache && pageCache.homeData.value != null) {
             isLoading = false
             return
         }
         scope.launch {
+            if (force) {
+                isRefreshing = true
+                if (showFeedback) {
+                    pageCache.clearAll()
+                    listState.scrollToItem(0)
+                }
+            }
             isLoading = true
             errorMsg = null
             network.fetchHomePage()
                 .onSuccess {
                     pageCache.updateHome(it)
                     isLoading = false
+                    isRefreshing = false
+                    if (showFeedback) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.toast_refreshed, activeSite.displayName),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 }
                 .onFailure { err ->
-                    errorMsg = err.message ?: context.getString(R.string.error_network_default)
+                    val msg = err.message ?: context.getString(R.string.error_network_default)
+                    errorMsg = msg
                     isLoading = false
+                    isRefreshing = false
+                    if (showFeedback) {
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
                 }
         }
     }
 
-    LaunchedEffect(networkSettings.baseUrl) {
-        loadHome(force = false)
+    LaunchedEffect(activeSite, networkSettings.baseUrl) {
+        loadHome(force = pageCache.homeData.value == null, showFeedback = false)
     }
 
     Box(
@@ -207,56 +205,60 @@ fun HomeScreen(
         ) {
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             when {
-            isLoading && cachedHome == null -> GlassLoadingBox(stringResource(R.string.loading_home))
-            errorMsg != null && cachedHome == null -> GlassErrorPanel(
-                message = errorMsg.orEmpty(),
-                onRetry = { loadHome(force = true) },
-                onOpenCf = {
-                    context.startActivity(
-                        Intent(context, CloudflareActivity::class.java)
-                            .putExtra(CloudflareActivity.EXTRA_URL, network.currentBaseUrl()),
-                    )
-                },
-            )
-            else -> {
-                val data = cachedHome
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 166.dp, bottom = 118.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    data?.banner?.let { banner ->
-                        item(key = "hero_banner") {
-                            HeroGlassBanner(
-                                banner = banner,
-                                onClick = { banner.videoCode?.let(onOpenVideo) },
-                            )
-                        }
-                    }
-
-                    data?.sections?.forEach { section ->
-                        item(key = section.id) {
-                            Column {
-                                LiquidGlassSectionHeader(
-                                    title = section.title,
-                                    actionText = if (section.genreQuery != null) stringResource(R.string.action_more) else null,
-                                    onActionClick = section.genreQuery?.let { g -> { onOpenGenreSearch(g) } },
+                isLoading && cachedHome == null -> GlassLoadingBox(
+                    stringResource(R.string.loading_site, activeSite.displayHost),
+                )
+                errorMsg != null && cachedHome == null -> GlassErrorPanel(
+                    message = errorMsg.orEmpty(),
+                    onRetry = { loadHome(force = true, showFeedback = true) },
+                    onOpenCf = {
+                        context.startActivity(
+                            Intent(context, CloudflareActivity::class.java)
+                                .putExtra(CloudflareActivity.EXTRA_URL, network.currentBaseUrl())
+                                .putExtra(CloudflareActivity.EXTRA_SITE_ID, activeSite.id),
+                        )
+                    },
+                )
+                else -> {
+                    val data = cachedHome
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 168.dp, bottom = 118.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        data?.banner?.let { banner ->
+                            item(key = "hero_banner") {
+                                HeroGlassBanner(
+                                    banner = banner,
+                                    onClick = { banner.videoCode?.let(onOpenVideo) },
                                 )
-                                Spacer(Modifier.height(6.dp))
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    items(
-                                        items = section.items,
-                                        key = { "${section.id}_${it.videoCode}" },
-                                    ) { item ->
-                                        GlassVideoCard(
-                                            item = item,
-                                            onClick = { onOpenVideo(item.videoCode) },
-                                            modifier = Modifier.width(178.dp),
-                                        )
+                            }
+                        }
+
+                        data?.sections?.forEach { section ->
+                            item(key = "${activeSite.id}_${section.id}") {
+                                Column {
+                                    LiquidGlassSectionHeader(
+                                        title = section.title,
+                                        actionText = if (section.genreQuery != null) stringResource(R.string.action_more) else null,
+                                        onActionClick = section.genreQuery?.let { g -> { onOpenGenreSearch(g) } },
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(
+                                            items = section.items,
+                                            key = { "${activeSite.id}_${section.id}_${it.videoCode}" },
+                                        ) { item ->
+                                            GlassVideoCard(
+                                                item = item,
+                                                onClick = { onOpenVideo(item.videoCode) },
+                                                modifier = Modifier.width(178.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -265,9 +267,8 @@ fun HomeScreen(
                 }
             }
         }
-        }
 
-        // 顶部固定液态玻璃顶栏 + 随滚动融合/分裂弹出的液态玻璃分类按钮列
+        // 顶部固定分离式液态玻璃顶栏 + 随滚动融合/分裂弹出的液态玻璃分类按钮列
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -279,10 +280,11 @@ fun HomeScreen(
                 backdrop = pageBackdrop,
                 userProfile = userProfile,
                 blurAvatar = privacySettings.blurAvatar,
-                isJavchu = isJavchu,
+                activeSite = activeSite,
                 activeAnime4KBadge = activeAnime4KBadge,
+                isRefreshing = isRefreshing,
                 onOpenDrawer = onOpenDrawer,
-                onRefresh = { loadHome(force = true) },
+                onRefresh = { loadHome(force = true, showFeedback = true) },
                 onSearchClick = onOpenSearch,
                 onPluginClick = onOpenPlugins,
                 modifier = Modifier
@@ -308,7 +310,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    items(quickGenres, key = { it.first }) { (genreParam, labelRes) ->
+                    items(quickGenres, key = { "${activeSite.id}_${it.first}" }) { (genreParam, labelRes) ->
                         LiquidGlassChip(
                             text = stringResource(labelRes),
                             selected = false,
@@ -322,17 +324,14 @@ fun HomeScreen(
     }
 }
 
-/**
- * 分离式无色真液态玻璃顶栏：
- * 左上角高清圆形头像（无雾化，受隐私模糊开关同步控制） | 独立软件名胶囊 | 右侧独立圆形搜索与刷新按钮
- */
 @Composable
 private fun HomeFloatingGlassTopBar(
     backdrop: Backdrop,
     userProfile: UserProfile?,
     blurAvatar: Boolean,
-    isJavchu: Boolean,
+    activeSite: SiteSource,
     activeAnime4KBadge: String,
+    isRefreshing: Boolean,
     onOpenDrawer: () -> Unit,
     onRefresh: () -> Unit,
     onSearchClick: () -> Unit,
@@ -348,17 +347,16 @@ private fun HomeFloatingGlassTopBar(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
         ) {
-            // 1. 左上角独立高清圆形头像（点击打开侧边栏）
             CrispUserAvatar(
-                avatarUrl = userProfile?.avatarUrl,
+                avatarUrl = if (activeSite.supportsLogin) userProfile?.avatarUrl else null,
                 contentDescription = userProfile?.username ?: stringResource(R.string.action_open_drawer),
                 size = 48.dp,
                 blurred = blurAvatar,
                 onClick = onOpenDrawer,
             )
 
-            // 2. 独立分离式软件名胶囊
             LiquidGlassCapsule(
                 backdrop = backdrop,
                 elevated = true,
@@ -374,18 +372,23 @@ private fun HomeFloatingGlassTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (isJavchu) "${stringResource(R.string.app_name)} · JavChu" else stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
+                        text = if (activeSite == SiteSource.HANIME1) {
+                            stringResource(R.string.app_name)
+                        } else {
+                            "${stringResource(R.string.app_name)} · ${activeSite.displayName}"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = cs.onSurface,
+                        maxLines = 1,
                     )
-                    if (activeAnime4KBadge != "OFF") {
-                        Spacer(Modifier.width(8.dp))
+                    if (activeSite.supportsAnime4K && activeAnime4KBadge != "OFF") {
+                        Spacer(Modifier.width(7.dp))
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(cs.primary.copy(alpha = 0.14f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
                         ) {
                             Text(
                                 text = "A4K:$activeAnime4KBadge",
@@ -399,7 +402,8 @@ private fun HomeFloatingGlassTopBar(
             }
         }
 
-        // 3. 右侧独立分离圆形搜索与刷新按钮
+        Spacer(Modifier.width(8.dp))
+
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LiquidGlassIconButton(
                 icon = GlassIcons.Search,
@@ -409,14 +413,29 @@ private fun HomeFloatingGlassTopBar(
                 size = 48.dp,
                 iconSize = 22.dp,
             )
-            LiquidGlassIconButton(
-                icon = GlassIcons.Refresh,
-                contentDescription = stringResource(R.string.action_refresh),
-                onClick = onRefresh,
-                backdrop = backdrop,
-                size = 48.dp,
-                iconSize = 22.dp,
-            )
+            if (isRefreshing) {
+                LiquidGlassCapsule(
+                    backdrop = backdrop,
+                    elevated = true,
+                ) {
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            color = cs.primary,
+                            strokeWidth = 2.2.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            } else {
+                LiquidGlassIconButton(
+                    icon = GlassIcons.Refresh,
+                    contentDescription = stringResource(R.string.action_refresh),
+                    onClick = onRefresh,
+                    backdrop = backdrop,
+                    size = 48.dp,
+                    iconSize = 22.dp,
+                )
+            }
         }
     }
 }

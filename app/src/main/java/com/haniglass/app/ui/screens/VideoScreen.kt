@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -168,6 +170,7 @@ fun VideoScreen(
     val pluginState by anime4kManager.state.collectAsState()
     val playerSettings by prefs.playerSettings.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
+    val activeSite by prefs.activeSite.collectAsState()
     val favorites by prefs.favorites.collectAsState()
     val movableSurface = rememberMovableMpvSurface(engine)
 
@@ -377,6 +380,138 @@ fun VideoScreen(
         val d = detail ?: return@remember emptyList()
         d.versions.firstOrNull { it.key == selectedVersionKey }?.streams?.ifEmpty { d.streams }
             ?: d.streams
+    }
+
+    // 图集模式（如 HentaiClub）：直接呈现液态玻璃高清图集阅读器
+    val galleryImages = detail?.galleryImages.orEmpty()
+    if (!isLocalPlayback && galleryImages.isNotEmpty() && detail != null) {
+        val d = detail!!
+        val isFav = favorites.any { it.videoCode == d.videoCode }
+        Box(modifier = Modifier.fillMaxSize()) {
+            MonetGlassCanvas(modifier = Modifier.fillMaxSize())
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 112.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "gallery_info") {
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        backdrop = null,
+                        elevated = false,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = d.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.onSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .jellyClickable(isGlassExpand = false) { copyTitleToClipboard(d.title) },
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                LiquidGlassIconButton(
+                                    icon = if (isFav) GlassIcons.HeartFilled else GlassIcons.Heart,
+                                    contentDescription = stringResource(R.string.video_favorite),
+                                    highlighted = isFav,
+                                    backdrop = null,
+                                    size = 44.dp,
+                                    onClick = {
+                                        prefs.toggleFavorite(
+                                            VideoItem(
+                                                videoCode = d.videoCode,
+                                                title = d.title,
+                                                coverUrl = d.coverUrl,
+                                                duration = "${galleryImages.size}P",
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                            Text(
+                                text = d.introduction.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.primary,
+                            )
+                        }
+                    }
+                }
+                items(galleryImages.size, key = { "gimg_$it" }) { idx ->
+                    val imgUrl = galleryImages[idx]
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(cs.surfaceVariant),
+                    ) {
+                        AsyncImage(
+                            model = imgUrl,
+                            contentDescription = "${d.title} #${idx + 1}",
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x88000000))
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = "${idx + 1} / ${galleryImages.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                LiquidGlassIconButton(
+                    icon = GlassIcons.Back,
+                    contentDescription = stringResource(R.string.action_back),
+                    onClick = onBack,
+                    backdrop = null,
+                    size = 48.dp,
+                )
+                LiquidGlassCapsule(
+                    modifier = Modifier.weight(1f),
+                    backdrop = null,
+                    elevated = true,
+                ) {
+                    Text(
+                        text = "${activeSite.displayName} · ${galleryImages.size}P",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
+        return
     }
 
     val playerModifier = if (isFullscreen) {
@@ -1080,20 +1215,36 @@ fun VideoScreen(
                                                     )
                                                 }
 
-                                                LiquidGlassChip(
-                                                    text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
-                                                    selected = pluginState.activePresetId != "off",
-                                                    backdrop = null,
-                                                    leadingIcon = GlassIcons.Sparkles,
-                                                    onClick = { activeDrawer = PlayerDrawer.ANIME4K },
-                                                )
+                                                if (activeSite.supportsAnime4K) {
+                                                    LiquidGlassChip(
+                                                        text = "Anime4K: ${stringResource(anime4kPresetLabelRes(pluginState.activePresetId))}",
+                                                        selected = pluginState.activePresetId != "off",
+                                                        backdrop = null,
+                                                        leadingIcon = GlassIcons.Sparkles,
+                                                        onClick = { activeDrawer = PlayerDrawer.ANIME4K },
+                                                    )
+                                                }
 
-                                                LiquidGlassChip(
-                                                    text = selectedStream?.quality ?: stringResource(R.string.player_quality),
-                                                    selected = false,
-                                                    backdrop = null,
-                                                    onClick = { activeDrawer = PlayerDrawer.QUALITY },
-                                                )
+                                                if (activeStreams.isNotEmpty()) {
+                                                    LiquidGlassChip(
+                                                        text = selectedStream?.quality ?: stringResource(R.string.player_quality),
+                                                        selected = false,
+                                                        backdrop = null,
+                                                        onClick = { activeDrawer = PlayerDrawer.QUALITY },
+                                                    )
+                                                } else if (d.webPageUrl.isNotBlank()) {
+                                                    LiquidGlassChip(
+                                                        text = stringResource(R.string.action_open_in_browser),
+                                                        selected = true,
+                                                        backdrop = null,
+                                                        leadingIcon = GlassIcons.Globe,
+                                                        onClick = {
+                                                            runCatching {
+                                                                context.startActivity(Intent(Intent.ACTION_VIEW, d.webPageUrl.toUri()))
+                                                            }
+                                                        },
+                                                    )
+                                                }
                                             }
 
                                             if (d.versions.size > 1) {

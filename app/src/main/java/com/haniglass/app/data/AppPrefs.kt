@@ -11,17 +11,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object HanimeMirrors {
-    val URLS = listOf(
+    val HANIME1_URLS = listOf(
         "https://hanime1.me/",
         "https://hanime1.com/",
         "https://hanimeone.me/",
-        "https://javchu.com/",
+    )
+    val URLS = HANIME1_URLS + listOf(
+        SiteSource.JAVCHU.defaultBaseUrl,
+        SiteSource.PORNBEST.defaultBaseUrl,
+        SiteSource.HENTAICLUB.defaultBaseUrl,
+        SiteSource.DARADARA.defaultBaseUrl,
     )
     const val JAVCHU_URL = "https://javchu.com/"
     const val PRIMARY_MEDIA_CDN = "vdownload.hembed.com"
     const val BACKUP_MEDIA_CDN = "1497203185.rsc.cdn77.org"
     const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
 
     fun isJavchu(baseUrl: String): Boolean = baseUrl.contains("javchu", ignoreCase = true)
 }
@@ -32,9 +37,9 @@ data class PrivacySettings(
 )
 
 data class PlayerSettings(
-    val hwdec: String = "mediacodec-copy", // auto-copy / mediacodec-copy / mediacodec / vulkan-copy / vulkan / no
-    val renderer: String = "gpu",          // gpu / gpu-next
-    val profile: String = "default",       // default / fast / gpu-hq
+    val hwdec: String = "mediacodec-copy",
+    val renderer: String = "gpu",
+    val profile: String = "default",
     val framedrop: Boolean = true,
     val deband: Boolean = false,
     val cacheSecs: Int = 30,
@@ -50,7 +55,8 @@ data class StorageSettings(
 )
 
 data class NetworkSettings(
-    val baseUrl: String = HanimeMirrors.URLS.first(),
+    val baseUrl: String = HanimeMirrors.HANIME1_URLS.first(),
+    val hanimeMirrorUrl: String = HanimeMirrors.HANIME1_URLS.first(),
     val useBackupCdn: Boolean = false,
     val cloudflareCookie: String = "",
     val loginCookie: String = "",
@@ -59,12 +65,16 @@ data class NetworkSettings(
 )
 
 /**
- * 极轻量本地持久化存储（SharedPreferences + org.json），零数据库初始化开销。
+ * 极轻量多站点隔离本地持久化存储：
+ * 每个站点拥有独立的登录 Cookie、CF Cookie、账号资料、下载目录、Anime4K 档位、片库收藏与观看历史。
  */
 class AppPrefs(context: Context) {
 
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("haniglass_prefs", Context.MODE_PRIVATE)
+
+    private val _activeSite = MutableStateFlow(loadActiveSite())
+    val activeSite: StateFlow<SiteSource> = _activeSite.asStateFlow()
 
     private val _glassConfig = MutableStateFlow(loadGlassConfig())
     val glassConfig: StateFlow<GlassConfig> = _glassConfig.asStateFlow()
@@ -72,28 +82,45 @@ class AppPrefs(context: Context) {
     private val _playerSettings = MutableStateFlow(loadPlayerSettings())
     val playerSettings: StateFlow<PlayerSettings> = _playerSettings.asStateFlow()
 
-    private val _storageSettings = MutableStateFlow(loadStorageSettings())
+    private val _storageSettings = MutableStateFlow(loadStorageSettings(_activeSite.value))
     val storageSettings: StateFlow<StorageSettings> = _storageSettings.asStateFlow()
 
-    private val _networkSettings = MutableStateFlow(loadNetworkSettings())
+    private val _networkSettings = MutableStateFlow(loadNetworkSettings(_activeSite.value))
     val networkSettings: StateFlow<NetworkSettings> = _networkSettings.asStateFlow()
 
     private val _privacySettings = MutableStateFlow(loadPrivacySettings())
     val privacySettings: StateFlow<PrivacySettings> = _privacySettings.asStateFlow()
 
-    private val _userProfile = MutableStateFlow(loadUserProfile())
+    private val _userProfile = MutableStateFlow(loadUserProfile(_activeSite.value))
     val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
 
-    private val _favorites = MutableStateFlow(loadFavorites())
+    private val _favorites = MutableStateFlow(loadFavorites(_activeSite.value))
     val favorites: StateFlow<List<VideoItem>> = _favorites.asStateFlow()
 
-    private val _history = MutableStateFlow(loadHistory())
+    private val _history = MutableStateFlow(loadHistory(_activeSite.value))
     val history: StateFlow<List<WatchHistoryEntry>> = _history.asStateFlow()
 
-    // Anime4K 默认关闭，按需开启，避免默认额外 GPU 负载
+    /**
+     * 当前站点的 Anime4K 档位：若当前站点不支持超分（如真人 AV / 图集站），始终返回 "off"。
+     */
     var anime4kPresetId: String
-        get() = sp.getString("anime4k_preset_v2", "off") ?: "off"
-        set(value) = sp.edit().putString("anime4k_preset_v2", value).apply()
+        get() {
+            val site = _activeSite.value
+            if (!site.supportsAnime4K) return "off"
+            val siteKey = "site_${site.id}_anime4k_preset"
+            return if (sp.contains(siteKey)) {
+                sp.getString(siteKey, "off") ?: "off"
+            } else if (site == SiteSource.HANIME1) {
+                sp.getString("anime4k_preset_v2", "off") ?: "off"
+            } else {
+                "off"
+            }
+        }
+        set(value) {
+            val site = _activeSite.value
+            if (!site.supportsAnime4K) return
+            sp.edit().putString("site_${site.id}_anime4k_preset", value).apply()
+        }
 
     var customShaderChainJson: String
         get() = sp.getString("anime4k_custom_chain", "[]") ?: "[]"
@@ -102,6 +129,75 @@ class AppPrefs(context: Context) {
     var downloadsJson: String
         get() = sp.getString("local_downloads", "[]") ?: "[]"
         set(value) = sp.edit().putString("local_downloads", value).apply()
+
+    private fun loadActiveSite(): SiteSource {
+        val savedId = sp.getString("active_site_id", null)
+        if (!savedId.isNullOrBlank()) return SiteSource.fromId(savedId)
+        val legacyUrl = sp.getString("net_base_url", "") ?: ""
+        return when {
+            legacyUrl.contains("javchu", ignoreCase = true) -> SiteSource.JAVCHU
+            legacyUrl.contains("pornbest", ignoreCase = true) -> SiteSource.PORNBEST
+            legacyUrl.contains("hentaiclub", ignoreCase = true) -> SiteSource.HENTAICLUB
+            legacyUrl.contains("daradara", ignoreCase = true) -> SiteSource.DARADARA
+            else -> SiteSource.HANIME1
+        }
+    }
+
+    /**
+     * 切换站点并原子同步该站点独立的账号、Cookie、下载目录、收藏与历史记录。
+     */
+    fun switchSite(site: SiteSource) {
+        if (_activeSite.value == site) return
+        _activeSite.value = site
+        sp.edit().putString("active_site_id", site.id).apply()
+        _networkSettings.value = loadNetworkSettings(site)
+        _storageSettings.value = loadStorageSettings(site)
+        _userProfile.value = loadUserProfile(site)
+        _favorites.value = loadFavorites(site)
+        _history.value = loadHistory(site)
+    }
+
+    fun getSiteBaseUrl(site: SiteSource): String = when (site) {
+        SiteSource.HANIME1 -> sp.getString("hanime1_mirror_url", HanimeMirrors.HANIME1_URLS.first())
+            ?.takeIf { it.startsWith("http") } ?: HanimeMirrors.HANIME1_URLS.first()
+        else -> site.defaultBaseUrl
+    }
+
+    fun getSiteLoginCookie(site: SiteSource): String {
+        val key = "site_${site.id}_login_cookie"
+        return if (sp.contains(key)) {
+            sp.getString(key, "") ?: ""
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("net_login_cookie", "") ?: ""
+        } else {
+            ""
+        }
+    }
+
+    fun setSiteLoginCookie(site: SiteSource, cookie: String) {
+        sp.edit().putString("site_${site.id}_login_cookie", cookie).apply()
+        if (_activeSite.value == site) {
+            _networkSettings.value = _networkSettings.value.copy(loginCookie = cookie)
+        }
+    }
+
+    fun getSiteCfCookie(site: SiteSource): String {
+        val key = "site_${site.id}_cf_cookie"
+        return if (sp.contains(key)) {
+            sp.getString(key, "") ?: ""
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("net_cf_cookie", "") ?: ""
+        } else {
+            ""
+        }
+    }
+
+    fun setSiteCfCookie(site: SiteSource, cookie: String) {
+        sp.edit().putString("site_${site.id}_cf_cookie", cookie).apply()
+        if (_activeSite.value == site) {
+            _networkSettings.value = _networkSettings.value.copy(cloudflareCookie = cookie)
+        }
+    }
 
     private fun loadGlassConfig(): GlassConfig {
         val tmName = sp.getString("theme_mode", ThemeMode.SYSTEM.name)
@@ -149,45 +245,71 @@ class AppPrefs(context: Context) {
             .apply()
     }
 
-    private fun loadStorageSettings(): StorageSettings = StorageSettings(
-        imageCacheMb = sp.getInt("storage_img_cache_mb", 64),
-        keepPageCache = sp.getBoolean("storage_keep_page_cache", true),
-        downloadTreeUri = sp.getString("storage_dl_tree_uri", "") ?: "",
-        downloadDirLabel = sp.getString("storage_dl_dir_label", "") ?: "",
-    )
+    private fun loadStorageSettings(site: SiteSource): StorageSettings {
+        val treeKey = "site_${site.id}_dl_tree_uri"
+        val labelKey = "site_${site.id}_dl_dir_label"
+        val tree = if (sp.contains(treeKey)) {
+            sp.getString(treeKey, "") ?: ""
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("storage_dl_tree_uri", "") ?: ""
+        } else {
+            ""
+        }
+        val label = if (sp.contains(labelKey)) {
+            sp.getString(labelKey, "") ?: ""
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("storage_dl_dir_label", "") ?: ""
+        } else {
+            ""
+        }
+        return StorageSettings(
+            imageCacheMb = sp.getInt("storage_img_cache_mb", 64),
+            keepPageCache = sp.getBoolean("storage_keep_page_cache", true),
+            downloadTreeUri = tree,
+            downloadDirLabel = label,
+        )
+    }
 
     fun updateStorageSettings(transform: (StorageSettings) -> StorageSettings) {
+        val site = _activeSite.value
         val next = transform(_storageSettings.value)
         _storageSettings.value = next
         sp.edit()
             .putInt("storage_img_cache_mb", next.imageCacheMb)
             .putBoolean("storage_keep_page_cache", next.keepPageCache)
-            .putString("storage_dl_tree_uri", next.downloadTreeUri)
-            .putString("storage_dl_dir_label", next.downloadDirLabel)
+            .putString("site_${site.id}_dl_tree_uri", next.downloadTreeUri)
+            .putString("site_${site.id}_dl_dir_label", next.downloadDirLabel)
             .apply()
     }
 
-    private fun loadNetworkSettings(): NetworkSettings = NetworkSettings(
-        baseUrl = sp.getString("net_base_url", HanimeMirrors.URLS.first())
-            ?: HanimeMirrors.URLS.first(),
-        useBackupCdn = sp.getBoolean("net_backup_cdn", false),
-        cloudflareCookie = sp.getString("net_cf_cookie", "") ?: "",
-        loginCookie = sp.getString("net_login_cookie", "") ?: "",
-        httpProxyHost = sp.getString("net_proxy_host", "") ?: "",
-        httpProxyPort = sp.getInt("net_proxy_port", 0),
-    )
+    private fun loadNetworkSettings(site: SiteSource): NetworkSettings {
+        val mirror = sp.getString("hanime1_mirror_url", HanimeMirrors.HANIME1_URLS.first())
+            ?: HanimeMirrors.HANIME1_URLS.first()
+        return NetworkSettings(
+            baseUrl = getSiteBaseUrl(site),
+            hanimeMirrorUrl = mirror,
+            useBackupCdn = sp.getBoolean("net_backup_cdn", false),
+            cloudflareCookie = getSiteCfCookie(site),
+            loginCookie = getSiteLoginCookie(site),
+            httpProxyHost = sp.getString("net_proxy_host", "") ?: "",
+            httpProxyPort = sp.getInt("net_proxy_port", 0),
+        )
+    }
 
     fun updateNetworkSettings(transform: (NetworkSettings) -> NetworkSettings) {
+        val site = _activeSite.value
         val next = transform(_networkSettings.value)
         _networkSettings.value = next
-        sp.edit()
-            .putString("net_base_url", next.baseUrl)
+        val ed = sp.edit()
             .putBoolean("net_backup_cdn", next.useBackupCdn)
-            .putString("net_cf_cookie", next.cloudflareCookie)
-            .putString("net_login_cookie", next.loginCookie)
+            .putString("site_${site.id}_cf_cookie", next.cloudflareCookie)
+            .putString("site_${site.id}_login_cookie", next.loginCookie)
             .putString("net_proxy_host", next.httpProxyHost)
             .putInt("net_proxy_port", next.httpProxyPort)
-            .apply()
+        if (site == SiteSource.HANIME1) {
+            ed.putString("hanime1_mirror_url", next.baseUrl)
+        }
+        ed.apply()
     }
 
     private fun loadPrivacySettings(): PrivacySettings = PrivacySettings(
@@ -204,28 +326,52 @@ class AppPrefs(context: Context) {
             .apply()
     }
 
-    private fun loadUserProfile(): UserProfile? {
-        val uid = sp.getString("user_id", "") ?: ""
-        val name = sp.getString("user_name", "") ?: ""
-        val avatar = sp.getString("user_avatar", "") ?: ""
+    private fun loadUserProfile(site: SiteSource): UserProfile? {
+        if (!site.supportsLogin) return null
+        val uidKey = "site_${site.id}_user_id"
+        val uid = if (sp.contains(uidKey)) {
+            sp.getString(uidKey, "") ?: ""
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("user_id", "") ?: ""
+        } else {
+            ""
+        }
+        val name = if (sp.contains("site_${site.id}_user_name")) {
+            sp.getString("site_${site.id}_user_name", "") ?: ""
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("user_name", "") ?: ""
+        } else {
+            ""
+        }
+        val avatar = if (sp.contains("site_${site.id}_user_avatar")) {
+            sp.getString("site_${site.id}_user_avatar", "") ?: ""
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("user_avatar", "") ?: ""
+        } else {
+            ""
+        }
         return if (uid.isNotBlank() && name.isNotBlank()) UserProfile(uid, name, avatar) else null
     }
 
-    fun updateUserProfile(profile: UserProfile?) {
-        _userProfile.value = profile
+    fun updateUserProfile(profile: UserProfile?, site: SiteSource = _activeSite.value) {
+        if (!site.supportsLogin) return
         sp.edit()
-            .putString("user_id", profile?.userId.orEmpty())
-            .putString("user_name", profile?.username.orEmpty())
-            .putString("user_avatar", profile?.avatarUrl.orEmpty())
+            .putString("site_${site.id}_user_id", profile?.userId.orEmpty())
+            .putString("site_${site.id}_user_name", profile?.username.orEmpty())
+            .putString("site_${site.id}_user_avatar", profile?.avatarUrl.orEmpty())
             .apply()
+        if (_activeSite.value == site) {
+            _userProfile.value = profile
+        }
     }
 
-    fun clearLoginSession() {
-        updateUserProfile(null)
-        updateNetworkSettings { it.copy(loginCookie = "") }
+    fun clearLoginSession(site: SiteSource = _activeSite.value) {
+        updateUserProfile(null, site)
+        setSiteLoginCookie(site, "")
     }
 
     fun toggleFavorite(item: VideoItem): Boolean {
+        val site = _activeSite.value
         val current = _favorites.value.toMutableList()
         val idx = current.indexOfFirst { it.videoCode == item.videoCode }
         val added = if (idx >= 0) {
@@ -236,12 +382,19 @@ class AppPrefs(context: Context) {
             true
         }
         _favorites.value = current
-        saveFavorites(current)
+        saveFavorites(site, current)
         return added
     }
 
-    private fun loadFavorites(): List<VideoItem> {
-        val raw = sp.getString("local_favorites", "[]") ?: "[]"
+    private fun loadFavorites(site: SiteSource): List<VideoItem> {
+        val key = "site_${site.id}_favorites"
+        val raw = if (sp.contains(key)) {
+            sp.getString(key, "[]") ?: "[]"
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("local_favorites", "[]") ?: "[]"
+        } else {
+            "[]"
+        }
         return runCatching {
             val arr = JSONArray(raw)
             buildList(arr.length()) {
@@ -263,7 +416,7 @@ class AppPrefs(context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private fun saveFavorites(list: List<VideoItem>) {
+    private fun saveFavorites(site: SiteSource, list: List<VideoItem>) {
         val arr = JSONArray()
         list.take(200).forEach {
             arr.put(
@@ -278,7 +431,7 @@ class AppPrefs(context: Context) {
                 },
             )
         }
-        sp.edit().putString("local_favorites", arr.toString()).apply()
+        sp.edit().putString("site_${site.id}_favorites", arr.toString()).apply()
     }
 
     fun recordHistory(
@@ -289,6 +442,7 @@ class AppPrefs(context: Context) {
         positionMs: Long,
         durationMs: Long,
     ) {
+        val site = _activeSite.value
         val current = _history.value.toMutableList()
         current.removeAll { it.videoCode == videoCode }
         current.add(
@@ -305,19 +459,27 @@ class AppPrefs(context: Context) {
         )
         val trimmed = current.take(100)
         _history.value = trimmed
-        saveHistory(trimmed)
+        saveHistory(site, trimmed)
     }
 
     fun clearHistory() {
+        val site = _activeSite.value
         _history.value = emptyList()
-        sp.edit().putString("local_history", "[]").apply()
+        sp.edit().putString("site_${site.id}_history", "[]").apply()
     }
 
     fun getLastPositionMs(videoCode: String): Long =
         _history.value.firstOrNull { it.videoCode == videoCode }?.positionMs ?: 0L
 
-    private fun loadHistory(): List<WatchHistoryEntry> {
-        val raw = sp.getString("local_history", "[]") ?: "[]"
+    private fun loadHistory(site: SiteSource): List<WatchHistoryEntry> {
+        val key = "site_${site.id}_history"
+        val raw = if (sp.contains(key)) {
+            sp.getString(key, "[]") ?: "[]"
+        } else if (site == SiteSource.HANIME1) {
+            sp.getString("local_history", "[]") ?: "[]"
+        } else {
+            "[]"
+        }
         return runCatching {
             val arr = JSONArray(raw)
             buildList(arr.length()) {
@@ -339,7 +501,7 @@ class AppPrefs(context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private fun saveHistory(list: List<WatchHistoryEntry>) {
+    private fun saveHistory(site: SiteSource, list: List<WatchHistoryEntry>) {
         val arr = JSONArray()
         list.forEach {
             arr.put(
@@ -354,6 +516,6 @@ class AppPrefs(context: Context) {
                 },
             )
         }
-        sp.edit().putString("local_history", arr.toString()).apply()
+        sp.edit().putString("site_${site.id}_history", arr.toString()).apply()
     }
 }

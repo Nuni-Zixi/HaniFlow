@@ -27,7 +27,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * 轻量级 OkHttp 网络层，支持官方登录会话 Cookie、Cloudflare 验证与站点镜像切换。
+ * 5 站点统一轻量网络层：
+ * - 支持 Hanime1 / JavChu / PornBest / HentaiClub / DaraDara；
+ * - 每个站点独立 Cookie 隔离（切换站点不掉登录）；
+ * - 自动拦截 Cloudflare 403 与 WAF 492（如 PornBest）唤起交互验证并返回重试。
  */
 class HanimeNetwork(
     private val context: Context,
@@ -41,10 +44,18 @@ class HanimeNetwork(
     @Volatile
     private var countryFetched = false
 
+    private fun siteForHost(host: String): SiteSource = when {
+        host.contains("javchu", ignoreCase = true) -> SiteSource.JAVCHU
+        host.contains("pornbest", ignoreCase = true) -> SiteSource.PORNBEST
+        host.contains("hentaiclub", ignoreCase = true) -> SiteSource.HENTAICLUB
+        host.contains("daradara", ignoreCase = true) -> SiteSource.DARADARA
+        else -> SiteSource.HANIME1
+    }
+
     private val cookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             cookies.forEach { cookie ->
-                serverCookies["${cookie.name}|${cookie.path}"] = cookie
+                serverCookies["${url.host}|${cookie.name}|${cookie.path}"] = cookie
             }
         }
 
@@ -55,32 +66,41 @@ class HanimeNetwork(
                 .sortedByDescending { it.path.length }
                 .forEach { merged.putIfAbsent(it.name, it) }
 
-            val net = prefs.networkSettings.value
-            if (net.cloudflareCookie.isNotBlank()) {
-                parseCookieHeader(net.cloudflareCookie, url.host).forEach { merged.putIfAbsent(it.name, it) }
+            val targetSite = siteForHost(url.host)
+            val cfCookie = prefs.getSiteCfCookie(targetSite)
+            if (cfCookie.isNotBlank()) {
+                parseCookieHeader(cfCookie, url.host).forEach { merged.putIfAbsent(it.name, it) }
             }
-            if (net.loginCookie.isNotBlank()) {
-                parseCookieHeader(net.loginCookie, url.host).forEach { merged.putIfAbsent(it.name, it) }
+            if (targetSite.supportsLogin) {
+                val loginCookie = prefs.getSiteLoginCookie(targetSite)
+                if (loginCookie.isNotBlank()) {
+                    parseCookieHeader(loginCookie, url.host).forEach { merged.putIfAbsent(it.name, it) }
+                }
             }
 
-            runCatching {
-                Cookie.Builder().domain(url.host).name("user_lang").value("zh-TW").build()
-            }.getOrNull()?.let { merged[it.name] = it }
+            if (targetSite == SiteSource.HANIME1 || targetSite == SiteSource.JAVCHU) {
+                runCatching {
+                    Cookie.Builder().domain(url.host).name("user_lang").value("zh-TW").build()
+                }.getOrNull()?.let { merged[it.name] = it }
+            }
 
             return merged.values.toList()
         }
     }
 
-    fun clearSessionCookies() {
-        serverCookies.clear()
-        prefs.clearLoginSession()
+    fun clearSessionCookies(site: SiteSource = prefs.activeSite.value) {
+        val hostKey = site.displayHost.substringBefore('.')
+        serverCookies.keys.removeAll { it.contains(hostKey, ignoreCase = true) }
+        prefs.clearLoginSession(site)
     }
 
     private val userAgentAndRefererInterceptor = Interceptor { chain ->
-        val baseUrl = prefs.networkSettings.value.baseUrl
+        val reqUrl = chain.request().url
+        val site = siteForHost(reqUrl.host)
+        val referer = prefs.getSiteBaseUrl(site)
         val req = chain.request().newBuilder()
             .header("User-Agent", HanimeMirrors.USER_AGENT)
-            .header("Referer", baseUrl)
+            .header("Referer", referer)
             .header("Accept-Language", "zh-TW,zh-CN;q=0.9,zh;q=0.8,en;q=0.7")
             .build()
         chain.proceed(req)
@@ -89,18 +109,22 @@ class HanimeNetwork(
     private val cloudflareInterceptor = Interceptor { chain ->
         val request = chain.request()
         val response = chain.proceed(request)
-        if (response.code == 403 && response.header("cf-mitigated") == "challenge") {
+        val isCfChallenge = response.code == 403 && response.header("cf-mitigated") == "challenge"
+        val isWafChallenge = response.code == 492
+        if (isCfChallenge || isWafChallenge) {
             response.close()
+            val targetSite = siteForHost(request.url.host)
             val latch = CountDownLatch(1)
-            CloudflareActivity.onVerificationDone = { cookie ->
+            CloudflareActivity.onVerificationDone = { cookie, _ ->
                 if (!cookie.isNullOrBlank()) {
-                    prefs.updateNetworkSettings { it.copy(cloudflareCookie = cookie) }
+                    prefs.setSiteCfCookie(targetSite, cookie)
                 }
                 latch.countDown()
             }
             val intent = Intent(context, CloudflareActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(CloudflareActivity.EXTRA_URL, request.url.toString())
+                putExtra(CloudflareActivity.EXTRA_SITE_ID, targetSite.id)
             }
             try {
                 context.startActivity(intent)
@@ -149,7 +173,9 @@ class HanimeNetwork(
         return builder.build()
     }
 
-    fun currentBaseUrl(): String = prefs.networkSettings.value.baseUrl
+    fun activeSite(): SiteSource = prefs.activeSite.value
+
+    fun currentBaseUrl(): String = prefs.getSiteBaseUrl(prefs.activeSite.value)
 
     fun rewriteMediaCdn(url: String): String {
         if (!prefs.networkSettings.value.useBackupCdn) return url
@@ -167,11 +193,21 @@ class HanimeNetwork(
 
     suspend fun fetchHomePage(): Result<HomePageData> = withContext(Dispatchers.IO) {
         runCatching {
+            val site = activeSite()
             val baseUrl = currentBaseUrl()
             val html = executeGet(baseUrl)
-            val data = HanimeParser.parseHomePage(html, baseUrl, ::rewriteMediaCdn)
-            if (data.userProfile != null) {
-                prefs.updateUserProfile(data.userProfile)
+            val data = when (site) {
+                SiteSource.HANIME1, SiteSource.JAVCHU ->
+                    HanimeParser.parseHomePage(html, baseUrl, ::rewriteMediaCdn)
+                SiteSource.PORNBEST ->
+                    MultiSiteParser.parsePornbestHome(html, baseUrl)
+                SiteSource.HENTAICLUB ->
+                    MultiSiteParser.parseHentaiClubHome(html, baseUrl)
+                SiteSource.DARADARA ->
+                    MultiSiteParser.parseDaradaraHome(html, baseUrl)
+            }
+            if (site.supportsLogin && data.userProfile != null) {
+                prefs.updateUserProfile(data.userProfile, site)
             }
             data
         }
@@ -182,27 +218,88 @@ class HanimeNetwork(
         page: Int = 1,
     ): Result<SearchResult> = withContext(Dispatchers.IO) {
         runCatching {
+            val site = activeSite()
             val baseUrl = currentBaseUrl()
-            val urlBuilder = "${baseUrl}search".toHttpUrl().newBuilder()
-                .addQueryParameter("page", page.coerceAtLeast(1).toString())
-
-            if (filter.query.isNotBlank()) urlBuilder.addQueryParameter("query", filter.query)
-            if (filter.genre.isNotBlank()) urlBuilder.addQueryParameter("genre", filter.genre)
-            if (filter.sort.isNotBlank()) urlBuilder.addQueryParameter("sort", filter.sort)
-            if (filter.duration.isNotBlank()) urlBuilder.addQueryParameter("duration", filter.duration)
-            if (filter.tag.isNotBlank()) urlBuilder.addQueryParameter("tags[]", filter.tag)
-
-            val html = executeGet(urlBuilder.build().toString())
-            HanimeParser.parseSearchResult(html, baseUrl, page, ::rewriteMediaCdn)
+            val safePage = page.coerceAtLeast(1)
+            when (site) {
+                SiteSource.HANIME1, SiteSource.JAVCHU -> {
+                    val urlBuilder = "${baseUrl}search".toHttpUrl().newBuilder()
+                        .addQueryParameter("page", safePage.toString())
+                    if (filter.query.isNotBlank()) urlBuilder.addQueryParameter("query", filter.query)
+                    if (filter.genre.isNotBlank()) urlBuilder.addQueryParameter("genre", filter.genre)
+                    if (filter.sort.isNotBlank()) urlBuilder.addQueryParameter("sort", filter.sort)
+                    if (filter.duration.isNotBlank()) urlBuilder.addQueryParameter("duration", filter.duration)
+                    if (filter.tag.isNotBlank()) urlBuilder.addQueryParameter("tags[]", filter.tag)
+                    val html = executeGet(urlBuilder.build().toString())
+                    HanimeParser.parseSearchResult(html, baseUrl, safePage, ::rewriteMediaCdn)
+                }
+                SiteSource.PORNBEST -> {
+                    val targetUrl = when {
+                        filter.query.isNotBlank() ->
+                            "${baseUrl}s/${android.net.Uri.encode(filter.query)}?page=$safePage"
+                        filter.genre.isNotBlank() ->
+                            "${baseUrl}c/${filter.genre}?page=$safePage"
+                        else ->
+                            "${baseUrl}?page=$safePage"
+                    }
+                    val html = executeGet(targetUrl)
+                    MultiSiteParser.parsePornbestSearch(html, baseUrl, safePage)
+                }
+                SiteSource.HENTAICLUB -> {
+                    val targetUrl = when {
+                        filter.query.isNotBlank() ->
+                            "${baseUrl}search/?q=${android.net.Uri.encode(filter.query)}&page=$safePage"
+                        filter.genre == "r15rand" -> "${baseUrl}r15rand"
+                        filter.genre == "r18rand" -> "${baseUrl}r18rand"
+                        filter.genre == "r18" ->
+                            if (safePage <= 1) "${baseUrl}sort/r18.html" else "${baseUrl}sort/r18/$safePage.html"
+                        filter.genre == "r15" ->
+                            if (safePage <= 1) "${baseUrl}sort/r15.html" else "${baseUrl}sort/r15/$safePage.html"
+                        else ->
+                            if (safePage <= 1) baseUrl else "${baseUrl}page/$safePage.html"
+                    }
+                    val html = executeGet(targetUrl)
+                    MultiSiteParser.parseHentaiClubSearch(html, baseUrl, safePage)
+                }
+                SiteSource.DARADARA -> {
+                    val urlBuilder = "${baseUrl}anime/search".toHttpUrl().newBuilder()
+                        .addQueryParameter("page", safePage.toString())
+                    if (filter.query.isNotBlank()) urlBuilder.addQueryParameter("query", filter.query)
+                    if (filter.genre.isNotBlank()) urlBuilder.addQueryParameter("sort", filter.genre)
+                    val html = executeGet(urlBuilder.build().toString())
+                    MultiSiteParser.parseDaradaraSearch(html, baseUrl, safePage)
+                }
+            }
         }
     }
 
     suspend fun fetchVideoDetail(videoCode: String): Result<VideoDetail> = withContext(Dispatchers.IO) {
         runCatching {
+            val site = activeSite()
             val baseUrl = currentBaseUrl()
-            val url = "${baseUrl}watch?v=$videoCode"
-            val html = executeGet(url)
-            HanimeParser.parseVideoDetail(html, videoCode, baseUrl, ::rewriteMediaCdn)
+            when (site) {
+                SiteSource.HANIME1, SiteSource.JAVCHU -> {
+                    val url = "${baseUrl}watch?v=$videoCode"
+                    val html = executeGet(url)
+                    HanimeParser.parseVideoDetail(html, videoCode, baseUrl, ::rewriteMediaCdn)
+                        .copy(webPageUrl = url, siteId = site.id)
+                }
+                SiteSource.PORNBEST -> {
+                    val url = "${baseUrl}${videoCode.trimStart('/')}"
+                    val html = executeGet(url)
+                    MultiSiteParser.parsePornbestDetail(html, videoCode, baseUrl)
+                }
+                SiteSource.HENTAICLUB -> {
+                    val url = "${baseUrl}${videoCode.trimStart('/')}"
+                    val html = executeGet(url)
+                    MultiSiteParser.parseHentaiClubDetail(html, videoCode, baseUrl)
+                }
+                SiteSource.DARADARA -> {
+                    val url = "${baseUrl}anime/$videoCode"
+                    val html = executeGet(url)
+                    MultiSiteParser.parseDaradaraDetail(html, videoCode, baseUrl)
+                }
+            }
         }
     }
 
@@ -211,6 +308,10 @@ class HanimeNetwork(
         offset: Int? = null,
     ): Result<CommentsPage> = withContext(Dispatchers.IO) {
         runCatching {
+            val site = activeSite()
+            if (site != SiteSource.HANIME1 && site != SiteSource.JAVCHU) {
+                return@runCatching CommentsPage(emptyList(), hasMore = false, nextOffset = null)
+            }
             val baseUrl = currentBaseUrl()
             val urlBuilder = "${baseUrl}loadComment".toHttpUrl().newBuilder()
                 .addQueryParameter("type", "video")
@@ -226,7 +327,7 @@ class HanimeNetwork(
 
     suspend fun fetchUserList(
         userId: String,
-        listType: String, // "likes" | "saves" | "histories"
+        listType: String,
         page: Int = 1,
     ): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
         runCatching {
@@ -248,6 +349,20 @@ class HanimeNetwork(
                 executeGet("${baseUrl}user/$userId/subscriptions?page=$page")
             }
             HanimeParser.parseUserVideoList(html, baseUrl, ::rewriteMediaCdn)
+        }
+    }
+
+    suspend fun fetchSubscribedArtists(
+        userId: String,
+    ): Result<List<VideoArtist>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = currentBaseUrl()
+            val html = runCatching {
+                executeGet("${baseUrl}subscriptions")
+            }.getOrElse {
+                executeGet("${baseUrl}user/$userId/subscriptions")
+            }
+            MultiSiteParser.parseSubscribedArtists(html, baseUrl, ::rewriteMediaCdn)
         }
     }
 
@@ -302,9 +417,6 @@ class HanimeNetwork(
         }
     }
 
-    /**
-     * 加入/移出官方稍后再看（listCode = "WL"）或任意自定义播放列表（listCode = playlistCode）。
-     */
     suspend fun toggleSaveToList(
         videoCode: String,
         listCode: String,
@@ -367,9 +479,6 @@ class HanimeNetwork(
         }
     }
 
-    /**
-     * 获取当前网络出口所在国家，格式化为「中文国家名称（English Country Name）」。
-     */
     suspend fun refreshCurrentCountry(force: Boolean = false) = withContext(Dispatchers.IO) {
         if (countryFetched && !force) return@withContext
         val iso = runCatching {
