@@ -18,6 +18,7 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+        resourceConfigurations += listOf("zh-rCN", "zh-rTW", "en")
     }
 
     buildTypes {
@@ -43,7 +44,6 @@ android {
     }
 
     androidResources {
-        localeFilters += listOf("zh-rCN", "zh-rTW", "en")
         // Strip unused 6MB subfont.ttf from mpv AAR to keep APK ultra-lightweight
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:!subfont.ttf"
     }
