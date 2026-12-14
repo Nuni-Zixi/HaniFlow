@@ -566,15 +566,15 @@ class HanimeNetwork(
                     val u = m.value.trimEnd(',', ';', ')')
                     if (!VideoDownloader.isDownloadableStreamUrl(u)) return@forEach
                     if (u.contains("preview", ignoreCase = true) || u.contains("trailer", ignoreCase = true)) return@forEach
-                    val quality = when {
-                        u.contains("2160") || u.contains("4k", ignoreCase = true) -> "4K"
-                        u.contains("1080") -> "1080P"
-                        u.contains("720") -> "720P"
-                        u.contains("480") -> "480P"
-                        u.contains(".m3u8", ignoreCase = true) -> "HLS"
-                        else -> "MP4"
+                    val (quality, height) = when {
+                        u.contains("2160") || u.contains("4k", ignoreCase = true) -> "4K" to 2160
+                        u.contains("1080") -> "1080P" to 1080
+                        u.contains("720") -> "720P" to 720
+                        u.contains("480") -> "480P" to 480
+                        u.contains(".m3u8", ignoreCase = true) -> "HLS" to 720
+                        else -> "MP4" to 720
                     }
-                    found.putIfAbsent(u, VideoStream(quality = quality, url = u))
+                    found.putIfAbsent(u, VideoStream(quality = quality, height = height, url = u))
                 }
             }
 
