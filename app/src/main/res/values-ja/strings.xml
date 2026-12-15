@@ -675,7 +675,7 @@
     <string name="proxy_switched_off_toast">プロキシを無効化（直接接続）</string>
     <string name="proxy_node_applied_off_toast">ノードを適用：%1$s（上部のスイッチで有効化してください）</string>
     <string name="cover_blur_notice_title">全体カバーぼかし保護</string>
-    <string name="cover_blur_notice_body">周囲への配慮のため、デフォルトで全体のカバーぼかしマスクが有効になっています。下部バーのホームボタンを素早く複数回タップすると解除され、ホームボタンを%1$d秒間長押しすると再び有効になります。</string>
+    <string name="cover_blur_notice_body">周囲への配慮のため、デフォルトで全体のカバーぼかしマスクが有効になっています。下部バーのホームボタンを素早く複数回タップすると解除され、ホームボタンを%1$d秒間長押しすると再び有効になります。ホーム画面の左端からスワイプするか左上のアイコンをタップすると、サイドバーのマスク設定から自由にカスタマイズできます。</string>
     <string name="cover_blur_notice_dont_show">今後このお知らせを表示しない</string>
     <string name="cover_blur_notice_confirm">確定</string>
     <string name="cover_blur_disabled_toast">全体カバーぼかしマスクを解除しました</string>

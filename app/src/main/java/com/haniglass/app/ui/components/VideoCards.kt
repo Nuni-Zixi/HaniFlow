@@ -35,13 +35,13 @@ import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.HomeBanner
 import com.haniglass.app.data.VideoItem
+import com.haniglass.app.ui.glass.CoverAsyncImage
 import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LocalBlurCovers
-import com.haniglass.app.ui.glass.coverBlurEffect
 
 @Composable
 fun HeroGlassBanner(
@@ -62,13 +62,14 @@ fun HeroGlassBanner(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             val blurCovers = LocalBlurCovers.current
-            AsyncImage(
+            CoverAsyncImage(
                 model = banner.picUrl,
                 contentDescription = banner.title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .coverBlurEffect(blurCovers),
+                maxDecodeWidth = 960,
+                maxDecodeHeight = 560,
+                blurEnabled = blurCovers,
+                modifier = Modifier.fillMaxSize(),
             )
             CoverBlurOverlay(enabled = blurCovers)
             Box(
@@ -169,13 +170,14 @@ fun GlassVideoCard(
                     .background(cs.surfaceVariant),
             ) {
                 val blurCovers = LocalBlurCovers.current
-                AsyncImage(
+                CoverAsyncImage(
                     model = item.coverUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .coverBlurEffect(blurCovers),
+                    maxDecodeWidth = 480,
+                    maxDecodeHeight = 320,
+                    blurEnabled = blurCovers,
+                    modifier = Modifier.fillMaxSize(),
                 )
                 CoverBlurOverlay(enabled = blurCovers)
                 Box(

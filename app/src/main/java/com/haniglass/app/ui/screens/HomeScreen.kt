@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -207,7 +208,7 @@ fun HomeScreen(
         }
     }
 
-    val splitProgress by animateFloatAsState(
+    val splitProgressState = animateFloatAsState(
         targetValue = if (categoriesExpanded) 1f else 0f,
         animationSpec = LiquidSprings.HeaderSmooth,
         label = "home_glass_split",
@@ -255,17 +256,24 @@ fun HomeScreen(
 
     val isDark = LocalIsDarkTheme.current
     var siteMenuExpanded by remember { mutableStateOf(false) }
-    val siteSplitProgress by animateFloatAsState(
+    val siteSplitProgressState = animateFloatAsState(
         targetValue = if (siteMenuExpanded) 1f else 0f,
         animationSpec = LiquidSprings.HeaderSmooth,
         label = "home_site_liquid_split",
     )
+    val showCategoryBar by remember {
+        derivedStateOf {
+            val sp = siteSplitProgressState.value.coerceIn(0f, 1f)
+            val catClear = (((1f - sp) - 0.18f) / 0.82f).coerceIn(0f, 1f)
+            (splitProgressState.value.coerceIn(0f, 1f) * catClear) > 0.01f
+        }
+    }
+    val showSitePanel by remember {
+        derivedStateOf { siteSplitProgressState.value > 0.01f }
+    }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val homeContentTopPad by animateDpAsState(
-        targetValue = statusBarTop + if (categoriesExpanded) 122.dp else 68.dp,
-        animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
-        label = "home_content_top_pad",
-    )
+    // 固定顶部留白（绝不逐帧动画修改 LazyColumn contentPadding，彻底杜绝滚动中全表 relayout 掉帧）
+    val homeContentTopPad = statusBarTop + 124.dp
 
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress && siteMenuExpanded) {
@@ -515,7 +523,7 @@ fun HomeScreen(
                 activeSite = activeSite,
                 activeAnime4KBadge = activeAnime4KBadge,
                 isRefreshing = isRefreshing,
-                siteSplitProgress = siteSplitProgress,
+                siteSplitProgressProvider = { siteSplitProgressState.value },
                 onOpenDrawer = onOpenDrawer,
                 onToggleSiteMenu = { siteMenuExpanded = !siteMenuExpanded },
                 onRefresh = { loadHome(force = true, showFeedback = true) },
@@ -525,12 +533,10 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp),
             )
 
-            // 站点切换面板与分类胶囊栏共用同一锚点 Box（严禁在 Column 中上下堆叠），
-            // 实现丝滑无跳变的渐隐渐显：站点收回上推渐隐的同时，分类栏直接从顶栏正下方下弹渐显，绝不先冒出再上跳。
-            val siteP = siteSplitProgress.coerceIn(0f, 1f)
-            val siteAlpha = ((siteP - 0.08f) / 0.92f).coerceIn(0f, 1f)
-            val catSiteClear = (((1f - siteP) - 0.22f) / 0.78f).coerceIn(0f, 1f)
-            val catP = (splitProgress.coerceIn(0f, 1f) * catSiteClear).coerceIn(0f, 1f)
+            // 站点切换面板与分类胶囊栏共用同一锚点 Box（进度仅在 graphicsLayer 绘制阶段读取，零重组满帧 120/144Hz，
+            // 且悬浮胶囊采用无矩形底框晶透玻璃，彻底去除浅色半透明方形框）
+            val catDropPx = with(density) { (-26.dp).toPx() }
+            val pullDownPx = with(density) { (-28.dp).toPx() }
 
             Box(
                 modifier = Modifier
@@ -539,17 +545,19 @@ fun HomeScreen(
                 contentAlignment = Alignment.TopStart,
             ) {
                 // 分类胶囊栏：站点收回或向下滑时，从顶栏正下方柔滑下弹渐显；展开站点或上滑时平滑上收渐隐
-                if (catP > 0.008f) {
-                    val catDropPx = with(density) { (-26.dp).toPx() }
+                if (showCategoryBar) {
                     LazyRow(
                         modifier = Modifier
                             .zIndex(1f)
                             .fillMaxWidth()
                             .padding(top = 10.dp)
                             .graphicsLayer {
+                                val sp = siteSplitProgressState.value.coerceIn(0f, 1f)
+                                val catClear = (((1f - sp) - 0.18f) / 0.82f).coerceIn(0f, 1f)
+                                val catP = (splitProgressState.value.coerceIn(0f, 1f) * catClear).coerceIn(0f, 1f)
                                 translationY = lerp(catDropPx, 0f, catP)
-                                scaleX = lerp(0.94f, 1f, catP)
-                                scaleY = lerp(0.86f, 1f, catP)
+                                scaleX = lerp(0.95f, 1f, catP)
+                                scaleY = lerp(0.88f, 1f, catP)
                                 transformOrigin = TransformOrigin(0.5f, 0f)
                                 alpha = catP
                             },
@@ -560,100 +568,47 @@ fun HomeScreen(
                             LiquidGlassChip(
                                 text = stringResource(labelRes),
                                 selected = false,
-                                backdrop = pageBackdrop,
+                                backdrop = null,
                                 onClick = { onOpenGenreSearch(genreParam) },
                             )
                         }
                     }
                 }
 
-                // 站点切换面板：点击软件名胶囊后从正下方拉丝下弹渐显，收回时上推渐隐（与分类栏交错渐隐渐显）
-                if (siteAlpha > 0.008f) {
-                    val pullDownPx = with(density) { (-28.dp).toPx() }
+                // 站点切换面板：点击软件名胶囊后从正下方丝滑下弹渐显，收回时上推渐隐（无矩形底框、零逐帧重组）
+                if (showSitePanel) {
                     Box(
                         modifier = Modifier
                             .zIndex(2f)
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
                     ) {
-                        val bridgeStrength = when {
-                            siteP < 0.45f -> (siteP / 0.45f)
-                            siteP < 0.85f -> (1f - (siteP - 0.45f) / 0.40f)
-                            else -> 0f
-                        }.coerceIn(0f, 1f)
-                        if (bridgeStrength > 0.02f) {
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(20.dp)
-                                    .align(Alignment.TopStart),
-                            ) {
-                                val cx = (size.width * 0.34f).coerceIn(90.dp.toPx(), size.width * 0.52f)
-                                val topHalfW = lerp(32.dp.toPx(), 14.dp.toPx(), siteP)
-                                val waistHalfW = lerp(20.dp.toPx(), 2.5.dp.toPx(), siteP) * bridgeStrength
-                                val h = size.height * lerp(0.35f, 1.0f, siteP)
-                                val neckPath = Path().apply {
-                                    moveTo(cx - topHalfW, 0f)
-                                    cubicTo(
-                                        cx - topHalfW * 0.7f, h * 0.45f,
-                                        cx - waistHalfW, h * 0.55f,
-                                        cx - topHalfW * 0.85f, h,
-                                    )
-                                    lineTo(cx + topHalfW * 0.85f, h)
-                                    cubicTo(
-                                        cx + waistHalfW, h * 0.55f,
-                                        cx + topHalfW * 0.7f, h * 0.45f,
-                                        cx + topHalfW, 0f,
-                                    )
-                                    close()
-                                }
-                                val fillBrush = Brush.verticalGradient(
-                                    colors = if (isDark) {
-                                        listOf(
-                                            Color.White.copy(alpha = 0.14f * bridgeStrength),
-                                            Color.White.copy(alpha = 0.06f * bridgeStrength),
-                                            Color.White.copy(alpha = 0.12f * bridgeStrength),
-                                        )
-                                    } else {
-                                        listOf(
-                                            Color.White.copy(alpha = 0.78f * bridgeStrength),
-                                            Color.White.copy(alpha = 0.48f * bridgeStrength),
-                                            Color.White.copy(alpha = 0.72f * bridgeStrength),
-                                        )
-                                    },
-                                )
-                                drawPath(neckPath, brush = fillBrush)
-                                drawPath(
-                                    neckPath,
-                                    color = Color.White.copy(alpha = (if (isDark) 0.24f else 0.88f) * bridgeStrength),
-                                    style = Stroke(width = 1.dp.toPx()),
-                                )
-                            }
-                        }
-
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 10.dp)
                                 .graphicsLayer {
-                                    translationY = lerp(pullDownPx, 0f, siteAlpha)
-                                    scaleX = lerp(0.92f, 1f, siteAlpha)
-                                    scaleY = lerp(0.86f, 1f, siteAlpha)
+                                    val sp = siteSplitProgressState.value.coerceIn(0f, 1f)
+                                    val sAlpha = ((sp - 0.06f) / 0.94f).coerceIn(0f, 1f)
+                                    translationY = lerp(pullDownPx, 0f, sAlpha)
+                                    scaleX = lerp(0.94f, 1f, sAlpha)
+                                    scaleY = lerp(0.88f, 1f, sAlpha)
                                     transformOrigin = TransformOrigin(0.32f, 0f)
-                                    alpha = siteAlpha
+                                    alpha = sAlpha
                                 },
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             SiteSource.entries.forEachIndexed { idx, site ->
-                                val fanOffsetPx = with(density) { ((idx - 1.5f) * 12.dp.toPx()) }
+                                val fanOffsetPx = with(density) { ((idx - 1.5f) * 10.dp.toPx()) }
                                 LiquidGlassChip(
                                     text = site.displayName,
                                     selected = activeSite == site,
                                     leadingIcon = GlassIcons.Globe,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     modifier = Modifier.graphicsLayer {
-                                        translationX = lerp(-fanOffsetPx, 0f, siteAlpha)
+                                        val sAlpha = ((siteSplitProgressState.value.coerceIn(0f, 1f) - 0.06f) / 0.94f).coerceIn(0f, 1f)
+                                        translationX = lerp(-fanOffsetPx, 0f, sAlpha)
                                     },
                                     onClick = {
                                         siteMenuExpanded = false
@@ -677,7 +632,7 @@ private fun HomeFloatingGlassTopBar(
     activeSite: SiteSource,
     activeAnime4KBadge: String,
     isRefreshing: Boolean,
-    siteSplitProgress: Float,
+    siteSplitProgressProvider: () -> Float,
     onOpenDrawer: () -> Unit,
     onToggleSiteMenu: () -> Unit,
     onRefresh: () -> Unit,
@@ -736,7 +691,7 @@ private fun HomeFloatingGlassTopBar(
                         modifier = Modifier
                             .size(16.dp)
                             .graphicsLayer {
-                                rotationZ = lerp(0f, 180f, siteSplitProgress.coerceIn(0f, 1f))
+                                rotationZ = lerp(0f, 180f, siteSplitProgressProvider().coerceIn(0f, 1f))
                             },
                     )
                     if (activeSite.supportsAnime4K && activeAnime4KBadge != "OFF") {

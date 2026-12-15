@@ -100,6 +100,7 @@ import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CoverAsyncImage
 import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
@@ -386,13 +387,14 @@ fun ComicReaderScreen(
                                     .background(cs.surfaceVariant.copy(alpha = 0.55f)),
                             ) {
                                 val blurCovers = LocalBlurCovers.current
-                                AsyncImage(
+                                CoverAsyncImage(
                                     model = thumbReq,
                                     contentDescription = "${d.title} #${idx + 1}",
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .coverBlurEffect(blurCovers),
+                                    maxDecodeWidth = 320,
+                                    maxDecodeHeight = 450,
+                                    blurEnabled = blurCovers,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                                 CoverBlurOverlay(enabled = blurCovers)
                                 Box(

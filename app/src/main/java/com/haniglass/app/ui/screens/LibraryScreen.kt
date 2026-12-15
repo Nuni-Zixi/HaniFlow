@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,7 @@ import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.LoginActivity
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CoverAsyncImage
 import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
@@ -191,11 +193,14 @@ fun LibraryScreen(
             }
         }
     }
-    val splitProgress by animateFloatAsState(
+    val splitProgressState = animateFloatAsState(
         targetValue = if (chipsExpanded && !searchExpanded) 1f else 0f,
         animationSpec = LiquidSprings.HeaderSmooth,
         label = "library_glass_split",
     )
+    val showCategoryChips by remember {
+        derivedStateOf { splitProgressState.value > 0.01f }
+    }
 
     val qFilter = librarySearchQuery.trim()
     val filteredFavorites = remember(favorites, qFilter) {
@@ -225,16 +230,12 @@ fun LibraryScreen(
         else onlinePlaylists.filter { it.title.contains(qFilter, ignoreCase = true) }
     }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val contentTopPad by animateDpAsState(
-        targetValue = statusBarTop + when {
-            searchExpanded -> 120.dp
-            !chipsExpanded -> 64.dp
-            activeSite.supportsCloudLists -> 166.dp
-            else -> 116.dp
-        },
-        animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
-        label = "library_content_top_pad",
-    )
+    // 固定顶部留白（避免动画逐帧修改 contentPadding 引发 LazyVerticalGrid 全量 relayout 掉帧，并确保不与第2行分类重叠）
+    val contentTopPad = statusBarTop + when {
+        searchExpanded -> 122.dp
+        activeSite.supportsCloudLists -> 174.dp
+        else -> 120.dp
+    }
 
     LaunchedEffect(tabNavNonce) {
         if (tabNavNonce > 0) {
@@ -357,13 +358,14 @@ fun LibraryScreen(
                                                 .background(cs.surfaceVariant),
                                         ) {
                                             val blurCovers = LocalBlurCovers.current
-                                            AsyncImage(
+                                            CoverAsyncImage(
                                                 model = entry.coverUrl,
                                                 contentDescription = entry.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .coverBlurEffect(blurCovers),
+                                                maxDecodeWidth = 360,
+                                                maxDecodeHeight = 240,
+                                                blurEnabled = blurCovers,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                             CoverBlurOverlay(enabled = blurCovers)
                                             LinearProgressIndicator(
@@ -526,13 +528,14 @@ fun LibraryScreen(
                                                 .background(cs.surfaceVariant),
                                         ) {
                                             val blurCovers = LocalBlurCovers.current
-                                            AsyncImage(
+                                            CoverAsyncImage(
                                                 model = rec.coverUrl,
                                                 contentDescription = rec.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .coverBlurEffect(blurCovers),
+                                                maxDecodeWidth = 320,
+                                                maxDecodeHeight = 220,
+                                                blurEnabled = blurCovers,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                             CoverBlurOverlay(enabled = blurCovers)
                                             Box(
@@ -808,13 +811,14 @@ fun LibraryScreen(
                                                 .background(cs.surfaceVariant),
                                         ) {
                                             val blurCovers = LocalBlurCovers.current
-                                            AsyncImage(
+                                            CoverAsyncImage(
                                                 model = pl.coverUrl,
                                                 contentDescription = pl.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .coverBlurEffect(blurCovers),
+                                                maxDecodeWidth = 320,
+                                                maxDecodeHeight = 220,
+                                                blurEnabled = blurCovers,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                             CoverBlurOverlay(enabled = blurCovers)
                                         }
@@ -911,7 +915,7 @@ fun LibraryScreen(
                                 modifier = Modifier
                                     .size(16.dp)
                                     .graphicsLayer {
-                                        rotationZ = lerp(0f, 180f, splitProgress.coerceIn(0f, 1f))
+                                        rotationZ = lerp(0f, 180f, splitProgressState.value.coerceIn(0f, 1f))
                                     },
                             )
                         }
@@ -979,9 +983,8 @@ fun LibraryScreen(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.TopStart,
             ) {
-                // 2 行 × 3 列均匀对称分类栏（「收藏」已移至顶栏搜索右侧，下方 6 项严格 2×3 整齐排列，永不溢出重叠）
-                val clampedAlpha = splitProgress.coerceIn(0f, 1f)
-                if (clampedAlpha > 0.008f) {
+                // 2 行 × 3 列均匀对称分类栏（进度仅在 graphicsLayer 绘制阶段读取，零重组满帧；无浅色方形底框）
+                if (showCategoryChips) {
                     val mergeOffsetPx = with(density) { (-26.dp).toPx() }
                     Column(
                         modifier = Modifier
@@ -989,11 +992,12 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 16.dp, top = 10.dp)
                             .graphicsLayer {
-                                translationY = lerp(mergeOffsetPx, 0f, clampedAlpha)
-                                scaleX = lerp(0.94f, 1f, clampedAlpha)
-                                scaleY = lerp(0.86f, 1f, clampedAlpha)
+                                val p = splitProgressState.value.coerceIn(0f, 1f)
+                                translationY = lerp(mergeOffsetPx, 0f, p)
+                                scaleX = lerp(0.95f, 1f, p)
+                                scaleY = lerp(0.88f, 1f, p)
                                 transformOrigin = TransformOrigin(0.5f, 0f)
-                                alpha = clampedAlpha
+                                alpha = p
                             },
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1005,7 +1009,7 @@ fun LibraryScreen(
                                 LiquidGlassChip(
                                     text = stringResource(R.string.library_history, history.size),
                                     selected = tabIndex == LibraryTabs.HISTORY,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     leadingIcon = GlassIcons.History,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
@@ -1017,7 +1021,7 @@ fun LibraryScreen(
                                 LiquidGlassChip(
                                     text = stringResource(R.string.library_online_likes),
                                     selected = tabIndex == LibraryTabs.LIKES,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     leadingIcon = GlassIcons.ThumbUp,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
@@ -1029,7 +1033,7 @@ fun LibraryScreen(
                                 LiquidGlassChip(
                                     text = stringResource(R.string.library_online_later),
                                     selected = tabIndex == LibraryTabs.SAVES,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     leadingIcon = GlassIcons.WatchLater,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
@@ -1046,7 +1050,7 @@ fun LibraryScreen(
                                 LiquidGlassChip(
                                     text = stringResource(R.string.library_online_following),
                                     selected = tabIndex == LibraryTabs.FOLLOWING,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     leadingIcon = GlassIcons.Follow,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
@@ -1058,7 +1062,7 @@ fun LibraryScreen(
                                 LiquidGlassChip(
                                     text = stringResource(R.string.profile_btn_creators),
                                     selected = tabIndex == LibraryTabs.CREATORS,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     leadingIcon = GlassIcons.Account,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
@@ -1070,7 +1074,7 @@ fun LibraryScreen(
                                 LiquidGlassChip(
                                     text = stringResource(R.string.library_online_playlists),
                                     selected = tabIndex == LibraryTabs.PLAYLISTS,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     leadingIcon = GlassIcons.Playlist,
                                     compact = true,
                                     modifier = Modifier.weight(1f),
@@ -1088,7 +1092,7 @@ fun LibraryScreen(
                                 LiquidGlassChip(
                                     text = stringResource(R.string.library_history, history.size),
                                     selected = tabIndex == LibraryTabs.HISTORY,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     leadingIcon = GlassIcons.History,
                                     onClick = {
                                         activePlaylist = null

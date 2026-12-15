@@ -90,6 +90,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1082,8 +1083,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        applyDisplaySettings((application as HaniGlassApp).prefs.displaySettings.value)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyDisplaySettings((application as HaniGlassApp).prefs.displaySettings.value)
+        }
+    }
+
     /**
-     * 按用户所选硬件分辨率与刷新率应用对应 Display.Mode（为 0 时自动采用满帧最高模式）。
+     * 按用户所选硬件分辨率与刷新率应用对应 Display.Mode（为 0 时自动采用满帧最高模式），
+     * 同时锁定 preferredRefreshRate 与触摸升频，确保 90/120/144Hz 满帧流畅运行不被系统降频回 60Hz。
      */
     @Suppress("DEPRECATION")
     private fun applyDisplaySettings(ds: DisplaySettings) {
@@ -1110,10 +1124,18 @@ class MainActivity : ComponentActivity() {
                 resFiltered.maxByOrNull { it.refreshRate }
             }
 
-            if (best != null && window.attributes.preferredDisplayModeId != best.modeId) {
-                window.attributes = window.attributes.apply {
-                    preferredDisplayModeId = best.modeId
+            if (best != null) {
+                val lp = window.attributes
+                val changed = lp.preferredDisplayModeId != best.modeId ||
+                    abs(lp.preferredRefreshRate - best.refreshRate) > 0.5f
+                if (changed) {
+                    lp.preferredDisplayModeId = best.modeId
+                    lp.preferredRefreshRate = best.refreshRate
+                    window.attributes = lp
                 }
+            }
+            if (Build.VERSION.SDK_INT >= 35) {
+                window.setFrameRateBoostOnTouchEnabled(true)
             }
         }
     }
@@ -2028,7 +2050,7 @@ private fun FloatingLiquidGlassNavBar(
                         scaleX = s
                         scaleY = lerp(1f, 0.94f, pressProgress)
                     },
-                    onDrawSurface = { drawRect(containerColor) },
+                    onDrawSurface = { drawOutline(CircleShape.createOutline(size, layoutDirection, this), containerColor) },
                 )
                 .height(68.dp)
                 .fillMaxWidth()
@@ -2167,7 +2189,7 @@ private fun FloatingLiquidGlassNavBar(
                         )
                     },
                     highlight = { Highlight.Default },
-                    onDrawSurface = { drawRect(containerColor) },
+                    onDrawSurface = { drawOutline(CircleShape.createOutline(size, layoutDirection, this), containerColor) },
                 )
                 .height(60.dp)
                 .fillMaxWidth()
@@ -2245,7 +2267,8 @@ private fun FloatingLiquidGlassNavBar(
                         scaleY = popScale * (1f - velocityStretch * 0.40f) * dropletJellyScaleY.value
                     },
                     onDrawSurface = {
-                        drawRect(
+                        drawOutline(
+                            CircleShape.createOutline(size, layoutDirection, this),
                             if (isDark) Color.White.copy(alpha = lerp(0.09f, 0.03f, activeMotion))
                             else Color.White.copy(alpha = lerp(0.24f, 0.08f, activeMotion)),
                         )

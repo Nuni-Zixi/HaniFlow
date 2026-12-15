@@ -50,6 +50,7 @@ import com.haniglass.app.R
 import com.haniglass.app.data.DownloadRecord
 import com.haniglass.app.data.DownloadStatus
 import com.haniglass.app.data.VideoDownloader
+import com.haniglass.app.ui.glass.CoverAsyncImage
 import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
@@ -212,13 +213,14 @@ fun DownloadsScreen(
                                         .background(cs.surfaceVariant),
                                 ) {
                                     val blurCovers = LocalBlurCovers.current
-                                    AsyncImage(
+                                    CoverAsyncImage(
                                         model = rec.coverUrl,
                                         contentDescription = rec.title,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .coverBlurEffect(blurCovers),
+                                        maxDecodeWidth = 320,
+                                        maxDecodeHeight = 220,
+                                        blurEnabled = blurCovers,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                     CoverBlurOverlay(enabled = blurCovers)
                                     Box(

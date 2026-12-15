@@ -140,6 +140,7 @@ import com.haniglass.app.player.VideoPlayerEngine
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CoverAsyncImage
 import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
@@ -1009,13 +1010,14 @@ fun VideoScreen(
                 ) {
                     val blurCovers = LocalBlurCovers.current
                     Box(modifier = Modifier.fillMaxSize()) {
-                        AsyncImage(
+                        CoverAsyncImage(
                             model = coverUrl,
                             contentDescription = detail?.title,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .coverBlurEffect(blurCovers),
+                            maxDecodeWidth = 960,
+                            maxDecodeHeight = 540,
+                            blurEnabled = blurCovers,
+                            modifier = Modifier.fillMaxSize(),
                         )
                         CoverBlurOverlay(enabled = blurCovers)
                     }

@@ -86,6 +86,7 @@ import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CoverAsyncImage
 import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
@@ -642,13 +643,14 @@ fun SearchScreen(
                                                 .background(cs.surfaceVariant),
                                         ) {
                                             val blurCovers = LocalBlurCovers.current
-                                            AsyncImage(
+                                            CoverAsyncImage(
                                                 model = item.coverUrl,
                                                 contentDescription = item.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .coverBlurEffect(blurCovers),
+                                                maxDecodeWidth = 240,
+                                                maxDecodeHeight = 160,
+                                                blurEnabled = blurCovers,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                             CoverBlurOverlay(enabled = blurCovers)
                                         }

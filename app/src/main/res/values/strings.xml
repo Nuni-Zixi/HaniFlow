@@ -676,7 +676,7 @@
     <string name="proxy_switched_off_toast">Proxy disabled (Direct)</string>
     <string name="proxy_node_applied_off_toast">Node applied: %1$s (turn on the top switch to enable proxy)</string>
     <string name="cover_blur_notice_title">Global Cover Privacy Blur</string>
-    <string name="cover_blur_notice_body">To protect your privacy in public, global cover blur masking is enabled by default. Rapidly tap the Home button on the bottom bar multiple times to disable it, or long-press the Home button for %1$d seconds to enable it again.</string>
+    <string name="cover_blur_notice_body">To protect your privacy in public, global cover blur masking is enabled by default. Rapidly tap the Home button on the bottom bar multiple times to disable it, or long-press the Home button for %1$d seconds to enable it again. Swipe from the left edge of Home or tap the top-left avatar to open the side drawer and customize cover blur gesture settings.</string>
     <string name="cover_blur_notice_dont_show">Don\'t show this reminder again</string>
     <string name="cover_blur_notice_confirm">OK</string>
     <string name="cover_blur_disabled_toast">Global cover blur mask disabled</string>
