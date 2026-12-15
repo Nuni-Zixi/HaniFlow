@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -103,14 +104,19 @@ import com.haniglass.app.data.DisplaySettings
 import com.haniglass.app.data.DownloadRecord
 import com.haniglass.app.data.SearchFilter
 import com.haniglass.app.data.SiteSource
+import com.haniglass.app.data.UpdateChannel
+import com.haniglass.app.data.UpdateCheckInfo
 import com.haniglass.app.data.UserProfile
 import com.haniglass.app.data.VideoArtist
+import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.ui.LoginActivity
 import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.HaniGlassTheme
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
+import com.haniglass.app.ui.glass.LiquidGlassDialog
+import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LiquidSprings
@@ -223,6 +229,21 @@ class MainActivity : ComponentActivity() {
                 var activePlayerCoreSettings by remember { mutableStateOf(false) }
                 var activeProxySettings by remember { mutableStateOf(false) }
                 var activePreviewsPage by remember { mutableStateOf(false) }
+                var startupUpdateInfo by remember { mutableStateOf<UpdateCheckInfo?>(null) }
+                val updateState by app.updateManager.state.collectAsState()
+
+                // 每次冷启动自动检测在线更新（可在设置 -> 在线更新中手动关闭）
+                LaunchedEffect(Unit) {
+                    if (app.prefs.updateSettings.value.autoCheckUpdate) {
+                        kotlinx.coroutines.delay(1200L)
+                        app.updateManager.checkForUpdate()
+                            .onSuccess { info ->
+                                if (info.hasUpdate) {
+                                    startupUpdateInfo = info
+                                }
+                            }
+                    }
+                }
 
                 fun mimeForDownload(fileName: String): String {
                     val lower = fileName.lowercase(Locale.US)
@@ -741,6 +762,141 @@ class MainActivity : ComponentActivity() {
                                 onBack = { activeLocalMedia = null },
                                 onOpenExternal = { openDownloadExternally(it) },
                                 onShare = { shareDownloadFile(it) },
+                            )
+                        }
+
+                        // 启动自动检测发现新版本：液态玻璃更新弹窗（支持取消更新或一键在线下载安装）
+                        val popupInfo = startupUpdateInfo
+                        if (popupInfo != null) {
+                            val csDialog = MaterialTheme.colorScheme
+                            LiquidGlassDialog(
+                                onDismissRequest = {
+                                    if (!updateState.isDownloading) {
+                                        startupUpdateInfo = null
+                                    }
+                                },
+                                title = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.update_popup_title),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = csDialog.onSurface,
+                                        )
+                                        Text(
+                                            text = "${
+                                                stringResource(
+                                                    if (popupInfo.channel == UpdateChannel.CI_BETA) {
+                                                        R.string.update_channel_ci
+                                                    } else {
+                                                        R.string.update_channel_stable
+                                                    },
+                                                )
+                                            } · ${popupInfo.versionLabel}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = csDialog.primary,
+                                        )
+                                    }
+                                },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        val meta = listOf(
+                                            popupInfo.publishedAt,
+                                            if (popupInfo.sizeBytes > 0L) VideoDownloader.formatBytes(popupInfo.sizeBytes) else "",
+                                        ).filter { it.isNotBlank() }.joinToString(" · ")
+                                        if (meta.isNotBlank()) {
+                                            Text(
+                                                text = meta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = csDialog.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (popupInfo.notes.isNotBlank()) {
+                                            Text(
+                                                text = popupInfo.notes,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = csDialog.onSurface,
+                                                maxLines = 6,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (updateState.isDownloading) {
+                                            Spacer(Modifier.height(4.dp))
+                                            LinearProgressIndicator(
+                                                progress = { updateState.downloadProgress / 100f },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(5.dp)
+                                                    .clip(CircleShape),
+                                            )
+                                            val dlText = VideoDownloader.formatBytes(updateState.downloadedBytes)
+                                            val totText = if (updateState.totalBytes > 0L) VideoDownloader.formatBytes(updateState.totalBytes) else "--"
+                                            val spdText = VideoDownloader.formatSpeed(updateState.speedBytesPerSec)
+                                            Text(
+                                                text = "${updateState.downloadProgress}% · $dlText / $totText · $spdText",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = csDialog.primary,
+                                            )
+                                        } else if (updateState.readyApkPath != null) {
+                                            Text(
+                                                text = stringResource(R.string.update_ready_install_desc),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = csDialog.primary,
+                                            )
+                                        }
+                                    }
+                                },
+                                dismissButton = {
+                                    LiquidGlassDialogButton(
+                                        text = stringResource(R.string.update_popup_cancel_btn),
+                                        onClick = {
+                                            if (updateState.isDownloading) {
+                                                app.updateManager.cancelDownload()
+                                            }
+                                            startupUpdateInfo = null
+                                        },
+                                    )
+                                },
+                                confirmButton = {
+                                    LiquidGlassDialogButton(
+                                        text = when {
+                                            updateState.isDownloading -> stringResource(R.string.update_downloading_title, updateState.downloadProgress)
+                                            updateState.readyApkPath != null -> stringResource(R.string.update_tap_install_title)
+                                            else -> stringResource(R.string.update_popup_online_btn)
+                                        },
+                                        primary = true,
+                                        onClick = {
+                                            if (updateState.isDownloading) return@LiquidGlassDialogButton
+                                            if (updateState.readyApkPath != null) {
+                                                app.updateManager.installReadyApk {
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.update_need_install_perm_toast),
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                }
+                                            } else {
+                                                app.updateManager.startDownloadAndInstall(
+                                                    info = popupInfo,
+                                                    onNeedPermission = {
+                                                        Toast.makeText(
+                                                            context,
+                                                            context.getString(R.string.update_need_install_perm_toast),
+                                                            Toast.LENGTH_LONG,
+                                                        ).show()
+                                                    },
+                                                    onError = { err ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            context.getString(R.string.update_download_failed_toast, err),
+                                                            Toast.LENGTH_LONG,
+                                                        ).show()
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    )
+                                },
                             )
                         }
                     }

@@ -67,7 +67,7 @@ class UpdateManager(
 ) {
     companion object {
         private const val REPO_OWNER = "Nuni-Zixi"
-        private const val REPO_NAME = "HaniGlass"
+        private const val REPO_NAME = "HaniFlow"
         private const val API_BASE = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME"
         const val RELEASES_WEB_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
         const val ACTIONS_WEB_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/actions"

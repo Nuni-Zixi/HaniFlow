@@ -657,4 +657,9 @@
     <string name="update_token_dialog_title">GitHub Access Token (Optional)</string>
     <string name="update_token_dialog_desc">Required only when checking/downloading from a private repository or authenticated GitHub Actions artifacts (needs repo/actions read scope).</string>
     <string name="update_token_saved_toast">GitHub Token saved</string>
+    <string name="update_auto_check_title">Auto-check updates on launch</string>
+    <string name="update_auto_check_desc">Automatically check the selected channel on startup and show a popup if an update is available</string>
+    <string name="update_popup_title">New Update Available</string>
+    <string name="update_popup_cancel_btn">Cancel Update</string>
+    <string name="update_popup_online_btn">Update Online</string>
 </resources>

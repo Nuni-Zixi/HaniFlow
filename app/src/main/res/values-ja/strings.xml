@@ -656,4 +656,9 @@
     <string name="update_token_dialog_title">GitHub アクセストークン（任意）</string>
     <string name="update_token_dialog_desc">プライベートリポジトリや GitHub Actions 成果物を直接取得する場合に入力してください（repo / actions 読み取り権限）。</string>
     <string name="update_token_saved_toast">GitHub Token を保存しました</string>
+    <string name="update_auto_check_title">起動時にアップデートを自動確認</string>
+    <string name="update_auto_check_desc">アプリ起動時に選択中のチャネルを自動確認し、更新があればポップアップ通知します</string>
+    <string name="update_popup_title">新しいアップデートがあります</string>
+    <string name="update_popup_cancel_btn">キャンセル</string>
+    <string name="update_popup_online_btn">オンライン更新</string>
 </resources>

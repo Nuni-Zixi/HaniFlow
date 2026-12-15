@@ -44,10 +44,25 @@ jobs:
           file app/src/main/jniLibs/arm64-v8a/libmihomo.so app/src/main/jniLibs/arm64-v8a/libsingbox.so
           ls -lh app/src/main/jniLibs/arm64-v8a/
 
+      - name: Decode Permanent Release Keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > /tmp/haniflow-release.p12
+            ls -lh /tmp/haniflow-release.p12
+          fi
+
       - name: Build Debug & Release APK
+        env:
+          HANIFLOW_KEYSTORE_FILE: /tmp/haniflow-release.p12
+          HANIFLOW_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          HANIFLOW_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          HANIFLOW_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
+          keytool -printcert -jarfile app/build/outputs/apk/release/*.apk | grep -E "Owner:|SHA256:" || true
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4

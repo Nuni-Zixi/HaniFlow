@@ -656,4 +656,9 @@
     <string name="update_token_dialog_title">GitHub 访问令牌（可选）</string>
     <string name="update_token_dialog_desc">若仓库为私有，或需直接拉取 GitHub Actions 工作流产物压缩包，请填入带 repo / actions 读取权限的 Token；公开仓库 Release 通道可留空。</string>
     <string name="update_token_saved_toast">GitHub Token 已保存</string>
+    <string name="update_auto_check_title">启动时自动检测更新</string>
+    <string name="update_auto_check_desc">每次打开应用自动检测所选通道的新版本并弹窗提示，可随时关闭</string>
+    <string name="update_popup_title">发现可用更新</string>
+    <string name="update_popup_cancel_btn">取消更新</string>
+    <string name="update_popup_online_btn">在线更新</string>
 </resources>

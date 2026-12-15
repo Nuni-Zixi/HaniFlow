@@ -155,6 +155,7 @@ enum class UpdateChannel(val id: String) {
 data class UpdateSettings(
     val channel: String = UpdateChannel.STABLE.id,
     val githubToken: String = "",
+    val autoCheckUpdate: Boolean = true,
 ) {
     val channelEnum: UpdateChannel get() = UpdateChannel.fromId(channel)
 }
@@ -507,6 +508,7 @@ class AppPrefs(context: Context) {
     private fun loadUpdateSettings(): UpdateSettings = UpdateSettings(
         channel = sp.getString("update_channel", UpdateChannel.STABLE.id) ?: UpdateChannel.STABLE.id,
         githubToken = sp.getString("update_github_token", "") ?: "",
+        autoCheckUpdate = sp.getBoolean("update_auto_check", true),
     )
 
     fun updateUpdateSettings(transform: (UpdateSettings) -> UpdateSettings) {
@@ -515,6 +517,7 @@ class AppPrefs(context: Context) {
         sp.edit()
             .putString("update_channel", next.channel)
             .putString("update_github_token", next.githubToken)
+            .putBoolean("update_auto_check", next.autoCheckUpdate)
             .apply()
     }
 

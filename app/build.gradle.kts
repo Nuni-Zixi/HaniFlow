@@ -12,8 +12,8 @@ android {
         applicationId = "com.haniglass.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "3.8.1"
+        versionCode = 20
+        versionName = "3.9.0"
         val gitSha = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
 
@@ -21,6 +21,18 @@ android {
             abiFilters += listOf("arm64-v8a")
         }
         resourceConfigurations += listOf("en", "zh-rCN", "zh-rTW", "ja")
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("HANIFLOW_KEYSTORE_FILE")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("HANIFLOW_STORE_PASSWORD")
+                keyAlias = System.getenv("HANIFLOW_KEY_ALIAS")
+                keyPassword = System.getenv("HANIFLOW_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -31,7 +43,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            val ksPath = System.getenv("HANIFLOW_KEYSTORE_FILE")
+            signingConfig = if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"

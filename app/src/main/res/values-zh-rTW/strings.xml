@@ -656,4 +656,9 @@
     <string name="update_token_dialog_title">GitHub 存取權杖（選填）</string>
     <string name="update_token_dialog_desc">若倉庫為私有，或需直接拉取 GitHub Actions 產物壓縮檔，請填入具備 repo / actions 讀取權限的 Token；公開倉庫 Release 通道可留空。</string>
     <string name="update_token_saved_toast">GitHub Token 已儲存</string>
+    <string name="update_auto_check_title">啟動時自動偵測更新</string>
+    <string name="update_auto_check_desc">每次開啟應用程式自動偵測所選通道的新版本並彈窗提示，可隨時關閉</string>
+    <string name="update_popup_title">發現可用更新</string>
+    <string name="update_popup_cancel_btn">取消更新</string>
+    <string name="update_popup_online_btn">線上更新</string>
 </resources>

@@ -121,7 +121,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-private const val PROJECT_GITHUB_URL = "https://github.com/Nuni-Zixi/HaniGlass"
+private const val PROJECT_GITHUB_URL = "https://github.com/Nuni-Zixi/HaniFlow"
 
 private data class PendingSettingConfirm(
     val titleRes: Int,
@@ -2047,6 +2047,15 @@ fun SettingsScreen(
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = cs.onSurfaceVariant,
+                                )
+
+                                SettingSwitchRow(
+                                    title = stringResource(R.string.update_auto_check_title),
+                                    subtitle = stringResource(R.string.update_auto_check_desc),
+                                    checked = updateSettings.autoCheckUpdate,
+                                    onCheckedChange = { enabled ->
+                                        prefs.updateUpdateSettings { it.copy(autoCheckUpdate = enabled) }
+                                    },
                                 )
 
                                 // 检测结果摘要
