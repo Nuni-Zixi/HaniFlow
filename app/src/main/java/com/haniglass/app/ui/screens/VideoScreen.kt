@@ -1744,7 +1744,7 @@ fun VideoScreen(
                                             androidx.compose.animation.AnimatedVisibility(
                                                 visible = actionButtonsExpanded,
                                                 enter = expandVertically(
-                                                    animationSpec = LiquidSprings.SplitExpansion,
+                                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
                                                     expandFrom = Alignment.Top,
                                                 ) + fadeIn(),
                                                 exit = shrinkVertically(

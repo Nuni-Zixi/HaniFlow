@@ -2174,12 +2174,12 @@ fun SettingsScreen(
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showDownloadUpdateCard,
                             enter = expandVertically(
-                                animationSpec = LiquidSprings.SplitExpansion,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
                                 expandFrom = Alignment.Top,
                             ) + fadeIn(tween(180)) + scaleIn(
                                 initialScale = 0.94f,
                                 transformOrigin = TransformOrigin(0.5f, 0f),
-                                animationSpec = LiquidSprings.SplitExpansion,
+                                animationSpec = LiquidSprings.SoftJelly,
                             ),
                             exit = shrinkVertically(
                                 animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f),
