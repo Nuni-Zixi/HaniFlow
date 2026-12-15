@@ -675,9 +675,21 @@
     <string name="proxy_switched_off_toast">已关闭代理（直连）</string>
     <string name="proxy_node_applied_off_toast">已应用节点：%1$s（代理未开启，点击顶部开关启用）</string>
     <string name="cover_blur_notice_title">全局封面隐私遮罩</string>
-    <string name="cover_blur_notice_body">为了防止社死，默认启用全局封面遮罩模糊，快速且多次点击底栏的主页按键可关闭全局封面遮罩模糊，长按主页按键5秒开启</string>
+    <string name="cover_blur_notice_body">为了防止社死，默认启用全局封面遮罩模糊，快速且多次点击底栏的主页按键可关闭全局封面遮罩模糊，长按主页按键%1$d秒开启</string>
     <string name="cover_blur_notice_dont_show">不再显示该提醒</string>
     <string name="cover_blur_notice_confirm">确定</string>
     <string name="cover_blur_disabled_toast">已关闭全局封面模糊遮罩</string>
     <string name="cover_blur_enabled_toast">已开启全局封面模糊遮罩</string>
+    <string name="cover_blur_drawer_card_title">封面模糊遮罩</string>
+    <string name="cover_blur_drawer_card_desc">连点 %1$d 次关闭 · 长按 %2$d 秒开启</string>
+    <string name="cover_blur_state_on">已开启</string>
+    <string name="cover_blur_state_off">已关闭</string>
+    <string name="cover_blur_config_title">封面遮罩手势设置</string>
+    <string name="cover_blur_config_switch_label">全局封面模糊遮罩</string>
+    <string name="cover_blur_config_taps_label">快速点击主页关闭</string>
+    <string name="cover_blur_config_hold_label">长按主页开启时长</string>
+    <string name="cover_blur_taps_fmt">%1$d 次</string>
+    <string name="cover_blur_secs_fmt">%1$d 秒</string>
+    <string name="cover_blur_config_show_notice">每次启动显示防社死提醒弹窗</string>
+    <string name="cover_blur_config_saved_toast">已保存：连点 %1$d 次关闭 · 长按 %2$d 秒开启</string>
 </resources>

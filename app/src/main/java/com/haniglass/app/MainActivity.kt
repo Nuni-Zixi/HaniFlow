@@ -82,6 +82,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -243,6 +244,7 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(!app.prefs.privacySettings.value.hideCoverBlurNotice)
                 }
                 var dontShowCoverBlurNotice by remember { mutableStateOf(false) }
+                var showCoverBlurConfigDialog by remember { mutableStateOf(false) }
                 val updateState by app.updateManager.state.collectAsState()
 
                 // 每次冷启动自动检测在线更新（可在设置 -> 在线更新中手动关闭）
@@ -385,6 +387,9 @@ class MainActivity : ComponentActivity() {
                             userProfile = userProfile,
                             hideUserId = privacySettings.hideUserId,
                             blurAvatar = privacySettings.blurAvatar,
+                            blurCovers = privacySettings.blurCovers,
+                            coverBlurTapCount = privacySettings.coverBlurTapCount,
+                            coverBlurLongPressSec = privacySettings.coverBlurLongPressSec,
                             currentCountry = currentCountry,
                             isDark = isDark,
                             onLoginClick = {
@@ -424,6 +429,10 @@ class MainActivity : ComponentActivity() {
                             onOpenDownloads = {
                                 scope.launch { drawerState.close() }
                                 activeDownloadsPage = true
+                            },
+                            onOpenCoverBlurConfig = {
+                                scope.launch { drawerState.close() }
+                                showCoverBlurConfigDialog = true
                             },
                             onOpenSettings = { navigateToTab(MainTab.SETTINGS) },
                             onToggleTheme = {
@@ -569,6 +578,8 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     },
+                                    homeRapidTapThreshold = privacySettings.coverBlurTapCount,
+                                    homeLongPressDurationMs = privacySettings.coverBlurLongPressSec * 1000L,
                                     onHomeRapidMultiTap = {
                                         app.prefs.updatePrivacySettings { it.copy(blurCovers = false) }
                                         Toast.makeText(
@@ -577,7 +588,7 @@ class MainActivity : ComponentActivity() {
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                     },
-                                    onHomeLongPress5s = {
+                                    onHomeLongPress = {
                                         app.prefs.updatePrivacySettings { it.copy(blurCovers = true) }
                                         Toast.makeText(
                                             context,
@@ -829,7 +840,10 @@ class MainActivity : ComponentActivity() {
                                 text = {
                                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                         Text(
-                                            text = stringResource(R.string.cover_blur_notice_body),
+                                            text = stringResource(
+                                                R.string.cover_blur_notice_body,
+                                                privacySettings.coverBlurLongPressSec,
+                                            ),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = csNotice.onSurface,
                                         )
@@ -893,9 +907,40 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        // 侧边栏「封面遮罩手势」设置弹窗：可自定义点击关闭次数、长按开启秒数、实时开关与启动提醒
+                        if (showCoverBlurConfigDialog) {
+                            CoverBlurGestureConfigDialog(
+                                initialBlurCovers = privacySettings.blurCovers,
+                                initialTapCount = privacySettings.coverBlurTapCount,
+                                initialLongPressSec = privacySettings.coverBlurLongPressSec,
+                                initialShowNoticeOnLaunch = !privacySettings.hideCoverBlurNotice,
+                                onDismiss = { showCoverBlurConfigDialog = false },
+                                onSave = { nextBlur, nextTaps, nextHoldSec, nextShowNotice ->
+                                    app.prefs.updatePrivacySettings {
+                                        it.copy(
+                                            blurCovers = nextBlur,
+                                            coverBlurTapCount = nextTaps,
+                                            coverBlurLongPressSec = nextHoldSec,
+                                            hideCoverBlurNotice = !nextShowNotice,
+                                        )
+                                    }
+                                    showCoverBlurConfigDialog = false
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(
+                                            R.string.cover_blur_config_saved_toast,
+                                            nextTaps,
+                                            nextHoldSec,
+                                        ),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        }
+
                         // 启动自动检测发现新版本：液态玻璃更新弹窗（支持取消更新或一键在线下载安装）
                         val popupInfo = startupUpdateInfo
-                        if (popupInfo != null && !showCoverBlurNotice) {
+                        if (popupInfo != null && !showCoverBlurNotice && !showCoverBlurConfigDialog) {
                             val csDialog = MaterialTheme.colorScheme
                             LiquidGlassDialog(
                                 onDismissRequest = {
@@ -1085,6 +1130,9 @@ private fun SideProfileDrawerSheet(
     userProfile: UserProfile?,
     hideUserId: Boolean,
     blurAvatar: Boolean,
+    blurCovers: Boolean,
+    coverBlurTapCount: Int,
+    coverBlurLongPressSec: Int,
     currentCountry: String,
     isDark: Boolean,
     onLoginClick: () -> Unit,
@@ -1099,6 +1147,7 @@ private fun SideProfileDrawerSheet(
     onOpenCreators: () -> Unit,
     onOpenPlaylists: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenCoverBlurConfig: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleTheme: () -> Unit,
 ) {
@@ -1258,6 +1307,13 @@ private fun SideProfileDrawerSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // 封面模糊遮罩手势小卡片（点击弹窗自定义点击次数与长按时长）
+                CoverBlurDrawerCard(
+                    blurCovers = blurCovers,
+                    tapCount = coverBlurTapCount,
+                    longPressSec = coverBlurLongPressSec,
+                    onClick = onOpenCoverBlurConfig,
+                )
                 DrawerShortcutItem(
                     icon = GlassIcons.History,
                     label = stringResource(R.string.profile_btn_history),
@@ -1404,13 +1460,375 @@ private fun DrawerShortcutItem(
 }
 
 @Composable
+private fun CoverBlurDrawerCard(
+    blurCovers: Boolean,
+    tapCount: Int,
+    longPressSec: Int,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val cardShape = RoundedCornerShape(18.dp)
+    LiquidGlassSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .jellyClickable(isGlassExpand = false, clipShape = cardShape, onClick = onClick),
+        shape = cardShape,
+        backdrop = null,
+        elevated = false,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (blurCovers) cs.primary.copy(alpha = 0.16f)
+                        else cs.surfaceVariant.copy(alpha = 0.65f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (blurCovers) GlassIcons.EyeOff else GlassIcons.Eye,
+                    contentDescription = null,
+                    tint = if (blurCovers) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.cover_blur_drawer_card_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (blurCovers) cs.primary.copy(alpha = 0.16f)
+                                else cs.surfaceVariant.copy(alpha = 0.75f),
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (blurCovers) R.string.cover_blur_state_on else R.string.cover_blur_state_off,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (blurCovers) cs.primary else cs.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.cover_blur_drawer_card_desc, tapCount, longPressSec),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = GlassIcons.ChevronRight,
+                contentDescription = null,
+                tint = cs.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CoverBlurGestureConfigDialog(
+    initialBlurCovers: Boolean,
+    initialTapCount: Int,
+    initialLongPressSec: Int,
+    initialShowNoticeOnLaunch: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (blurCovers: Boolean, tapCount: Int, longPressSec: Int, showNoticeOnLaunch: Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    var draftBlurCovers by remember { mutableStateOf(initialBlurCovers) }
+    var draftTapCount by remember { mutableIntStateOf(initialTapCount.coerceIn(2, 20)) }
+    var draftLongPressSec by remember { mutableIntStateOf(initialLongPressSec.coerceIn(1, 15)) }
+    var draftShowNotice by remember { mutableStateOf(initialShowNoticeOnLaunch) }
+
+    val tapPresets = remember { listOf(3, 5, 7, 10) }
+    val holdPresets = remember { listOf(2, 3, 5, 8, 10) }
+
+    LiquidGlassDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = GlassIcons.EyeOff,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = stringResource(R.string.cover_blur_config_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // 1. 当前遮罩实时开关
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.cover_blur_config_switch_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                    )
+                    LiquidGlassChip(
+                        text = stringResource(
+                            if (draftBlurCovers) R.string.cover_blur_state_on else R.string.cover_blur_state_off,
+                        ),
+                        selected = draftBlurCovers,
+                        backdrop = null,
+                        leadingIcon = if (draftBlurCovers) GlassIcons.EyeOff else GlassIcons.Eye,
+                        onClick = { draftBlurCovers = !draftBlurCovers },
+                    )
+                }
+
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
+                // 2. 快速点击关闭次数（2~20次）
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cover_blur_config_taps_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LiquidGlassCapsule(
+                                backdrop = null,
+                                elevated = false,
+                                onClick = { if (draftTapCount > 2) draftTapCount-- },
+                            ) {
+                                Text(
+                                    text = "−",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (draftTapCount > 2) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.cover_blur_taps_fmt, draftTapCount),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.primary,
+                            )
+                            LiquidGlassCapsule(
+                                backdrop = null,
+                                elevated = false,
+                                onClick = { if (draftTapCount < 20) draftTapCount++ },
+                            ) {
+                                Text(
+                                    text = "+",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (draftTapCount < 20) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        tapPresets.forEach { preset ->
+                            LiquidGlassChip(
+                                text = stringResource(R.string.cover_blur_taps_fmt, preset),
+                                selected = draftTapCount == preset,
+                                backdrop = null,
+                                onClick = { draftTapCount = preset },
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
+                // 3. 长按主页开启时长（1~15秒）
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cover_blur_config_hold_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LiquidGlassCapsule(
+                                backdrop = null,
+                                elevated = false,
+                                onClick = { if (draftLongPressSec > 1) draftLongPressSec-- },
+                            ) {
+                                Text(
+                                    text = "−",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (draftLongPressSec > 1) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.cover_blur_secs_fmt, draftLongPressSec),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.primary,
+                            )
+                            LiquidGlassCapsule(
+                                backdrop = null,
+                                elevated = false,
+                                onClick = { if (draftLongPressSec < 15) draftLongPressSec++ },
+                            ) {
+                                Text(
+                                    text = "+",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (draftLongPressSec < 15) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        holdPresets.forEach { preset ->
+                            LiquidGlassChip(
+                                text = stringResource(R.string.cover_blur_secs_fmt, preset),
+                                selected = draftLongPressSec == preset,
+                                backdrop = null,
+                                onClick = { draftLongPressSec = preset },
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
+                // 4. 启动防社死提示弹窗开关
+                val noticeRowShape = RoundedCornerShape(12.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .jellyClickable(isGlassExpand = false, clipShape = noticeRowShape) {
+                            draftShowNotice = !draftShowNotice
+                        }
+                        .clip(noticeRowShape)
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (draftShowNotice) cs.primary else Color.Transparent)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (draftShowNotice) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(6.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (draftShowNotice) {
+                            Icon(
+                                imageVector = GlassIcons.Check,
+                                contentDescription = null,
+                                tint = cs.onPrimary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.cover_blur_config_show_notice),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            LiquidGlassDialogButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+        confirmButton = {
+            LiquidGlassDialogButton(
+                text = stringResource(R.string.action_save),
+                primary = true,
+                onClick = { onSave(draftBlurCovers, draftTapCount, draftLongPressSec, draftShowNotice) },
+            )
+        },
+    )
+}
+
+@Composable
 private fun FloatingLiquidGlassNavBar(
     backdrop: Backdrop,
     pagerState: PagerState,
     onSelectTab: (MainTab) -> Unit,
     onDragPreviewTab: (MainTab) -> Unit = onSelectTab,
+    homeRapidTapThreshold: Int = 5,
+    homeLongPressDurationMs: Long = 5000L,
     onHomeRapidMultiTap: () -> Unit = {},
-    onHomeLongPress5s: () -> Unit = {},
+    onHomeLongPress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1418,6 +1836,9 @@ private fun FloatingLiquidGlassNavBar(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+
+    val latestTapThreshold by rememberUpdatedState(homeRapidTapThreshold.coerceIn(2, 20))
+    val latestLongPressMs by rememberUpdatedState(homeLongPressDurationMs.coerceIn(1000L, 15000L))
 
     var homeRapidTapCount by remember { mutableIntStateOf(0) }
     var lastHomeTapMs by remember { mutableLongStateOf(0L) }
@@ -1625,13 +2046,13 @@ private fun FloatingLiquidGlassNavBar(
                             homeLongPressConsumed = false
                             var triggered = false
                             val holdJob = scope.launch {
-                                kotlinx.coroutines.delay(5000L)
+                                kotlinx.coroutines.delay(latestLongPressMs)
                                 triggered = true
                                 homeLongPressConsumed = true
                                 homeRapidTapCount = 0
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 triggerNavBarJelly(directionSign = 0f, strong = true)
-                                onHomeLongPress5s()
+                                onHomeLongPress()
                             }
                             try {
                                 while (true) {
@@ -1671,13 +2092,13 @@ private fun FloatingLiquidGlassNavBar(
                             if (tab == MainTab.HOME) {
                                 if (homeLongPressConsumed) return@jellyClickable
                                 val now = System.currentTimeMillis()
-                                if (now - lastHomeTapMs <= 500L) {
+                                if (now - lastHomeTapMs <= 550L) {
                                     homeRapidTapCount++
                                 } else {
                                     homeRapidTapCount = 1
                                 }
                                 lastHomeTapMs = now
-                                if (homeRapidTapCount >= 5) {
+                                if (homeRapidTapCount >= latestTapThreshold) {
                                     homeRapidTapCount = 0
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onHomeRapidMultiTap()

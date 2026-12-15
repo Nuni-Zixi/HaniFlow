@@ -36,6 +36,8 @@ data class PrivacySettings(
     val blurAvatar: Boolean = false,
     val blurCovers: Boolean = true,
     val hideCoverBlurNotice: Boolean = false,
+    val coverBlurTapCount: Int = 5,
+    val coverBlurLongPressSec: Int = 5,
 )
 
 enum class PlayerCore(
@@ -669,16 +671,24 @@ class AppPrefs(context: Context) {
         blurAvatar = sp.getBoolean("privacy_blur_avatar", false),
         blurCovers = sp.getBoolean("privacy_blur_covers", true),
         hideCoverBlurNotice = sp.getBoolean("privacy_hide_cover_blur_notice", false),
+        coverBlurTapCount = sp.getInt("privacy_cover_blur_taps", 5).coerceIn(2, 20),
+        coverBlurLongPressSec = sp.getInt("privacy_cover_blur_hold_sec", 5).coerceIn(1, 15),
     )
 
     fun updatePrivacySettings(transform: (PrivacySettings) -> PrivacySettings) {
-        val next = transform(_privacySettings.value)
+        val raw = transform(_privacySettings.value)
+        val next = raw.copy(
+            coverBlurTapCount = raw.coverBlurTapCount.coerceIn(2, 20),
+            coverBlurLongPressSec = raw.coverBlurLongPressSec.coerceIn(1, 15),
+        )
         _privacySettings.value = next
         sp.edit()
             .putBoolean("privacy_hide_uid", next.hideUserId)
             .putBoolean("privacy_blur_avatar", next.blurAvatar)
             .putBoolean("privacy_blur_covers", next.blurCovers)
             .putBoolean("privacy_hide_cover_blur_notice", next.hideCoverBlurNotice)
+            .putInt("privacy_cover_blur_taps", next.coverBlurTapCount)
+            .putInt("privacy_cover_blur_hold_sec", next.coverBlurLongPressSec)
             .apply()
     }
 

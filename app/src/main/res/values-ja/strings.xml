@@ -675,9 +675,21 @@
     <string name="proxy_switched_off_toast">プロキシを無効化（直接接続）</string>
     <string name="proxy_node_applied_off_toast">ノードを適用：%1$s（上部のスイッチで有効化してください）</string>
     <string name="cover_blur_notice_title">全体カバーぼかし保護</string>
-    <string name="cover_blur_notice_body">周囲への配慮のため、デフォルトで全体のカバーぼかしマスクが有効になっています。下部バーのホームボタンを素早く複数回タップすると解除され、ホームボタンを5秒間長押しすると再び有効になります。</string>
+    <string name="cover_blur_notice_body">周囲への配慮のため、デフォルトで全体のカバーぼかしマスクが有効になっています。下部バーのホームボタンを素早く複数回タップすると解除され、ホームボタンを%1$d秒間長押しすると再び有効になります。</string>
     <string name="cover_blur_notice_dont_show">今後このお知らせを表示しない</string>
     <string name="cover_blur_notice_confirm">確定</string>
     <string name="cover_blur_disabled_toast">全体カバーぼかしマスクを解除しました</string>
     <string name="cover_blur_enabled_toast">全体カバーぼかしマスクを有効にしました</string>
+    <string name="cover_blur_drawer_card_title">カバーぼかしマスク</string>
+    <string name="cover_blur_drawer_card_desc">%1$d回連打で解除 · %2$d秒長押しで有効</string>
+    <string name="cover_blur_state_on">オン</string>
+    <string name="cover_blur_state_off">オフ</string>
+    <string name="cover_blur_config_title">カバーぼかし操作設定</string>
+    <string name="cover_blur_config_switch_label">全体カバーぼかしマスク</string>
+    <string name="cover_blur_config_taps_label">ホーム連打回数（解除）</string>
+    <string name="cover_blur_config_hold_label">ホーム長押し秒数（有効）</string>
+    <string name="cover_blur_taps_fmt">%1$d回</string>
+    <string name="cover_blur_secs_fmt">%1$d秒</string>
+    <string name="cover_blur_config_show_notice">起動時に注意ダイアログを表示</string>
+    <string name="cover_blur_config_saved_toast">保存しました：%1$d回連打で解除 · %2$d秒長押しで有効</string>
 </resources>
