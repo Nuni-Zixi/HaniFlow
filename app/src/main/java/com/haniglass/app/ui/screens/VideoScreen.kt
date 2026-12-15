@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -245,7 +246,8 @@ fun VideoScreen(
     val currentCountry by network.currentCountry.collectAsState()
     val privacySettings by prefs.privacySettings.collectAsState()
     val gestureSettings by prefs.gestureSettings.collectAsState()
-    val activeCore = playerSettings.coreEnum
+    var tempPlayerCoreOverride by remember(launchTarget) { mutableStateOf<PlayerCore?>(null) }
+    val activeCore = tempPlayerCoreOverride ?: playerSettings.coreEnum
     val canUseAnime4K = activeSite.supportsAnime4K && activeCore.supportsAnime4K
 
     val engine = remember(launchTarget, activeCore) {
@@ -634,6 +636,19 @@ fun VideoScreen(
         loadVideoDetail()
     }
 
+    // 播放失败临时切换内核后，自动在新内核上续播当前视频流（不修改设置中的默认内核）
+    LaunchedEffect(engine) {
+        if (tempPlayerCoreOverride != null) {
+            if (isLocalPlayback) {
+                launchTarget.localUri?.let { engine.prepare(it, emptyMap(), startPositionMs = 0L) }
+            } else {
+                selectedStream?.let { stream ->
+                    prepareOnlineStream(stream, startPositionMs = prefs.getLastPositionMs(videoCode))
+                }
+            }
+        }
+    }
+
     LaunchedEffect(selectedInfoTab, launchTarget) {
         if (selectedInfoTab == 1 && !commentsLoaded && !isLocalPlayback) {
             loadCommentsPage(offset = null)
@@ -986,11 +1001,12 @@ fun VideoScreen(
                                 }
                                 PlayerGlassPill(
                                     onClick = {
-                                        prefs.updatePlayerSettings { it.copy(playerCore = altCore.id) }
+                                        // 仅针对当前视频临时切换播放器内核，退出或进入下一视频时自动恢复设置默认内核
+                                        tempPlayerCoreOverride = altCore
                                         Toast.makeText(
                                             context,
                                             context.getString(
-                                                R.string.core_switched_toast,
+                                                R.string.core_temp_switched_toast,
                                                 context.getString(playerCoreShortLabelRes(altCore)),
                                             ),
                                             Toast.LENGTH_SHORT,
@@ -2248,7 +2264,7 @@ fun VideoScreen(
                         color = cs.onSurfaceVariant,
                     )
                     Text(
-                        text = stringResource(R.string.download_select_quality),
+                        text = stringResource(R.string.download_select_quality_hint),
                         style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurface,
                     )
@@ -2259,6 +2275,15 @@ fun VideoScreen(
                             selected = selectedStream?.url == stream.url,
                             backdrop = null,
                             modifier = Modifier.fillMaxWidth(),
+                            onLongClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("direct_stream_url", stream.url))
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_stream_link_copied, stream.quality),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
                             onClick = {
                                 downloader.startDownload(
                                     videoCode = d.videoCode,
@@ -2476,6 +2501,7 @@ private fun PlayerLiquidGlassHud(
         (playerState.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     }
 
+    val cutoutSafeModifier = if (isFullscreen) Modifier.displayCutoutPadding() else Modifier
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2487,6 +2513,7 @@ private fun PlayerLiquidGlassHud(
                     1.0f to Color(0x3D000000),
                 ),
             )
+            .then(cutoutSafeModifier)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (isLocked) {
@@ -2496,7 +2523,7 @@ private fun PlayerLiquidGlassHud(
                 onClick = onToggleLock,
                 size = 42.dp,
                 tint = cs.primary,
-                modifier = Modifier.align(Alignment.CenterStart),
+                modifier = Modifier.align(Alignment.CenterEnd),
             )
             return@Box
         }
@@ -2587,24 +2614,26 @@ private fun PlayerLiquidGlassHud(
                     }
                 }
 
-                // Anime4K 按钮右侧：画面布局（适应 / 裁切 / 填充 / 16:9 / 4:3）
-                PlayerGlassPill(onClick = onOpenLayout) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = GlassIcons.AspectRatio,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = activeLayoutLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
+                // 仅全屏模式显示画面布局（适应 / 裁切 / 填充 / 16:9 / 4:3），非全屏自动隐藏保持顶栏简洁
+                if (isFullscreen) {
+                    PlayerGlassPill(onClick = onOpenLayout) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = GlassIcons.AspectRatio,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = activeLayoutLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
 
@@ -2701,9 +2730,9 @@ private fun PlayerLiquidGlassHud(
             }
         }
 
-        // 左侧控制栏：截图按钮（仅截取纯净视频帧，不含任何 UI）位于锁屏按钮正上方
+        // 右侧控制栏（已移至右侧并适配挖孔屏安全距边 displayCutoutPadding，彻底避免摄像头遮挡）
         Column(
-            modifier = Modifier.align(Alignment.CenterStart),
+            modifier = Modifier.align(Alignment.CenterEnd),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PlayerGlassCircleButton(

@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.Credentials
+import okhttp3.Dns
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -41,6 +43,7 @@ import java.util.concurrent.atomic.AtomicLong
 class HanimeNetwork(
     private val context: Context,
     private val prefs: AppPrefs,
+    val proxyManager: ProxyManager,
 ) {
     private val serverCookies = ConcurrentHashMap<String, Cookie>()
     val directDns = DirectConnectDns(prefs)
@@ -86,11 +89,18 @@ class HanimeNetwork(
     }
 
     fun currentHttpProxy(): Pair<String, Int>? {
-        val net = prefs.networkSettings.value
-        return if (net.httpProxyHost.isNotBlank() && net.httpProxyPort in 1..65535) {
-            net.httpProxyHost to net.httpProxyPort
-        } else {
-            null
+        val spec = proxyManager.activeProxySpec()?.first
+        if (spec != null && spec.type() == Proxy.Type.HTTP) {
+            val addr = spec.address() as? InetSocketAddress
+            if (addr != null) return addr.hostString to addr.port
+        }
+        return null
+    }
+
+    fun updateDetectedCountry(countryDisplay: String) {
+        if (countryDisplay.isNotBlank()) {
+            _currentCountry.value = countryDisplay
+            countryFetched = true
         }
     }
 
@@ -256,21 +266,24 @@ class HanimeNetwork(
     private var cachedNetKey: String = ""
 
     @Volatile
-    private var client: OkHttpClient = buildClient("", 0, enableChallengeUi = true)
+    private var client: OkHttpClient = buildClient(null, enableChallengeUi = true)
 
     @Volatile
-    private var imageClient: OkHttpClient = buildClient("", 0, enableChallengeUi = false)
+    private var imageClient: OkHttpClient = buildClient(null, enableChallengeUi = false)
 
     private fun ensureClientsUpToDate() {
         val net = prefs.networkSettings.value
-        val key = "${net.httpProxyHost}:${net.httpProxyPort}|${net.directConnectMode}|${net.preferredCfIp}"
+        val ps = prefs.proxySettings.value
+        val rev = proxyManager.proxyRevision
+        val key = "${ps.mode}:${ps.httpHost}:${ps.httpPort}:${ps.socksHost}:${ps.socksPort}:${ps.kernelLocalPort}:$rev|${net.directConnectMode}|${net.preferredCfIp}|${prefs.activeSite.value.id}"
         if (key != cachedNetKey) {
             synchronized(this) {
                 if (key != cachedNetKey) {
                     directDns.clearCache()
                     localMediaProxy.invalidateClient()
-                    client = buildClient(net.httpProxyHost, net.httpProxyPort, enableChallengeUi = true)
-                    imageClient = buildClient(net.httpProxyHost, net.httpProxyPort, enableChallengeUi = false)
+                    val proxySpec = proxyManager.activeProxySpec()
+                    client = buildClient(proxySpec, enableChallengeUi = true)
+                    imageClient = buildClient(proxySpec, enableChallengeUi = false)
                     cachedNetKey = key
                 }
             }
@@ -292,12 +305,11 @@ class HanimeNetwork(
     }
 
     private fun buildClient(
-        proxyHost: String,
-        proxyPort: Int,
+        proxySpec: Pair<Proxy, Pair<String, String>?>?,
         enableChallengeUi: Boolean,
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
-            .dns(directDns)
+            .dns(if (proxySpec != null) Dns.SYSTEM else directDns)
             .cookieJar(cookieJar)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
@@ -310,8 +322,15 @@ class HanimeNetwork(
             builder.addInterceptor(cloudflareInterceptor)
         }
 
-        if (proxyHost.isNotBlank() && proxyPort in 1..65535) {
-            builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyHost, proxyPort)))
+        if (proxySpec != null) {
+            builder.proxy(proxySpec.first)
+            val auth = proxySpec.second
+            if (auth != null && proxySpec.first.type() == Proxy.Type.HTTP) {
+                val cred = Credentials.basic(auth.first, auth.second)
+                builder.proxyAuthenticator { _, response ->
+                    response.request.newBuilder().header("Proxy-Authorization", cred).build()
+                }
+            }
         }
         return builder.build()
     }
@@ -321,6 +340,7 @@ class HanimeNetwork(
     fun currentBaseUrl(): String = prefs.getSiteBaseUrl(prefs.activeSite.value)
 
     fun rewriteMediaCdn(url: String): String {
+        if (!activeSite().supportsBackupCdn) return url
         if (!prefs.networkSettings.value.useBackupCdn) return url
         return url.replace(
             HanimeMirrors.PRIMARY_MEDIA_CDN,
@@ -358,10 +378,12 @@ class HanimeNetwork(
         val lower = streamUrl.lowercase(Locale.US)
         val needsProxy = lower.contains(".m3u8") ||
             lower.contains("cdn2020.com") ||
+            proxyManager.activeProxySpec() != null ||
             activeSite() == SiteSource.JAVCHU ||
             activeSite() == SiteSource.DARADARA ||
             activeSite() == SiteSource.PORNBEST ||
-            DirectConnectMode.fromId(prefs.networkSettings.value.directConnectMode) != DirectConnectMode.SYSTEM
+            (activeSite().supportsDirectHost &&
+                DirectConnectMode.fromId(prefs.networkSettings.value.directConnectMode) != DirectConnectMode.SYSTEM)
         return if (needsProxy && (streamUrl.startsWith("http://") || streamUrl.startsWith("https://"))) {
             val relayed = localMediaProxy.proxyUrl(streamUrl, hdrs["Referer"])
             relayed to mapOf("User-Agent" to browserUserAgent)
@@ -374,10 +396,10 @@ class HanimeNetwork(
      * 识别当前实际生效的播放网络线路（HTTP 代理 / VPN 隧道 / 内置优选 Host / 内置 DoH / 系统直连）。
      */
     fun resolvePlaybackRoute(mediaUrl: String): ResolvedRouteInfo {
-        val net = prefs.networkSettings.value
-        if (net.httpProxyHost.isNotBlank() && net.httpProxyPort in 1..65535) {
-            return ResolvedRouteInfo(ResolvedRouteKind.HTTP_PROXY, "${net.httpProxyHost}:${net.httpProxyPort}")
+        if (proxyManager.activeProxySpec() != null) {
+            return ResolvedRouteInfo(ResolvedRouteKind.HTTP_PROXY, proxyManager.activeProxySummary())
         }
+        val net = prefs.networkSettings.value
         val host = runCatching { mediaUrl.toHttpUrl().host }.getOrNull()
             ?: runCatching { currentBaseUrl().toHttpUrl().host }.getOrNull()
             ?: activeSite().displayHost
@@ -385,6 +407,9 @@ class HanimeNetwork(
             ?: directDns.lastRouteForHost(activeSite().displayHost)
         if (recorded != null) return recorded
 
+        if (!activeSite().supportsDirectHost) {
+            return ResolvedRouteInfo(ResolvedRouteKind.DIRECT, "System")
+        }
         return when (DirectConnectMode.fromId(net.directConnectMode)) {
             DirectConnectMode.FORCE_HOSTS -> ResolvedRouteInfo(
                 ResolvedRouteKind.BUILTIN_HOSTS,

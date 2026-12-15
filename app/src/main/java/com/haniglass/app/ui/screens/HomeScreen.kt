@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -153,9 +156,11 @@ fun HomeScreen(
     }
 
     var categoriesExpanded by remember { mutableStateOf(true) }
-    val scrollConnection = remember(listState) {
+    val drawerTriggerPx = with(density) { 46.dp.toPx() }
+    val scrollConnection = remember(listState, drawerTriggerPx) {
         object : NestedScrollConnection {
             private var scrollAccum = 0f
+            private var rightSwipeAccum = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val dy = available.y
                 if ((dy < 0f && scrollAccum > 0f) || (dy > 0f && scrollAccum < 0f)) {
@@ -169,6 +174,27 @@ fun HomeScreen(
                 } else if (scrollAccum > 42f) {
                     if (!categoriesExpanded) categoriesExpanded = true
                     scrollAccum = 0f
+                }
+                if (available.x <= 0f) {
+                    rightSwipeAccum = 0f
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                // 主页未被横向轮播消费的右滑手势直接拉出侧边栏
+                if (source == NestedScrollSource.UserInput && available.x > 0f && kotlin.math.abs(available.x) > kotlin.math.abs(available.y)) {
+                    rightSwipeAccum += available.x
+                    if (rightSwipeAccum >= drawerTriggerPx) {
+                        rightSwipeAccum = 0f
+                        onOpenDrawer()
+                    }
+                } else if (available.x < 0f) {
+                    rightSwipeAccum = 0f
                 }
                 return Offset.Zero
             }
@@ -445,6 +471,34 @@ fun HomeScreen(
                 }
             }
         }
+
+        // 左侧边缘右滑热区：即使手指落在轮播横幅或横向列表上，从屏幕左侧右滑也能稳定呼出侧边栏
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(26.dp)
+                .zIndex(4f)
+                .pointerInput(drawerTriggerPx) {
+                    var dragTotal = 0f
+                    var opened = false
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            dragTotal = 0f
+                            opened = false
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            if (dragAmount > 0f) {
+                                dragTotal += dragAmount
+                                if (!opened && dragTotal >= drawerTriggerPx * 0.75f) {
+                                    opened = true
+                                    onOpenDrawer()
+                                }
+                            }
+                        },
+                    )
+                },
+        )
 
         // 顶部固定分离式液态玻璃顶栏 + 随滚动融合/分裂弹出的液态玻璃分类按钮列
         Column(

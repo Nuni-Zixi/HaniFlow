@@ -324,6 +324,7 @@ fun LiquidGlassChip(
     forceDarkSurface: Boolean = false,
     enabled: Boolean = true,
     compact: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
@@ -353,7 +354,13 @@ fun LiquidGlassChip(
         modifier = modifier
             .height(42.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.46f }
-            .jellyClickable(enabled = enabled, isGlassExpand = true, clipShape = CircleShape, onClick = onClick)
+            .jellyClickable(
+                enabled = enabled,
+                isGlassExpand = true,
+                clipShape = CircleShape,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
             .then(selectedBorder),
         shape = CircleShape,
         backdrop = backdrop,

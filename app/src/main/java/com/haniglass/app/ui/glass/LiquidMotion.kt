@@ -5,7 +5,9 @@ import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -96,10 +98,12 @@ private const val TOUCH_GLOW_AGSL = """
  * - 触控镜面光斑严格按 [clipShape] 裁切，彻底避免方形闪框；
  * - 不消费滚动手势，保证列表与横向翻页丝滑满帧。
  */
+@OptIn(ExperimentalFoundationApi::class)
 fun Modifier.jellyClickable(
     enabled: Boolean = true,
     isGlassExpand: Boolean = false,
     clipShape: Shape? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
@@ -170,13 +174,30 @@ fun Modifier.jellyClickable(
         Modifier
     }
 
-    this
-        .graphicsLayer {
-            this.scaleX = animScaleX.value
-            this.scaleY = animScaleY.value
-        }
-        .then(touchTracker)
-        .clickable(
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            enabled = enabled,
+            interactionSource = interactionSource,
+            indication = null,
+            onLongClick = {
+                tapBounceNonce++
+                scope.launch {
+                    glowAlpha.snapTo(0.85f)
+                    glowAlpha.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 340f))
+                }
+                onLongClick()
+            },
+            onClick = {
+                tapBounceNonce++
+                scope.launch {
+                    glowAlpha.snapTo(0.85f)
+                    glowAlpha.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 340f))
+                }
+                onClick()
+            },
+        )
+    } else {
+        Modifier.clickable(
             enabled = enabled,
             interactionSource = interactionSource,
             indication = null,
@@ -189,6 +210,15 @@ fun Modifier.jellyClickable(
                 onClick()
             },
         )
+    }
+
+    this
+        .graphicsLayer {
+            this.scaleX = animScaleX.value
+            this.scaleY = animScaleY.value
+        }
+        .then(touchTracker)
+        .then(clickModifier)
         .drawWithContent {
             drawContent()
             val alpha = glowAlpha.value

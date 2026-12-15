@@ -16,6 +16,8 @@ enum class SiteSource(
     val supportsCloudLists: Boolean,
     val supportsComments: Boolean,
     val supportsDownload: Boolean,
+    val supportsDirectHost: Boolean = true,
+    val supportsBackupCdn: Boolean = false,
     val isGallerySite: Boolean = false,
 ) {
     HANIME1(
@@ -28,6 +30,8 @@ enum class SiteSource(
         supportsCloudLists = true,
         supportsComments = true,
         supportsDownload = true,
+        supportsDirectHost = true,
+        supportsBackupCdn = true,
     ),
     JAVCHU(
         id = "javchu",
@@ -39,6 +43,8 @@ enum class SiteSource(
         supportsCloudLists = true,
         supportsComments = true,
         supportsDownload = true,
+        supportsDirectHost = true,
+        supportsBackupCdn = false, // JavChu 使用独立 Quantum CDN (cdn2020)，不支持 Hanime 备用 CDN
     ),
     PORNBEST(
         id = "pornbest",
@@ -50,6 +56,8 @@ enum class SiteSource(
         supportsCloudLists = false,
         supportsComments = false,
         supportsDownload = true,
+        supportsDirectHost = false, // 独立 PoW WAF 节点，不使用 CF 优选 Host
+        supportsBackupCdn = false,
     ),
     HENTAICLUB(
         id = "hentaiclub",
@@ -61,6 +69,8 @@ enum class SiteSource(
         supportsCloudLists = false,
         supportsComments = false,
         supportsDownload = true, // 支持单图保存与整本 PDF / ZIP 导出
+        supportsDirectHost = false, // 封面/图床位于非 CF 独立边缘 (cdn.sshs.rip)，不使用 CF 优选 Host
+        supportsBackupCdn = false,
         isGallerySite = true,
     ),
     DARADARA(
@@ -73,6 +83,8 @@ enum class SiteSource(
         supportsCloudLists = true,
         supportsComments = true,
         supportsDownload = true,
+        supportsDirectHost = true,
+        supportsBackupCdn = true, // 关联 Hanime1 正片源，支持备用媒体 CDN
     );
 
     fun quickGenres(): List<Pair<String, Int>> = when (this) {

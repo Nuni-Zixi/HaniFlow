@@ -129,6 +129,7 @@ import com.haniglass.app.ui.screens.LibraryTabs
 import com.haniglass.app.ui.screens.LocalMediaViewerScreen
 import com.haniglass.app.ui.screens.PlayerCoreSettingsScreen
 import com.haniglass.app.ui.screens.PreviewsScreen
+import com.haniglass.app.ui.screens.ProxySettingsScreen
 import com.haniglass.app.ui.screens.SearchScreen
 import com.haniglass.app.ui.screens.SettingsScreen
 import com.haniglass.app.ui.screens.VideoLaunchTarget
@@ -220,6 +221,7 @@ class MainActivity : ComponentActivity() {
                 var activeDownloadsPage by remember { mutableStateOf(false) }
                 var activeGestureSettings by remember { mutableStateOf(false) }
                 var activePlayerCoreSettings by remember { mutableStateOf(false) }
+                var activeProxySettings by remember { mutableStateOf(false) }
                 var activePreviewsPage by remember { mutableStateOf(false) }
 
                 fun mimeForDownload(fileName: String): String {
@@ -315,6 +317,8 @@ class MainActivity : ComponentActivity() {
 
                 if (activeLocalMedia != null) {
                     BackHandler { activeLocalMedia = null }
+                } else if (activeProxySettings) {
+                    BackHandler { activeProxySettings = false }
                 } else if (activePlayerCoreSettings) {
                     BackHandler { activePlayerCoreSettings = false }
                 } else if (activeGestureSettings) {
@@ -337,7 +341,7 @@ class MainActivity : ComponentActivity() {
                 ModalNavigationDrawer(
                     drawerState = drawerState,
                     gesturesEnabled = activeLocalMedia == null && !activeDownloadsPage && !activeGestureSettings &&
-                        !activePlayerCoreSettings && !activePreviewsPage &&
+                        !activePlayerCoreSettings && !activeProxySettings && !activePreviewsPage &&
                         activeArtist == null && activeVideo == null && pagerState.currentPage == 0,
                     drawerContent = {
                         SideProfileDrawerSheet(
@@ -396,6 +400,7 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val bgColor = MaterialTheme.colorScheme.background
                         val hasFullOverlay = activeLocalMedia != null ||
+                            activeProxySettings ||
                             activePlayerCoreSettings ||
                             activeGestureSettings ||
                             activePreviewsPage ||
@@ -507,6 +512,7 @@ class MainActivity : ComponentActivity() {
                                                 onOpenDownloads = { activeDownloadsPage = true },
                                                 onOpenGestureSettings = { activeGestureSettings = true },
                                                 onOpenPlayerCoreSettings = { activePlayerCoreSettings = true },
+                                                onOpenProxySettings = { activeProxySettings = true },
                                                 onSwitchSite = { site -> switchSite(site) },
                                             )
                                         }
@@ -613,6 +619,27 @@ class MainActivity : ComponentActivity() {
                                 GestureSettingsScreen(
                                     prefs = app.prefs,
                                     onBack = { activeGestureSettings = false },
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = activeProxySettings,
+                            enter = fadeIn(tween(150)) + slideInHorizontally(tween(190)) { it / 8 },
+                            exit = fadeOut(tween(120)) + slideOutHorizontally(tween(150)) { it / 8 },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                    ),
+                            ) {
+                                ProxySettingsScreen(
+                                    app = app,
+                                    onBack = { activeProxySettings = false },
                                 )
                             }
                         }

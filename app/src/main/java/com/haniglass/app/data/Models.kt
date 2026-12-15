@@ -178,6 +178,7 @@ data class DownloadRecord(
     val progress: Int = 0,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
+    val speedBytesPerSec: Long = 0L,
     val status: DownloadStatus = DownloadStatus.RUNNING,
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),

@@ -68,6 +68,32 @@ class VideoDownloader(
             if (lower.startsWith("blob:") || lower.contains(".mpd")) return false
             return true
         }
+
+        fun formatBytes(bytes: Long): String {
+            if (bytes <= 0L) return "0 B"
+            return when {
+                bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+                bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+                bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+                else -> "$bytes B"
+            }
+        }
+
+        fun formatSpeed(bytesPerSec: Long): String {
+            val safe = bytesPerSec.coerceAtLeast(0L)
+            return when {
+                safe >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB/s", safe / (1024.0 * 1024.0))
+                safe >= 1024L -> String.format(Locale.US, "%.0f KB/s", safe / 1024.0)
+                else -> "$safe B/s"
+            }
+        }
+
+        fun formatProgressMetrics(rec: DownloadRecord): String {
+            val dlText = formatBytes(rec.downloadedBytes)
+            val totalText = if (rec.totalBytes > 0L) formatBytes(rec.totalBytes) else "--"
+            val speedText = formatSpeed(rec.speedBytesPerSec)
+            return "$dlText / $totalText · $speedText"
+        }
     }
 
     fun startDownload(
@@ -147,7 +173,9 @@ class VideoDownloader(
             val body = resp.body ?: error("Empty stream")
             val total = body.contentLength()
             var downloaded = 0L
-            var lastReportMs = 0L
+            var lastReportMs = System.currentTimeMillis()
+            var lastReportBytes = 0L
+            var smoothedSpeed = 0L
 
             outputStream.use { out ->
                 body.byteStream().use { input ->
@@ -159,14 +187,19 @@ class VideoDownloader(
                         out.write(buf, 0, read)
                         downloaded += read
                         val now = System.currentTimeMillis()
-                        if (now - lastReportMs >= 250L) {
+                        val elapsed = now - lastReportMs
+                        if (elapsed >= 320L) {
+                            val instantSpeed = ((downloaded - lastReportBytes) * 1000L) / elapsed.coerceAtLeast(1L)
+                            smoothedSpeed = if (smoothedSpeed == 0L) instantSpeed else (smoothedSpeed * 3L + instantSpeed * 2L) / 5L
                             lastReportMs = now
+                            lastReportBytes = downloaded
                             val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 99) else 0
                             updateRecord(id) {
                                 it.copy(
                                     progress = pct,
                                     downloadedBytes = downloaded,
                                     totalBytes = total,
+                                    speedBytesPerSec = smoothedSpeed,
                                 )
                             }
                         }
@@ -180,6 +213,7 @@ class VideoDownloader(
                     progress = 100,
                     downloadedBytes = downloaded,
                     totalBytes = if (total > 0L) total else downloaded,
+                    speedBytesPerSec = 0L,
                     status = DownloadStatus.COMPLETED,
                     error = null,
                 )
@@ -283,7 +317,9 @@ class VideoDownloader(
 
         val keyCache = HashMap<String, ByteArray>()
         var downloadedBytes = 0L
-        var lastReportMs = 0L
+        var lastReportMs = System.currentTimeMillis()
+        var lastReportBytes = 0L
+        var smoothedSpeed = 0L
         val totalSegs = segments.size
 
         outputStream.use { out ->
@@ -331,14 +367,19 @@ class VideoDownloader(
                 out.write(segBytes)
                 downloadedBytes += segBytes.size
                 val now = System.currentTimeMillis()
-                if (now - lastReportMs >= 250L || segIdx == totalSegs - 1) {
+                val elapsed = now - lastReportMs
+                if (elapsed >= 320L || segIdx == totalSegs - 1) {
+                    val instantSpeed = ((downloadedBytes - lastReportBytes) * 1000L) / elapsed.coerceAtLeast(1L)
+                    smoothedSpeed = if (smoothedSpeed == 0L) instantSpeed else (smoothedSpeed * 3L + instantSpeed * 2L) / 5L
                     lastReportMs = now
+                    lastReportBytes = downloadedBytes
                     val pct = (((segIdx + 1) * 100) / totalSegs).coerceIn(0, 99)
                     updateRecord(id) {
                         it.copy(
                             progress = pct,
                             downloadedBytes = downloadedBytes,
                             totalBytes = if (pct > 0) (downloadedBytes * 100L / pct) else downloadedBytes,
+                            speedBytesPerSec = smoothedSpeed,
                         )
                     }
                 }
@@ -351,6 +392,7 @@ class VideoDownloader(
                 progress = 100,
                 downloadedBytes = downloadedBytes,
                 totalBytes = downloadedBytes,
+                speedBytesPerSec = 0L,
                 status = DownloadStatus.COMPLETED,
                 error = null,
             )

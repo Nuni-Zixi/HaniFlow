@@ -1,6 +1,7 @@
 package com.haniglass.app.ui.screens
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
@@ -126,6 +127,21 @@ private data class PendingSettingConfirm(
     val onConfirm: () -> Unit,
 )
 
+private data class PendingNetworkNotice(
+    val title: String,
+    val body: String,
+    val needsRestart: Boolean,
+    val onApply: () -> Unit,
+)
+
+private fun restartHaniFlowApp(context: Context) {
+    val pm = context.packageManager
+    val launchIntent = pm.getLaunchIntentForPackage(context.packageName) ?: return
+    val restartIntent = Intent.makeRestartActivityTask(launchIntent.component)
+    context.startActivity(restartIntent)
+    Runtime.getRuntime().exit(0)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -138,6 +154,7 @@ fun SettingsScreen(
     onOpenDownloads: () -> Unit = {},
     onOpenGestureSettings: () -> Unit = {},
     onOpenPlayerCoreSettings: () -> Unit = {},
+    onOpenProxySettings: () -> Unit = {},
     onSwitchSite: (SiteSource) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -152,6 +169,8 @@ fun SettingsScreen(
     val playerSettings by prefs.playerSettings.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
     val networkSettings by prefs.networkSettings.collectAsState()
+    val proxySettings by prefs.proxySettings.collectAsState()
+    val proxyTestResult by app.proxyManager.lastTestResult.collectAsState()
     val privacySettings by prefs.privacySettings.collectAsState()
     val displaySettings by prefs.displaySettings.collectAsState()
     val downloads by app.downloader.downloads.collectAsState()
@@ -169,6 +188,7 @@ fun SettingsScreen(
     var directHostInput by remember { mutableStateOf(networkSettings.preferredCfIp) }
     var probingDirectIp by remember { mutableStateOf(false) }
     var pendingConfirm by remember { mutableStateOf<PendingSettingConfirm?>(null) }
+    var pendingNetworkNotice by remember { mutableStateOf<PendingNetworkNotice?>(null) }
     var cookieInput by remember { mutableStateOf("") }
     var cacheBytes by remember { mutableLongStateOf(app.computeCacheBytes()) }
     var settingsSearchQuery by remember { mutableStateOf("") }
@@ -522,17 +542,23 @@ fun SettingsScreen(
                             onJump = { onOpenDownloads() },
                         ),
                         SettingsSearchEntry(
+                            title = stringResource(R.string.settings_proxy_card_title),
+                            subtitle = "HTTP · SOCKS5 · Mihomo · Sing-box",
+                            keywords = "代理 内核 节点 mihomo singbox sing-box clash http socks socks5 vless vmess trojan proxy",
+                            onJump = { onOpenProxySettings() },
+                        ),
+                        SettingsSearchEntry(
                             title = stringResource(R.string.settings_sec_network),
-                            subtitle = "${stringResource(R.string.settings_direct_mode)} · ${stringResource(R.string.settings_site_source)} · ${stringResource(R.string.settings_http_proxy)}",
-                            keywords = "网络 站点 切换 直连 doh host cdn 代理 hanime1 javchu pornbest hentaiclub daradara proxy dns",
-                            onJump = { scope.launch { listState.animateScrollToItem(9) } },
+                            subtitle = "${stringResource(R.string.settings_direct_mode)} · ${stringResource(R.string.settings_site_source)} · ${stringResource(R.string.settings_backup_cdn)}",
+                            keywords = "网络 站点 切换 直连 doh host cdn hanime1 javchu pornbest hentaiclub daradara dns",
+                            onJump = { scope.launch { listState.animateScrollToItem(10) } },
                         ),
                         SettingsSearchEntry(
                             title = stringResource(R.string.settings_about_title),
                             subtitle = "HaniFlow v${BuildConfig.VERSION_NAME}",
                             keywords = "关于 版本 协议 开源 免责声明 github about version license",
                             onJump = {
-                                scope.launch { listState.animateScrollToItem(10) }
+                                scope.launch { listState.animateScrollToItem(11) }
                                 showAboutDialog = true
                             },
                         ),
@@ -1528,6 +1554,75 @@ fun SettingsScreen(
                     }
                 }
 
+                // ============ 4.5 代理与内核设置入口卡片（位于切换站点正上方） ============
+                item(key = "proxy_section") {
+                    Column {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_proxy))
+                        val proxyCardShape = RoundedCornerShape(24.dp)
+                        val modeLabel = proxyModeLabel(context, proxySettings.modeEnum)
+                        val proxySub = if (proxySettings.modeEnum.isEnabled) {
+                            val summary = app.proxyManager.activeProxySummary().ifBlank { modeLabel }
+                            val lat = proxyTestResult?.takeIf { it.success && it.latencyMs > 0L }?.let { " · ${it.latencyMs}ms" }.orEmpty()
+                            "$summary$lat"
+                        } else {
+                            stringResource(R.string.settings_proxy_card_desc)
+                        }
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .jellyClickable(isGlassExpand = false, clipShape = proxyCardShape) {
+                                    onOpenProxySettings()
+                                },
+                            shape = proxyCardShape,
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = GlassIcons.Globe,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(23.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.settings_proxy_card_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface,
+                                        )
+                                        Text(
+                                            text = proxySub,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (proxySettings.modeEnum.isEnabled) cs.primary else cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = GlassIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = cs.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // ============ 5. 网络与镜像节点 ============
                 item(key = "network_section") {
                     Column {
@@ -1581,14 +1676,33 @@ fun SettingsScreen(
                                     },
                                 )
 
+                                // 备用公益/加速媒体 CDN（仅支持 Hanime1 / DaraDara；不支持站点自动置灰并取消应用）
+                                val backupCdnSupported = activeSite.supportsBackupCdn
                                 SettingSwitchRow(
                                     title = stringResource(R.string.settings_backup_cdn),
-                                    subtitle = stringResource(R.string.settings_backup_cdn_desc),
-                                    checked = networkSettings.useBackupCdn,
-                                    onCheckedChange = { v -> prefs.updateNetworkSettings { it.copy(useBackupCdn = v) } },
+                                    subtitle = if (backupCdnSupported) {
+                                        stringResource(R.string.settings_backup_cdn_supported_desc)
+                                    } else {
+                                        stringResource(R.string.settings_backup_cdn_unsupported_desc)
+                                    },
+                                    checked = backupCdnSupported && networkSettings.useBackupCdn,
+                                    enabled = backupCdnSupported,
+                                    subtitleError = !backupCdnSupported,
+                                    onCheckedChange = { v ->
+                                        pendingNetworkNotice = PendingNetworkNotice(
+                                            title = context.getString(R.string.settings_backup_cdn),
+                                            body = context.getString(R.string.network_apply_backup_cdn_notice),
+                                            needsRestart = true,
+                                            onApply = {
+                                                prefs.updateNetworkSettings { it.copy(useBackupCdn = v) }
+                                                app.pageCache.clearAll()
+                                            },
+                                        )
+                                    },
                                 )
 
-                                // 中国大陆直连加速（加密 DoH + 内置优选 Cloudflare Host/公益 CDN）
+                                // 中国大陆直连加速（仅支持 Hanime1 / JavChu / DaraDara；不支持站点自动置灰并取消应用）
+                                val directHostSupported = activeSite.supportsDirectHost
                                 val directModes = listOf(
                                     DirectConnectMode.AUTO.id to stringResource(R.string.direct_mode_auto),
                                     DirectConnectMode.FORCE_HOSTS.id to stringResource(R.string.direct_mode_force_hosts),
@@ -1597,55 +1711,82 @@ fun SettingsScreen(
                                 )
                                 LiquidGlassDropdownRow(
                                     title = stringResource(R.string.settings_direct_connect),
-                                    subtitle = stringResource(
-                                        R.string.settings_direct_connect_desc,
-                                        networkSettings.preferredCfIp.ifBlank { stringResource(R.string.direct_ip_auto) },
-                                    ),
-                                    selectedLabel = directModes.firstOrNull { it.first == networkSettings.directConnectMode }?.second
-                                        ?: directModes.first().second,
+                                    subtitle = if (directHostSupported) {
+                                        stringResource(
+                                            R.string.settings_direct_connect_supported_desc,
+                                            networkSettings.preferredCfIp.ifBlank { stringResource(R.string.direct_ip_auto) },
+                                        )
+                                    } else {
+                                        stringResource(R.string.settings_direct_connect_unsupported_desc)
+                                    },
+                                    selectedLabel = if (directHostSupported) {
+                                        directModes.firstOrNull { it.first == networkSettings.directConnectMode }?.second
+                                            ?: directModes.first().second
+                                    } else {
+                                        stringResource(R.string.direct_mode_system)
+                                    },
                                     options = directModes,
+                                    enabled = directHostSupported,
                                     onSelect = { modeId ->
-                                        prefs.updateNetworkSettings { it.copy(directConnectMode = modeId) }
-                                        app.network.directDns.clearCache()
-                                        app.pageCache.clearAll()
+                                        pendingNetworkNotice = PendingNetworkNotice(
+                                            title = context.getString(R.string.settings_direct_connect),
+                                            body = context.getString(R.string.network_apply_direct_host_notice),
+                                            needsRestart = true,
+                                            onApply = {
+                                                prefs.updateNetworkSettings { it.copy(directConnectMode = modeId) }
+                                                app.network.directDns.clearCache()
+                                                app.pageCache.clearAll()
+                                            },
+                                        )
                                     },
                                 )
 
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer { alpha = if (directHostSupported) 1f else 0.45f },
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     LiquidGlassCapsule(
                                         modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (probingDirectIp) return@LiquidGlassCapsule
-                                            probingDirectIp = true
-                                            scope.launch {
-                                                val best = app.network.directDns.findFastestDirectIp()
-                                                probingDirectIp = false
-                                                if (best != null) {
-                                                    prefs.updateNetworkSettings {
-                                                        it.copy(
-                                                            preferredCfIp = best.ip,
-                                                            directConnectMode = DirectConnectMode.FORCE_HOSTS.id,
-                                                        )
+                                        onClick = if (directHostSupported) {
+                                            {
+                                                if (!probingDirectIp) {
+                                                    probingDirectIp = true
+                                                    scope.launch {
+                                                        val best = app.network.directDns.findFastestDirectIp()
+                                                        probingDirectIp = false
+                                                        if (best != null) {
+                                                            pendingNetworkNotice = PendingNetworkNotice(
+                                                                title = context.getString(R.string.settings_direct_connect),
+                                                                body = context.getString(
+                                                                    R.string.network_apply_direct_probe_notice,
+                                                                    best.ip,
+                                                                    best.latencyMs,
+                                                                ),
+                                                                needsRestart = true,
+                                                                onApply = {
+                                                                    prefs.updateNetworkSettings {
+                                                                        it.copy(
+                                                                            preferredCfIp = best.ip,
+                                                                            directConnectMode = DirectConnectMode.FORCE_HOSTS.id,
+                                                                        )
+                                                                    }
+                                                                    app.network.directDns.clearCache()
+                                                                    app.pageCache.clearAll()
+                                                                },
+                                                            )
+                                                        } else {
+                                                            Toast.makeText(
+                                                                context,
+                                                                context.getString(R.string.toast_direct_probe_fail),
+                                                                Toast.LENGTH_LONG,
+                                                            ).show()
+                                                        }
                                                     }
-                                                    app.network.directDns.clearCache()
-                                                    app.pageCache.clearAll()
-                                                    Toast.makeText(
-                                                        context,
-                                                        context.getString(R.string.toast_direct_probe_ok, best.ip, best.latencyMs),
-                                                        Toast.LENGTH_LONG,
-                                                    ).show()
-                                                } else {
-                                                    Toast.makeText(
-                                                        context,
-                                                        context.getString(R.string.toast_direct_probe_fail),
-                                                        Toast.LENGTH_LONG,
-                                                    ).show()
                                                 }
                                             }
-                                        },
+                                        } else null,
                                         backdrop = null,
                                         elevated = false,
                                     ) {
@@ -1684,10 +1825,12 @@ fun SettingsScreen(
                                     }
 
                                     LiquidGlassCapsule(
-                                        onClick = {
-                                            directHostInput = networkSettings.preferredCfIp
-                                            showDirectHostDialog = true
-                                        },
+                                        onClick = if (directHostSupported) {
+                                            {
+                                                directHostInput = networkSettings.preferredCfIp
+                                                showDirectHostDialog = true
+                                            }
+                                        } else null,
                                         backdrop = null,
                                         elevated = false,
                                     ) {
@@ -1869,6 +2012,52 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    // 直连 CDN / Host 与备用 CDN 应用提醒弹窗（注明支持站点、是否需要重启，并提供一键重启按钮）
+    pendingNetworkNotice?.let { notice ->
+        LiquidGlassDialog(
+            onDismissRequest = { pendingNetworkNotice = null },
+            title = {
+                Text(
+                    text = notice.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Text(
+                    text = notice.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            },
+            dismissButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(if (notice.needsRestart) R.string.action_apply_later_restart else R.string.action_cancel),
+                    onClick = {
+                        if (notice.needsRestart) {
+                            notice.onApply()
+                        }
+                        pendingNetworkNotice = null
+                    },
+                )
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(if (notice.needsRestart) R.string.action_apply_and_restart else R.string.action_confirm),
+                    primary = true,
+                    onClick = {
+                        notice.onApply()
+                        pendingNetworkNotice = null
+                        if (notice.needsRestart) {
+                            restartHaniFlowApp(context)
+                        }
+                    },
+                )
+            },
+        )
     }
 
     // 重要设置切换前：液态玻璃优缺点确认弹窗
@@ -2085,23 +2274,22 @@ fun SettingsScreen(
                     primary = true,
                     onClick = {
                         val cleaned = directHostInput.trim()
-                        prefs.updateNetworkSettings {
-                            it.copy(
-                                preferredCfIp = cleaned,
-                                directConnectMode = if (cleaned.isNotBlank()) DirectConnectMode.FORCE_HOSTS.id else it.directConnectMode,
-                            )
-                        }
-                        app.network.directDns.clearCache()
-                        app.pageCache.clearAll()
                         showDirectHostDialog = false
-                        Toast.makeText(
-                            context,
-                            context.getString(
-                                R.string.toast_direct_host_saved,
-                                cleaned.ifBlank { context.getString(R.string.direct_ip_auto) },
-                            ),
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        pendingNetworkNotice = PendingNetworkNotice(
+                            title = context.getString(R.string.direct_host_dialog_title),
+                            body = context.getString(R.string.network_apply_direct_host_notice),
+                            needsRestart = true,
+                            onApply = {
+                                prefs.updateNetworkSettings {
+                                    it.copy(
+                                        preferredCfIp = cleaned,
+                                        directConnectMode = if (cleaned.isNotBlank()) DirectConnectMode.FORCE_HOSTS.id else it.directConnectMode,
+                                    )
+                                }
+                                app.network.directDns.clearCache()
+                                app.pageCache.clearAll()
+                            },
+                        )
                     },
                 )
             },
@@ -2519,6 +2707,7 @@ private fun SettingSwitchRow(
     subtitle: String,
     checked: Boolean,
     enabled: Boolean = true,
+    subtitleError: Boolean = false,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -2540,7 +2729,7 @@ private fun SettingSwitchRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = cs.onSurfaceVariant,
+                color = if (subtitleError) cs.error else cs.onSurfaceVariant,
             )
         }
         Switch(

@@ -1,6 +1,7 @@
 package com.haniglass.app.data
 
 import okhttp3.ConnectionSpec
+import okhttp3.Credentials
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -55,8 +56,9 @@ class LocalMediaProxy(
         .build()
 
     private fun buildProxyClient(useSystemDns: Boolean, strictTls12: Boolean): OkHttpClient {
+        val proxySpec = network.proxyManager.activeProxySpec()
         val builder = OkHttpClient.Builder()
-            .dns(if (useSystemDns) Dns.SYSTEM else network.directDns)
+            .dns(if (useSystemDns || proxySpec != null) Dns.SYSTEM else network.directDns)
             .protocols(listOf(Protocol.HTTP_1_1))
             .connectionSpecs(
                 if (strictTls12) {
@@ -72,9 +74,15 @@ class LocalMediaProxy(
             .followRedirects(true)
             .followSslRedirects(true)
 
-        val proxyInfo = network.currentHttpProxy()
-        if (proxyInfo != null) {
-            builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyInfo.first, proxyInfo.second)))
+        if (proxySpec != null) {
+            builder.proxy(proxySpec.first)
+            val auth = proxySpec.second
+            if (auth != null && proxySpec.first.type() == Proxy.Type.HTTP) {
+                val cred = Credentials.basic(auth.first, auth.second)
+                builder.proxyAuthenticator { _, response ->
+                    response.request.newBuilder().header("Proxy-Authorization", cred).build()
+                }
+            }
         }
         return builder.build()
     }

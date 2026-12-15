@@ -60,14 +60,13 @@ class DirectConnectDns(
 ) : Dns {
 
     companion object {
-        // 经实测真正部署在 Cloudflare 边缘网络的站点域名（注意：cdn.sshs.rip 为 globalayer-edge 独立节点，不可路由到 CF IP）
+        // 支持直连 CDN / 内置优选 Host 的 Cloudflare 站点（Hanime1 / JavChu / DaraDara）
+        // PornBest 与 HentaiClub（cdn.sshs.rip）不使用 CF 优选 Host，切换后自动停用
         private val CLOUDFLARE_HOST_SUFFIXES = listOf(
             "hanime1.me",
             "hanimeone.me",
             "hanime1.com",
             "javchu.com",
-            "pornbest.org",
-            "hentaiclub.net",
             "daradara.me",
             "vdownload.hembed.com",
         )
@@ -132,7 +131,12 @@ class DirectConnectDns(
         }
 
         val net = prefs.networkSettings.value
-        val mode = DirectConnectMode.fromId(net.directConnectMode)
+        val activeSiteSupported = prefs.activeSite.value.supportsDirectHost
+        val mode = if (activeSiteSupported) {
+            DirectConnectMode.fromId(net.directConnectMode)
+        } else {
+            DirectConnectMode.SYSTEM
+        }
         if (mode == DirectConnectMode.SYSTEM) {
             val sys = Dns.SYSTEM.lookup(host)
             val kind = if (sys.any { isTunFakeIp(it) }) ResolvedRouteKind.VPN_TUN else ResolvedRouteKind.DIRECT

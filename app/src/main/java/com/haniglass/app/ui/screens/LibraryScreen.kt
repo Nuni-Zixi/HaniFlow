@@ -1,5 +1,8 @@
 package com.haniglass.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -560,26 +563,53 @@ fun LibraryScreen(
                                                     progress = { rec.progress / 100f },
                                                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                                                 )
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(
+                                                    text = VideoDownloader.formatProgressMetrics(rec),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = cs.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
                                         }
                                         Spacer(Modifier.width(6.dp))
+                                        if (rec.sourceUrl.isNotBlank()) {
+                                            LiquidGlassIconButton(
+                                                icon = GlassIcons.Copy,
+                                                contentDescription = stringResource(R.string.downloads_copy_link),
+                                                backdrop = null,
+                                                size = 38.dp,
+                                                iconSize = 18.dp,
+                                                onClick = {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("download_url", rec.sourceUrl))
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.toast_download_link_copied),
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                },
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                        }
                                         if (rec.status == DownloadStatus.COMPLETED && rec.savedUri.isNotBlank()) {
                                             LiquidGlassIconButton(
                                                 icon = GlassIcons.Share,
                                                 contentDescription = stringResource(R.string.downloads_share_open),
                                                 backdrop = null,
-                                                size = 40.dp,
-                                                iconSize = 19.dp,
+                                                size = 38.dp,
+                                                iconSize = 18.dp,
                                                 onClick = { pendingShareDownload = rec },
                                             )
-                                            Spacer(Modifier.width(6.dp))
+                                            Spacer(Modifier.width(5.dp))
                                         }
                                         LiquidGlassIconButton(
                                             icon = if (rec.status == DownloadStatus.RUNNING) GlassIcons.Close else GlassIcons.Delete,
                                             contentDescription = stringResource(R.string.action_delete),
                                             backdrop = null,
-                                            size = 40.dp,
-                                            iconSize = 19.dp,
+                                            size = 38.dp,
+                                            iconSize = 18.dp,
                                             onClick = {
                                                 if (rec.status == DownloadStatus.RUNNING) {
                                                     downloader.cancelDownload(rec.id)

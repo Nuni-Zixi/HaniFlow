@@ -142,6 +142,53 @@ data class GestureSettings(
     val pinchZoomEnabled: Boolean = true,
 )
 
+enum class ProxyMode(val id: String) {
+    DIRECT("direct"),
+    HTTP("http"),
+    SOCKS5("socks5"),
+    MIHOMO("mihomo"),
+    SINGBOX("singbox");
+
+    val isKernelMode: Boolean get() = this == MIHOMO || this == SINGBOX
+    val isEnabled: Boolean get() = this != DIRECT
+
+    companion object {
+        fun fromId(id: String?): ProxyMode =
+            entries.firstOrNull { it.id == id } ?: DIRECT
+    }
+}
+
+data class ProxyNode(
+    val id: String,
+    val name: String,
+    val protocol: String,
+    val server: String,
+    val port: Int,
+    val rawUri: String,
+)
+
+data class ProxySettings(
+    val mode: String = ProxyMode.DIRECT.id,
+    val httpHost: String = "",
+    val httpPort: Int = 7890,
+    val httpUsername: String = "",
+    val httpPassword: String = "",
+    val socksHost: String = "",
+    val socksPort: Int = 7891,
+    val socksUsername: String = "",
+    val socksPassword: String = "",
+    val kernelLocalPort: Int = 17890,
+    val dnsServer: String = "1.1.1.1",
+    val selectedNodeId: String = "",
+    val nodes: List<ProxyNode> = emptyList(),
+    val rawCustomConfig: String = "",
+    val subscriptionUrl: String = "",
+    val maskStatusInfo: Boolean = false,
+) {
+    val modeEnum: ProxyMode get() = ProxyMode.fromId(mode)
+    val selectedNode: ProxyNode? get() = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
+}
+
 data class NetworkSettings(
     val baseUrl: String = HanimeMirrors.HANIME1_URLS.first(),
     val hanimeMirrorUrl: String = HanimeMirrors.HANIME1_URLS.first(),
@@ -186,6 +233,9 @@ class AppPrefs(context: Context) {
 
     private val _gestureSettings = MutableStateFlow(loadGestureSettings())
     val gestureSettings: StateFlow<GestureSettings> = _gestureSettings.asStateFlow()
+
+    private val _proxySettings = MutableStateFlow(loadProxySettings())
+    val proxySettings: StateFlow<ProxySettings> = _proxySettings.asStateFlow()
 
     private val _userProfile = MutableStateFlow(loadUserProfile(_activeSite.value))
     val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
@@ -431,6 +481,93 @@ class AppPrefs(context: Context) {
             .putString("gesture_right_v", next.rightVerticalAction)
             .putBoolean("gesture_single_tap_hud", next.singleTapToggleHud)
             .putBoolean("gesture_pinch_zoom", next.pinchZoomEnabled)
+            .apply()
+    }
+
+    private fun loadProxySettings(): ProxySettings {
+        val legacyHost = sp.getString("net_proxy_host", "") ?: ""
+        val legacyPort = sp.getInt("net_proxy_port", 0)
+        val savedMode = sp.getString("proxy_mode", null)
+        val mode = when {
+            !savedMode.isNullOrBlank() -> savedMode
+            legacyHost.isNotBlank() && legacyPort in 1..65535 -> ProxyMode.HTTP.id
+            else -> ProxyMode.DIRECT.id
+        }
+        val nodesRaw = sp.getString("proxy_nodes_json", "[]") ?: "[]"
+        val parsedNodes = runCatching {
+            val arr = JSONArray(nodesRaw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id")
+                    val server = o.optString("server")
+                    if (id.isBlank() || server.isBlank()) continue
+                    add(
+                        ProxyNode(
+                            id = id,
+                            name = o.optString("name", server),
+                            protocol = o.optString("protocol", "vless"),
+                            server = server,
+                            port = o.optInt("port", 443),
+                            rawUri = o.optString("rawUri", ""),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+        return ProxySettings(
+            mode = mode,
+            httpHost = sp.getString("proxy_http_host", legacyHost) ?: legacyHost,
+            httpPort = sp.getInt("proxy_http_port", if (legacyPort in 1..65535) legacyPort else 7890),
+            httpUsername = sp.getString("proxy_http_user", "") ?: "",
+            httpPassword = sp.getString("proxy_http_pass", "") ?: "",
+            socksHost = sp.getString("proxy_socks_host", "") ?: "",
+            socksPort = sp.getInt("proxy_socks_port", 7891),
+            socksUsername = sp.getString("proxy_socks_user", "") ?: "",
+            socksPassword = sp.getString("proxy_socks_pass", "") ?: "",
+            kernelLocalPort = sp.getInt("proxy_kernel_port", 17890).coerceIn(1024, 65000),
+            dnsServer = sp.getString("proxy_dns", "1.1.1.1") ?: "1.1.1.1",
+            selectedNodeId = sp.getString("proxy_selected_node", "") ?: "",
+            nodes = parsedNodes,
+            rawCustomConfig = sp.getString("proxy_raw_config", "") ?: "",
+            subscriptionUrl = sp.getString("proxy_sub_url", "") ?: "",
+            maskStatusInfo = sp.getBoolean("proxy_mask_status", false),
+        )
+    }
+
+    fun updateProxySettings(transform: (ProxySettings) -> ProxySettings) {
+        val next = transform(_proxySettings.value)
+        _proxySettings.value = next
+        val arr = JSONArray()
+        next.nodes.take(150).forEach { n ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", n.id)
+                    put("name", n.name)
+                    put("protocol", n.protocol)
+                    put("server", n.server)
+                    put("port", n.port)
+                    put("rawUri", n.rawUri)
+                },
+            )
+        }
+        sp.edit()
+            .putString("proxy_mode", next.mode)
+            .putString("proxy_http_host", next.httpHost)
+            .putInt("proxy_http_port", next.httpPort)
+            .putString("proxy_http_user", next.httpUsername)
+            .putString("proxy_http_pass", next.httpPassword)
+            .putString("proxy_socks_host", next.socksHost)
+            .putInt("proxy_socks_port", next.socksPort)
+            .putString("proxy_socks_user", next.socksUsername)
+            .putString("proxy_socks_pass", next.socksPassword)
+            .putInt("proxy_kernel_port", next.kernelLocalPort)
+            .putString("proxy_dns", next.dnsServer)
+            .putString("proxy_selected_node", next.selectedNodeId)
+            .putString("proxy_nodes_json", arr.toString())
+            .putString("proxy_raw_config", next.rawCustomConfig)
+            .putString("proxy_sub_url", next.subscriptionUrl)
+            .putBoolean("proxy_mask_status", next.maskStatusInfo)
             .apply()
     }
 

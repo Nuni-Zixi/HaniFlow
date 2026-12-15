@@ -9,6 +9,7 @@ import coil.memory.MemoryCache
 import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PageCacheStore
+import com.haniglass.app.data.ProxyManager
 import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.player.Anime4KPluginManager
 import com.haniglass.app.player.MpvPlayerEngine
@@ -21,6 +22,8 @@ import java.io.File
 class HaniGlassApp : Application(), ImageLoaderFactory {
 
     lateinit var prefs: AppPrefs
+        private set
+    lateinit var proxyManager: ProxyManager
         private set
     lateinit var network: HanimeNetwork
         private set
@@ -36,16 +39,20 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         prefs = AppPrefs(this)
-        network = HanimeNetwork(this, prefs)
+        proxyManager = ProxyManager(this, prefs)
+        network = HanimeNetwork(this, prefs, proxyManager)
         anime4kManager = Anime4KPluginManager(this, prefs)
         pageCache = PageCacheStore()
         downloader = VideoDownloader(this, prefs, network)
 
         appScope.launch {
-            anime4kManager.ensureAssetsExtracted()
+            if (prefs.proxySettings.value.modeEnum.isEnabled) {
+                proxyManager.applyCurrentProxy()
+            }
+            network.refreshCurrentCountry()
         }
         appScope.launch {
-            network.refreshCurrentCountry()
+            anime4kManager.ensureAssetsExtracted()
         }
         appScope.launch {
             checkAndRunAutoCacheCleanup()
