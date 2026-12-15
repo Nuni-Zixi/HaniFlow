@@ -559,7 +559,7 @@ fun SearchScreen(
                 }
 
                 // 实时站点匹配联想下拉列表（最多 10 条带缩略图封面与标题，点击直达播放页；响应优先级高于分类筛选栏）
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = suggestionsActive,
                     enter = fadeIn(),
                     exit = fadeOut(),

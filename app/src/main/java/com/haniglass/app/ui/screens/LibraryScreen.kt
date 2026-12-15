@@ -1051,7 +1051,7 @@ fun LibraryScreen(
                 }
 
                 // 当前分类内实时搜索胶囊（响应优先级高于分类胶囊栏，共用同锚点平滑渐隐渐显）
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = searchExpanded,
                     enter = fadeIn(),
                     exit = fadeOut(),
