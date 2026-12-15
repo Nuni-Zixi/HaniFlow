@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -576,6 +577,7 @@ fun <T> LiquidGlassDropdownRow(
             Box {
                 Row(
                     modifier = Modifier
+                        .widthIn(max = 188.dp)
                         .defaultMinSize(minHeight = 40.dp)
                         .clip(CircleShape)
                         .background(
@@ -595,6 +597,7 @@ fun <T> LiquidGlassDropdownRow(
                         color = cs.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(6.dp))
                     Icon(

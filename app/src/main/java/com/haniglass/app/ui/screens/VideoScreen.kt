@@ -742,6 +742,12 @@ fun VideoScreen(
                     if (chosen != null) {
                         val resumeMs = prefs.getLastPositionMs(videoCode)
                         prepareOnlineStream(chosen, startPositionMs = resumeMs)
+                    } else if (d.galleryImages.isEmpty()) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.player_no_playable_stream),
+                            Toast.LENGTH_LONG,
+                        ).show()
                     }
                 }
                 .onFailure { err ->

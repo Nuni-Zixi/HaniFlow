@@ -148,7 +148,17 @@ class DirectConnectDns(
 
         val isCfTarget = isCloudflareTargetHost(host)
 
-        // 1. 强制内置优选 Host / 公益 CDN 模式：直接将 5 大站点映射到优选边缘 IP
+        // 0. 对非 Cloudflare 媒体/CDN 域名（如 CDN77 vdownload.hembed.com）：若系统已开启 Clash/Sing-box TUN VPN（返回 198.18.x.x Fake-IP），
+        // 无论当前为 AUTO / FORCE_HOSTS / DOH_ONLY，一律尊重 VPN 通道，杜绝绕过 VPN 直连海外 CDN 导致 DaraDara/Hanime1 卡在解码准备中
+        if (!isCfTarget) {
+            val sysProbe = runCatching { Dns.SYSTEM.lookup(host) }.getOrNull().orEmpty()
+            if (sysProbe.any { isTunFakeIp(it) }) {
+                lastRoutes[host] = ResolvedRouteInfo(ResolvedRouteKind.VPN_TUN, "TUN")
+                return sysProbe
+            }
+        }
+
+        // 1. 强制内置优选 Host / 公益 CDN 模式：直接将支持站点的 Cloudflare 域名映射到优选边缘 IP
         if (mode == DirectConnectMode.FORCE_HOSTS && isCfTarget) {
             resolvePreferredCloudflareAddresses(net.preferredCfIp).takeIf { it.isNotEmpty() }?.let {
                 lastRoutes[host] = ResolvedRouteInfo(

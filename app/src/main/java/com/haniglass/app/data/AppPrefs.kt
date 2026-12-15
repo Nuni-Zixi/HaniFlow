@@ -705,7 +705,8 @@ class AppPrefs(context: Context) {
         if (site == SiteSource.HANIME1) {
             ed.putString("hanime1_mirror_url", next.baseUrl)
         }
-        ed.apply()
+        // 使用 commit() 同步落盘：防止紧随其后的「应用并重启」立即退出进程导致修改丢失、切换回旧选项
+        ed.commit()
     }
 
     private fun loadPrivacySettings(): PrivacySettings = PrivacySettings(

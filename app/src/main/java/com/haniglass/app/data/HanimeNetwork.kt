@@ -392,13 +392,17 @@ class HanimeNetwork(
         val effectiveUrl = rewriteMediaCdn(streamUrl)
         val hdrs = mediaHeadersForUrl(effectiveUrl)
         val lower = effectiveUrl.lowercase(Locale.US)
+        val streamHost = runCatching { effectiveUrl.toHttpUrl().host }.getOrNull().orEmpty()
+        // 仅在真正需要中继时走 LocalMediaProxy：HLS(.m3u8)、JavChu/PornBest 兼容、已启用内置代理，
+        // 或媒体流本身域名确属 Cloudflare 且开启了优选 Host/DoH；
+        // DaraDara / Hanime1 的 CDN77 直链 MP4（vdownload.hembed.com）在未开内置代理时直接由播放器原生拉流，避免中继阻塞或绕过系统 VPN。
         val needsProxy = lower.contains(".m3u8") ||
             lower.contains("cdn2020.com") ||
             proxyManager.activeProxySpec() != null ||
             activeSite() == SiteSource.JAVCHU ||
-            activeSite() == SiteSource.DARADARA ||
             activeSite() == SiteSource.PORNBEST ||
-            (activeSite().supportsDirectHost &&
+            (directDns.isCloudflareHost(streamHost) &&
+                activeSite().supportsDirectHost &&
                 DirectConnectMode.fromId(prefs.effectiveNetworkSettings.directConnectMode) != DirectConnectMode.SYSTEM)
         return if (needsProxy && (effectiveUrl.startsWith("http://") || effectiveUrl.startsWith("https://"))) {
             val relayed = localMediaProxy.proxyUrl(effectiveUrl, hdrs["Referer"])
@@ -930,37 +934,66 @@ class HanimeNetwork(
     }
 
     private fun enrichDaradaraWithHanimeStreams(detail: VideoDetail): VideoDetail {
-        val queryTitle = (detail.chineseTitle ?: detail.title)
+        val rawTitle = detail.title
+        val primary = (detail.chineseTitle ?: rawTitle)
             .replace(Regex("""[（(].*?[)）]"""), "")
             .replace(Regex("""\s*-\s*動畫.*$"""), "")
             .trim()
-        if (queryTitle.length < 2) return detail
+        val parenAlt = Regex("""[（(]([^()（）]{2,40})[)）]""")
+            .find(rawTitle)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val strippedPunct = primary.replace(Regex("""[！？!?。・·~～:：]+$"""), "").trim()
+        val shortPrefix = strippedPunct
+            .substringBefore("：")
+            .substringBefore(":")
+            .substringBefore(" 第")
+            .trim()
+
+        val candidates = listOf(primary, strippedPunct, parenAlt, shortPrefix)
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+        if (candidates.isEmpty()) return detail
 
         return runCatching {
             val h1Base = prefs.getSiteBaseUrl(SiteSource.HANIME1)
-            val searchUrl = "${h1Base}search".toHttpUrl().newBuilder()
-                .addQueryParameter("query", queryTitle)
-                .build()
-                .toString()
-            val searchHtml = executeGet(searchUrl)
-            val searchRes = HanimeParser.parseSearchResult(searchHtml, h1Base, 1, ::rewriteMediaCdn)
-            val firstHit = searchRes.items.firstOrNull() ?: return detail
+            var matchedItems: List<VideoItem> = emptyList()
+            for (q in candidates) {
+                val searchUrl = "${h1Base}search".toHttpUrl().newBuilder()
+                    .addQueryParameter("query", q)
+                    .build()
+                    .toString()
+                val res = runCatching {
+                    val searchHtml = executeGet(searchUrl)
+                    HanimeParser.parseSearchResult(searchHtml, h1Base, 1, ::rewriteMediaCdn)
+                }.getOrNull()
+                if (res != null && res.items.isNotEmpty()) {
+                    matchedItems = res.items
+                    break
+                }
+            }
+            if (matchedItems.isEmpty()) return detail
 
-            val watchHtml = executeGet("${h1Base}watch?v=${firstHit.videoCode}")
-            val matchedDetail = HanimeParser.parseVideoDetail(watchHtml, firstHit.videoCode, h1Base, ::rewriteMediaCdn)
-            if (matchedDetail.streams.isEmpty()) return detail
+            // 按搜索命中顺次尝试提取真实可播视频流（最多试前 2 条防止首条失效）
+            for (hit in matchedItems.take(2)) {
+                val matchedDetail = runCatching {
+                    val watchHtml = executeGet("${h1Base}watch?v=${hit.videoCode}")
+                    HanimeParser.parseVideoDetail(watchHtml, hit.videoCode, h1Base, ::rewriteMediaCdn)
+                }.getOrNull() ?: continue
+                if (matchedDetail.streams.isEmpty()) continue
 
-            val matchedEpisodes = (matchedDetail.playlistVideos.ifEmpty { searchRes.items.take(12) })
-                .map { ep -> ep.copy(videoCode = "h1:${ep.videoCode}") }
+                val matchedEpisodes = (matchedDetail.playlistVideos.ifEmpty { matchedItems.take(12) })
+                    .map { ep -> ep.copy(videoCode = "h1:${ep.videoCode}") }
 
-            detail.copy(
-                coverUrl = detail.coverUrl.ifBlank { matchedDetail.coverUrl },
-                streams = matchedDetail.streams,
-                versions = matchedDetail.versions,
-                currentVersionKey = matchedDetail.currentVersionKey,
-                playlistTitle = matchedDetail.playlistTitle ?: detail.chineseTitle ?: detail.title,
-                playlistVideos = matchedEpisodes,
-            )
+                return detail.copy(
+                    coverUrl = detail.coverUrl.ifBlank { matchedDetail.coverUrl },
+                    streams = matchedDetail.streams,
+                    versions = matchedDetail.versions,
+                    currentVersionKey = matchedDetail.currentVersionKey,
+                    playlistTitle = matchedDetail.playlistTitle ?: detail.chineseTitle ?: detail.title,
+                    playlistVideos = matchedEpisodes,
+                )
+            }
+            detail
         }.getOrDefault(detail)
     }
 

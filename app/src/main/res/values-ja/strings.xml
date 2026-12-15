@@ -778,4 +778,5 @@
     <string name="player_pip_action_rewind">10秒戻す</string>
     <string name="player_pip_action_play_pause">再生 / 一時停止</string>
     <string name="player_pip_action_forward">10秒送る</string>
+    <string name="player_no_playable_stream">この作品には再生可能な動画ストリームが見つかりませんでした</string>
 </resources>

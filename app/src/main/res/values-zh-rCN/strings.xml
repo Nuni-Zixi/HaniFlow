@@ -778,4 +778,5 @@
     <string name="player_pip_action_rewind">快退 10 秒</string>
     <string name="player_pip_action_play_pause">播放 / 暂停</string>
     <string name="player_pip_action_forward">快进 10 秒</string>
+    <string name="player_no_playable_stream">该条目暂无可直接播放的视频源（仅含资料简介）</string>
 </resources>

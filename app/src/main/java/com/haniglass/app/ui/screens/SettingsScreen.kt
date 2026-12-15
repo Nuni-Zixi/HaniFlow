@@ -1753,13 +1753,14 @@ fun SettingsScreen(
                                     options = directModes,
                                     enabled = directHostSupported,
                                     onSelect = { modeId ->
+                                        if (modeId == networkSettings.directConnectMode) return@LiquidGlassDropdownRow
                                         pendingNetworkNotice = PendingNetworkNotice(
                                             title = context.getString(R.string.settings_direct_connect),
                                             body = context.getString(R.string.network_apply_direct_host_notice),
                                             needsRestart = true,
                                             onApply = {
                                                 prefs.updateNetworkSettings { it.copy(directConnectMode = modeId) }
-                                                app.network.directDns.clearCache()
+                                                app.network.invalidateNetworkClients()
                                                 app.pageCache.clearAll()
                                             },
                                         )
@@ -1797,7 +1798,7 @@ fun SettingsScreen(
                                                                             directConnectMode = DirectConnectMode.FORCE_HOSTS.id,
                                                                         )
                                                                     }
-                                                                    app.network.directDns.clearCache()
+                                                                    app.network.invalidateNetworkClients()
                                                                     app.pageCache.clearAll()
                                                                 },
                                                             )
@@ -2793,7 +2794,7 @@ fun SettingsScreen(
                                         directConnectMode = if (cleaned.isNotBlank()) DirectConnectMode.FORCE_HOSTS.id else it.directConnectMode,
                                     )
                                 }
-                                app.network.directDns.clearCache()
+                                app.network.invalidateNetworkClients()
                                 app.pageCache.clearAll()
                             },
                         )

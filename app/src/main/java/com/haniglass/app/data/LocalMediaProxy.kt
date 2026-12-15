@@ -266,11 +266,13 @@ class LocalMediaProxy(
                             if (ct.isNotBlank()) append("Content-Type: $ct\r\n")
                             resp.header("Content-Length")?.let { append("Content-Length: $it\r\n") }
                             resp.header("Content-Range")?.let { append("Content-Range: $it\r\n") }
-                            resp.header("Accept-Ranges")?.let { append("Accept-Ranges: $it\r\n") }
+                            val acceptRanges = resp.header("Accept-Ranges") ?: "bytes"
+                            append("Accept-Ranges: $acceptRanges\r\n")
                             append("Access-Control-Allow-Origin: *\r\n")
                             append("Connection: close\r\n\r\n")
                         }
                         out.write(headerStr.toByteArray(Charsets.US_ASCII))
+                        out.flush()
                         if (!method.equals("HEAD", ignoreCase = true)) {
                             resp.body?.byteStream()?.use { input ->
                                 val buf = ByteArray(32 * 1024)
