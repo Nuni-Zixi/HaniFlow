@@ -43,9 +43,9 @@ data class ProxyTestResult(
 
 /**
  * 统一内置代理与内核引擎管理器：
- * - 支持 直连 / HTTP / SOCKS5 / Mihomo (Clash.Meta) / Sing-box 5 种模式；
- * - 内置 ARM64 原生 libmihomo.so 与 libsingbox.so（经 nativeLibraryDir 合法执行，无需 VPN 权限与 Root）；
- * - 支持 VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / SOCKS / HTTP 节点链接及订阅导入；
+ * - 支持 直连 / HTTP / SOCKS5 / Mihomo (Clash.Meta v1.19) / Sing-box (v1.14.9) 5 种模式；
+ * - 无损解析 Clash/Mihomo YAML、Sing-box JSON、Base64 与单行 URI 订阅；
+ * - 完整支持 AnyTLS / Hysteria2 / VLESS (TLS & Reality) / VMess / Trojan / Shadowsocks / TUIC / SOCKS5 / HTTP 等全部热门协议，并在 Mihomo ↔ Sing-box 间双向互通；
  * - 一键连通性探测（实测延迟、出口 IP、国家地区、家宽/广播 IP 类型），测试结果常驻内存直到下次测试，重启软件后自动清空。
  */
 class ProxyManager(
@@ -153,11 +153,6 @@ class ProxyManager(
         }
     }
 
-    /**
-     * 应用当前代理配置：
-     * - 若为 HTTP / SOCKS5：停止内置内核、配置凭据并刷新网络客户端版本；
-     * - 若为 Mihomo / Sing-box：生成配置并启动对应原生 ARM64 内核监听本地 mixed 端口。
-     */
     suspend fun applyCurrentProxy(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val ps = prefs.proxySettings.value
@@ -239,7 +234,7 @@ class ProxyManager(
         }
         val workDir = File(context.filesDir, "proxy_mihomo").apply { mkdirs() }
         val localPort = ps.kernelLocalPort.coerceIn(1024, 65000)
-        val yaml = if (ps.rawCustomConfig.trim().startsWith("proxies:") || ps.rawCustomConfig.contains("mixed-port:")) {
+        val yaml = if (ps.rawCustomConfig.trim().contains("proxies:")) {
             injectMihomoLocalPort(ps.rawCustomConfig, localPort)
         } else {
             val node = ps.selectedNode ?: error("Please import and select a proxy node first")
@@ -300,7 +295,6 @@ class ProxyManager(
             p
         }
 
-        // 后台轻量收集最后 40 行内核输出供排障
         Thread({
             runCatching {
                 proc.inputStream.bufferedReader().useLines { lines ->
@@ -314,9 +308,8 @@ class ProxyManager(
             }
         }, "haniflow-proxy-log").apply { isDaemon = true }.start()
 
-        // 等待本地 mixed 端口真正就绪（最长 2.8s）
         var ready = false
-        for (attempt in 0 until 28) {
+        for (attempt in 0 until 32) {
             if (!proc.isAlive) break
             if (probeLocalPort(localPort)) {
                 ready = true
@@ -326,7 +319,7 @@ class ProxyManager(
         }
 
         if (!ready || !proc.isAlive) {
-            val tail = synchronized(logTail) { logTail.takeLast(4).joinToString(" | ") }
+            val tail = synchronized(logTail) { logTail.takeLast(5).joinToString(" | ") }
             stopKernelInternal()
             error(tail.ifBlank { "${mode.name} exited before listening on 127.0.0.1:$localPort" })
         }
@@ -344,11 +337,6 @@ class ProxyManager(
         }.getOrDefault(false)
     }
 
-    /**
-     * 一键测试当前代理连通性：
-     * 实际经由所选代理请求出口 IP/国家/家宽或广播 IP 属性，测量真实 RTT 延迟；
-     * 结果保留在内存中直到下一次测试，应用重启后自动清空。
-     */
     suspend fun testCurrentProxy(): ProxyTestResult = withContext(Dispatchers.IO) {
         _isTesting.value = true
         val ps = prefs.proxySettings.value
@@ -356,7 +344,6 @@ class ProxyManager(
         val dnsText = ps.dnsServer.ifBlank { "1.1.1.1" }
 
         val res = runCatching {
-            // 若选择了内核代理但尚未启动，先自动启动
             if (ps.modeEnum.isKernelMode && (!_kernelRunning.value || activeKernelMode != ps.modeEnum)) {
                 applyCurrentProxy().getOrThrow()
             } else {
@@ -392,11 +379,10 @@ class ProxyManager(
             var isProxy: Boolean? = null
             var isMobile: Boolean? = null
 
-            // 主探针：ip-api.com（含 hosting / proxy / mobile 家宽 vs 广播机房识别）
             runCatching {
                 val req = Request.Builder()
                     .url("http://ip-api.com/json/?fields=status,message,country,countryCode,isp,org,as,hosting,proxy,mobile,query&lang=zh-CN")
-                    .header("User-Agent", "HaniFlow-ProxyProbe/3.8")
+                    .header("User-Agent", "HaniFlow-ProxyProbe/3.9")
                     .get()
                     .build()
                 testClient.newCall(req).execute().use { resp ->
@@ -416,11 +402,10 @@ class ProxyManager(
                 }
             }
 
-            // 备用探针：ipwho.is（HTTPS）
             if (exitIp.isBlank()) {
                 val req = Request.Builder()
                     .url("https://ipwho.is/")
-                    .header("User-Agent", "HaniFlow-ProxyProbe/3.8")
+                    .header("User-Agent", "HaniFlow-ProxyProbe/3.9")
                     .get()
                     .build()
                 testClient.newCall(req).execute().use { resp ->
@@ -489,54 +474,117 @@ class ProxyManager(
     }
 
     /**
-     * 拉取远程订阅链接（自动兼容 Base64 节点列表、纯文本 URI 列表与 Clash YAML）。
+     * 拉取远程订阅链接：
+     * - 自动兼容 Clash / Mihomo YAML、Sing-box JSON、Base64 节点列表与纯文本 URI；
+     * - 针对常见订阅转换参数自动容错：若 `?t=singbox` 返回 HTTP 400（部分转换端要求带连字符 `sing-box`），自动重试 `sing-box` 及无参数地址！
      */
-    suspend fun fetchSubscription(url: String): Result<List<ProxyNode>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val trimmed = url.trim()
-            require(trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-                "Subscription URL must start with http:// or https://"
+    suspend fun fetchSubscription(url: String, preferredMode: ProxyMode? = null): Result<List<ProxyNode>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = url.trim()
+                require(trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                    "Subscription URL must start with http:// or https://"
+                }
+
+                val candidateUrls = buildList {
+                    add(trimmed)
+                    if (trimmed.contains("=singbox", ignoreCase = true)) {
+                        add(trimmed.replace(Regex("=singbox", RegexOption.IGNORE_CASE), "=sing-box"))
+                    } else if (trimmed.contains("=sing-box", ignoreCase = true)) {
+                        add(trimmed.replace(Regex("=sing-box", RegexOption.IGNORE_CASE), "=singbox"))
+                    }
+                    if (trimmed.contains('?')) {
+                        add(trimmed.substringBefore('?'))
+                    }
+                }.distinct()
+
+                val isSingboxUa = preferredMode == ProxyMode.SINGBOX ||
+                    trimmed.contains("sing", ignoreCase = true)
+                val ua = if (isSingboxUa) {
+                    "SFA/1.14.9 (sing-box 1.14.9)"
+                } else {
+                    "clash-verge/v2.0.0 mihomo/1.19.35"
+                }
+
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(12, TimeUnit.SECONDS)
+                    .readTimeout(20, TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .build()
+
+                var lastError: String? = null
+                for (candUrl in candidateUrls) {
+                    val req = Request.Builder()
+                        .url(candUrl)
+                        .header("User-Agent", ua)
+                        .header("Accept", "*/*")
+                        .get()
+                        .build()
+                    val attemptResult = runCatching {
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) {
+                                error("Subscription HTTP ${resp.code}")
+                            }
+                            resp.body?.string().orEmpty()
+                        }
+                    }
+                    val body = attemptResult.getOrElse { err ->
+                        lastError = err.message
+                        continue
+                    }
+                    val nodes = parseNodesFromText(body)
+                    if (nodes.isNotEmpty()) {
+                        return@runCatching nodes
+                    }
+                    lastError = "No supported nodes found in subscription"
+                }
+                error(lastError ?: "No supported nodes found in subscription")
             }
-            val client = OkHttpClient.Builder()
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .build()
-            val req = Request.Builder()
-                .url(trimmed)
-                .header("User-Agent", "clash-verge/v2.0.0 mihomo/1.19")
-                .get()
-                .build()
-            val body = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("Subscription HTTP ${resp.code}")
-                resp.body?.string().orEmpty()
-            }
-            val nodes = parseNodesFromText(body)
-            require(nodes.isNotEmpty()) { "No supported nodes found in subscription" }
-            nodes
         }
-    }
 
     /**
-     * 解析单条/多条代理节点 URI 或 Base64 订阅内容：
-     * 支持 vless://, vmess://, trojan://, ss://, hysteria2://, hy2://, tuic://, socks5://, socks://, http://, https://
+     * 全格式无损节点解析器：
+     * 1) Sing-box JSON（`{"outbounds": [...]}` 或 JSON 数组）
+     * 2) Clash / Mihomo YAML（`proxies:` 块级缩进格式及单行 `{...}` 流式格式）
+     * 3) Base64 或明文节点 URI（anytls / hysteria2 / hy2 / vless / vmess / trojan / ss / tuic / socks5 / http）
      */
     fun parseNodesFromText(rawText: String): List<ProxyNode> {
         val trimmed = rawText.trim()
         if (trimmed.isBlank()) return emptyList()
 
-        // 尝试 Base64 解码（常见订阅格式）
+        // 1. Sing-box JSON 格式
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            val sbNodes = parseSingboxJsonNodes(trimmed)
+            if (sbNodes.isNotEmpty()) return sbNodes
+        }
+
+        // 2. Clash / Mihomo YAML 格式（包含 proxies: 段落）
+        if (Regex("""(?m)^\s*proxies\s*:""").containsMatchIn(trimmed)) {
+            val clashNodes = parseClashYamlNodes(trimmed)
+            if (clashNodes.isNotEmpty()) return clashNodes
+        }
+
+        // 3. Base64 或纯文本 URI 列表
         val decodedText = if (!trimmed.contains("://") && trimmed.length >= 16) {
-            runCatching {
-                val normalized = trimmed.replace('-', '+').replace('_', '/').replace("\n", "").replace("\r", "")
-                val pad = (4 - normalized.length % 4) % 4
-                String(Base64.decode(normalized + "=".repeat(pad), Base64.DEFAULT), Charsets.UTF_8)
-            }.getOrDefault(trimmed)
+            runCatching { decodeBase64Flexible(trimmed) }.getOrDefault(trimmed)
         } else {
             trimmed
         }
 
+        // 解码后若本身是 Clash YAML 或 Sing-box JSON 也顺带解析
+        val dt = decodedText.trim()
+        if (dt.startsWith("{") || dt.startsWith("[")) {
+            val sbNodes = parseSingboxJsonNodes(dt)
+            if (sbNodes.isNotEmpty()) return sbNodes
+        }
+        if (Regex("""(?m)^\s*proxies\s*:""").containsMatchIn(dt)) {
+            val clashNodes = parseClashYamlNodes(dt)
+            if (clashNodes.isNotEmpty()) return clashNodes
+        }
+
         val supportedPrefixes = listOf(
-            "vless://", "vmess://", "trojan://", "ss://",
+            "anytls://", "vless://", "vmess://", "trojan://", "ss://",
             "hysteria2://", "hy2://", "tuic://", "socks5://", "socks://", "http://", "https://",
         )
         return decodedText.lines()
@@ -545,6 +593,547 @@ class ProxyManager(
             .mapNotNull { parseSingleNodeUri(it) }
             .distinctBy { "${it.protocol}|${it.server}|${it.port}|${it.name}" }
     }
+
+    // ==================== Sing-box JSON Subscription Parser ====================
+
+    private fun parseSingboxJsonNodes(jsonText: String): List<ProxyNode> {
+        val metaTypes = setOf("direct", "block", "dns", "selector", "urltest")
+        return runCatching {
+            val arr = if (jsonText.trim().startsWith("[")) {
+                JSONArray(jsonText)
+            } else {
+                JSONObject(jsonText).optJSONArray("outbounds") ?: return emptyList()
+            }
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val type = obj.optString("type").trim().lowercase(Locale.US)
+                    if (type.isBlank() || type in metaTypes) continue
+                    val server = obj.optString("server").trim()
+                    val port = obj.optInt("server_port", obj.optInt("port", 0))
+                    if (server.isBlank() || port !in 1..65535) continue
+                    val tag = obj.optString("tag").ifBlank { "$server:$port" }
+                    val clashObj = singboxOutboundToClashProxy(obj)
+                    add(
+                        ProxyNode(
+                            id = UUID.randomUUID().toString(),
+                            name = tag,
+                            protocol = type,
+                            server = server,
+                            port = port,
+                            rawUri = "",
+                            clashJson = clashObj?.toString().orEmpty(),
+                            singboxJson = obj.toString(),
+                        ),
+                    )
+                }
+            }.distinctBy { "${it.protocol}|${it.server}|${it.port}|${it.name}" }
+        }.getOrDefault(emptyList())
+    }
+
+    // ==================== Clash / Mihomo YAML `proxies:` Parser ====================
+
+    private fun parseClashYamlNodes(yamlText: String): List<ProxyNode> {
+        val lines = yamlText.lines()
+        val proxiesLineIdx = lines.indexOfFirst { it.trimStart().startsWith("proxies:") && !it.trimStart().startsWith("#") }
+        if (proxiesLineIdx < 0) return emptyList()
+        val proxiesIndent = lines[proxiesLineIdx].indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+
+        // 收集 proxies: 段落内全部有效行（直到同级或更外层的下一个顶级键）
+        val sectionLines = mutableListOf<String>()
+        for (i in (proxiesLineIdx + 1) until lines.size) {
+            val raw = lines[i]
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            val indent = raw.indexOfFirst { !it.isWhitespace() }
+            if (indent <= proxiesIndent && !trimmed.startsWith("-")) break
+            sectionLines.add(raw)
+        }
+        if (sectionLines.isEmpty()) return emptyList()
+
+        // 按节点条目切分（识别 `- ` 列表项起始缩进）
+        val firstDashIndent = sectionLines.firstOrNull { it.trimStart().startsWith("-") }
+            ?.indexOfFirst { !it.isWhitespace() } ?: return emptyList()
+
+        val rawItems = mutableListOf<List<String>>()
+        var currentItem = mutableListOf<String>()
+        for (line in sectionLines) {
+            val indent = line.indexOfFirst { !it.isWhitespace() }
+            val trimmed = line.trimStart()
+            if (indent == firstDashIndent && trimmed.startsWith("-")) {
+                if (currentItem.isNotEmpty()) rawItems.add(currentItem)
+                currentItem = mutableListOf(line)
+            } else if (currentItem.isNotEmpty()) {
+                currentItem.add(line)
+            }
+        }
+        if (currentItem.isNotEmpty()) rawItems.add(currentItem)
+
+        val nodes = mutableListOf<ProxyNode>()
+        for (itemLines in rawItems) {
+            val obj = parseSingleClashProxyItem(itemLines) ?: continue
+            val type = obj.optString("type").trim().lowercase(Locale.US)
+            val server = obj.optString("server").trim()
+            val port = obj.optInt("port", 0)
+            if (type.isBlank() || server.isBlank() || port !in 1..65535) continue
+            val name = obj.optString("name").ifBlank { "$server:$port" }
+            val sbObj = clashProxyToSingboxOutbound(obj)
+            nodes.add(
+                ProxyNode(
+                    id = UUID.randomUUID().toString(),
+                    name = name,
+                    protocol = type,
+                    server = server,
+                    port = port,
+                    rawUri = "",
+                    clashJson = obj.toString(),
+                    singboxJson = sbObj?.toString().orEmpty(),
+                ),
+            )
+        }
+        return nodes.distinctBy { "${it.protocol}|${it.server}|${it.port}|${it.name}" }
+    }
+
+    private fun parseSingleClashProxyItem(itemLines: List<String>): JSONObject? {
+        if (itemLines.isEmpty()) return null
+        val firstAfterDash = itemLines.first().trimStart().removePrefix("-").trim()
+        // 情况 A：单行流式 YAML `- {name: xxx, type: anytls, server: 1.2.3.4, port: 443, ...}`
+        if (firstAfterDash.startsWith("{")) {
+            return parseYamlFlowObject(firstAfterDash)
+        }
+        // 情况 B：多行缩进块级 YAML
+        val normalized = mutableListOf<Pair<Int, String>>()
+        val dashIdx = itemLines.first().indexOf('-')
+        if (firstAfterDash.isNotEmpty()) {
+            normalized.add((dashIdx + 2) to firstAfterDash)
+        }
+        for (i in 1 until itemLines.size) {
+            val raw = itemLines[i]
+            val t = raw.trim()
+            if (t.isEmpty() || t.startsWith("#")) continue
+            val ind = raw.indexOfFirst { !it.isWhitespace() }
+            normalized.add(ind to t)
+        }
+        return parseIndentedYamlMap(normalized, 0, normalized.firstOrNull()?.first ?: 0).first
+    }
+
+    private fun parseIndentedYamlMap(
+        lines: List<Pair<Int, String>>,
+        startIdx: Int,
+        baseIndent: Int,
+    ): Pair<JSONObject, Int> {
+        val obj = JSONObject()
+        var idx = startIdx
+        while (idx < lines.size) {
+            val (indent, text) = lines[idx]
+            if (indent < baseIndent) break
+            if (text.startsWith("-")) break
+            val colon = findYamlColon(text)
+            if (colon <= 0) {
+                idx++
+                continue
+            }
+            val key = unquoteYaml(text.substring(0, colon).trim())
+            val valStr = stripYamlInlineComment(text.substring(colon + 1).trim())
+            if (valStr.isNotEmpty()) {
+                obj.put(key, parseYamlScalarOrFlow(valStr))
+                idx++
+            } else {
+                // 嵌套子列表或子对象
+                idx++
+                if (idx < lines.size && lines[idx].first > indent) {
+                    val childIndent = lines[idx].first
+                    if (lines[idx].second.startsWith("-")) {
+                        val arr = JSONArray()
+                        while (idx < lines.size && lines[idx].first >= childIndent) {
+                            if (lines[idx].first == childIndent && lines[idx].second.startsWith("-")) {
+                                val elem = lines[idx].second.removePrefix("-").trim()
+                                arr.put(parseYamlScalarOrFlow(stripYamlInlineComment(elem)))
+                                idx++
+                            } else {
+                                idx++
+                            }
+                        }
+                        obj.put(key, arr)
+                    } else {
+                        val (childMap, nextIdx) = parseIndentedYamlMap(lines, idx, childIndent)
+                        obj.put(key, childMap)
+                        idx = nextIdx
+                    }
+                }
+            }
+        }
+        return obj to idx
+    }
+
+    private fun parseYamlFlowObject(raw: String): JSONObject? {
+        val inner = raw.trim().removePrefix("{").removeSuffix("}").trim()
+        if (inner.isEmpty()) return null
+        val obj = JSONObject()
+        for (entry in splitTopLevel(inner, ',')) {
+            val colon = findYamlColon(entry)
+            if (colon <= 0) continue
+            val k = unquoteYaml(entry.substring(0, colon).trim())
+            val v = entry.substring(colon + 1).trim()
+            obj.put(k, parseYamlScalarOrFlow(v))
+        }
+        return obj
+    }
+
+    private fun parseYamlScalarOrFlow(raw: String): Any {
+        val s = raw.trim()
+        if (s.startsWith("{") && s.endsWith("}")) {
+            return parseYamlFlowObject(s) ?: s
+        }
+        if (s.startsWith("[") && s.endsWith("]")) {
+            val inner = s.removePrefix("[").removeSuffix("]").trim()
+            val arr = JSONArray()
+            if (inner.isNotEmpty()) {
+                splitTopLevel(inner, ',').forEach { arr.put(parseYamlScalarOrFlow(it)) }
+            }
+            return arr
+        }
+        if ((s.startsWith("\"") && s.endsWith("\"") && s.length >= 2) ||
+            (s.startsWith("'") && s.endsWith("'") && s.length >= 2)
+        ) {
+            return unquoteYaml(s)
+        }
+        return when (s.lowercase(Locale.US)) {
+            "true" -> true
+            "false" -> false
+            else -> s.toLongOrNull()?.let { l ->
+                if (l in Int.MIN_VALUE..Int.MAX_VALUE) l.toInt() else l
+            } ?: s
+        }
+    }
+
+    private fun findYamlColon(s: String): Int {
+        var inSingle = false
+        var inDouble = false
+        for (i in s.indices) {
+            val c = s[i]
+            if (c == '\'' && !inDouble) inSingle = !inSingle
+            else if (c == '"' && !inSingle) inDouble = !inDouble
+            else if (c == ':' && !inSingle && !inDouble) {
+                if (i == s.lastIndex || s[i + 1].isWhitespace()) return i
+            }
+        }
+        return s.indexOf(':')
+    }
+
+    private fun stripYamlInlineComment(s: String): String {
+        var inSingle = false
+        var inDouble = false
+        for (i in s.indices) {
+            val c = s[i]
+            if (c == '\'' && !inDouble) inSingle = !inSingle
+            else if (c == '"' && !inSingle) inDouble = !inDouble
+            else if (c == '#' && !inSingle && !inDouble && (i == 0 || s[i - 1].isWhitespace())) {
+                return s.substring(0, i).trim()
+            }
+        }
+        return s
+    }
+
+    private fun splitTopLevel(s: String, sep: Char): List<String> {
+        val res = mutableListOf<String>()
+        val cur = StringBuilder()
+        var depth = 0
+        var inSingle = false
+        var inDouble = false
+        for (c in s) {
+            when {
+                c == '\'' && !inDouble -> { inSingle = !inSingle; cur.append(c) }
+                c == '"' && !inSingle -> { inDouble = !inDouble; cur.append(c) }
+                !inSingle && !inDouble && (c == '{' || c == '[') -> { depth++; cur.append(c) }
+                !inSingle && !inDouble && (c == '}' || c == ']') -> { depth--; cur.append(c) }
+                !inSingle && !inDouble && depth == 0 && c == sep -> {
+                    res.add(cur.toString().trim())
+                    cur.clear()
+                }
+                else -> cur.append(c)
+            }
+        }
+        if (cur.isNotEmpty()) res.add(cur.toString().trim())
+        return res
+    }
+
+    private fun unquoteYaml(s: String): String {
+        val t = s.trim()
+        return when {
+            t.length >= 2 && t.startsWith("\"") && t.endsWith("\"") ->
+                t.substring(1, t.length - 1).replace("\\\"", "\"").replace("\\\\", "\\")
+            t.length >= 2 && t.startsWith("'") && t.endsWith("'") ->
+                t.substring(1, t.length - 1).replace("''", "'")
+            else -> t
+        }
+    }
+
+    // ==================== Clash ↔ Sing-box Bidirectional Converter ====================
+
+    private fun clashProxyToSingboxOutbound(c: JSONObject): JSONObject? {
+        val type = c.optString("type").trim().lowercase(Locale.US)
+        val server = c.optString("server").trim()
+        val port = c.optInt("port", 0)
+        if (type.isBlank() || server.isBlank() || port !in 1..65535) return null
+
+        val sb = JSONObject()
+        sb.put("tag", "proxy")
+        sb.put("server", server)
+        sb.put("server_port", port)
+
+        fun buildTlsObject(forceEnable: Boolean = false): JSONObject? {
+            val tlsEnabled = forceEnable || c.optBoolean("tls", false) ||
+                c.has("reality-opts") || type in setOf("anytls", "trojan", "hysteria2", "tuic")
+            if (!tlsEnabled) return null
+            return JSONObject().apply {
+                put("enabled", true)
+                val sni = c.optString("sni").ifBlank { c.optString("servername") }
+                if (sni.isNotBlank()) put("server_name", sni)
+                if (c.optBoolean("skip-cert-verify", false)) put("insecure", true)
+                c.optJSONArray("alpn")?.takeIf { it.length() > 0 }?.let { put("alpn", it) }
+                val fp = c.optString("client-fingerprint")
+                if (fp.isNotBlank()) {
+                    put("utls", JSONObject().put("enabled", true).put("fingerprint", fp))
+                }
+                c.optJSONObject("reality-opts")?.let { ro ->
+                    put(
+                        "reality",
+                        JSONObject().apply {
+                            put("enabled", true)
+                            ro.optString("public-key").takeIf { it.isNotBlank() }?.let { put("public_key", it) }
+                            ro.optString("short-id").takeIf { it.isNotBlank() }?.let { put("short_id", it) }
+                        },
+                    )
+                }
+            }
+        }
+
+        fun applyTransport() {
+            val net = c.optString("network").lowercase(Locale.US)
+            when (net) {
+                "ws" -> {
+                    val wsOpts = c.optJSONObject("ws-opts")
+                    sb.put(
+                        "transport",
+                        JSONObject().apply {
+                            put("type", "ws")
+                            put("path", wsOpts?.optString("path").orEmpty().ifBlank { "/" })
+                            wsOpts?.optJSONObject("headers")?.let { put("headers", it) }
+                        },
+                    )
+                }
+                "grpc" -> {
+                    val gOpts = c.optJSONObject("grpc-opts")
+                    sb.put(
+                        "transport",
+                        JSONObject().apply {
+                            put("type", "grpc")
+                            put("service_name", gOpts?.optString("grpc-service-name").orEmpty())
+                        },
+                    )
+                }
+                "h2" -> {
+                    val h2Opts = c.optJSONObject("h2-opts")
+                    sb.put(
+                        "transport",
+                        JSONObject().apply {
+                            put("type", "http")
+                            put("path", h2Opts?.optString("path").orEmpty().ifBlank { "/" })
+                            h2Opts?.optJSONArray("host")?.let { put("host", it) }
+                        },
+                    )
+                }
+            }
+        }
+
+        when (type) {
+            "anytls" -> {
+                sb.put("type", "anytls")
+                sb.put("password", c.optString("password"))
+                buildTlsObject(forceEnable = true)?.let { sb.put("tls", it) }
+            }
+            "vless" -> {
+                sb.put("type", "vless")
+                sb.put("uuid", c.optString("uuid"))
+                c.optString("flow").takeIf { it.isNotBlank() }?.let { sb.put("flow", it) }
+                buildTlsObject()?.let { sb.put("tls", it) }
+                applyTransport()
+            }
+            "vmess" -> {
+                sb.put("type", "vmess")
+                sb.put("uuid", c.optString("uuid"))
+                sb.put("alter_id", c.optInt("alterId", 0))
+                sb.put("security", c.optString("cipher").ifBlank { "auto" })
+                buildTlsObject()?.let { sb.put("tls", it) }
+                applyTransport()
+            }
+            "trojan" -> {
+                sb.put("type", "trojan")
+                sb.put("password", c.optString("password"))
+                buildTlsObject(forceEnable = true)?.let { sb.put("tls", it) }
+                applyTransport()
+            }
+            "ss", "shadowsocks" -> {
+                sb.put("type", "shadowsocks")
+                sb.put("method", c.optString("cipher"))
+                sb.put("password", c.optString("password"))
+            }
+            "hysteria2", "hy2" -> {
+                sb.put("type", "hysteria2")
+                sb.put("password", c.optString("password"))
+                buildTlsObject(forceEnable = true)?.let { sb.put("tls", it) }
+                val obfs = c.optString("obfs")
+                if (obfs.isNotBlank()) {
+                    sb.put("obfs", JSONObject().put("type", obfs).put("password", c.optString("obfs-password")))
+                }
+            }
+            "tuic" -> {
+                sb.put("type", "tuic")
+                sb.put("uuid", c.optString("uuid"))
+                sb.put("password", c.optString("password"))
+                sb.put("congestion_control", c.optString("congestion-controller").ifBlank { "bbr" })
+                buildTlsObject(forceEnable = true)?.let { sb.put("tls", it) }
+            }
+            "socks5", "socks" -> {
+                sb.put("type", "socks")
+                sb.put("version", "5")
+                c.optString("username").takeIf { it.isNotBlank() }?.let { sb.put("username", it) }
+                c.optString("password").takeIf { it.isNotBlank() }?.let { sb.put("password", it) }
+            }
+            "http", "https" -> {
+                sb.put("type", "http")
+                c.optString("username").takeIf { it.isNotBlank() }?.let { sb.put("username", it) }
+                c.optString("password").takeIf { it.isNotBlank() }?.let { sb.put("password", it) }
+                if (type == "https" || c.optBoolean("tls", false)) {
+                    buildTlsObject(forceEnable = true)?.let { sb.put("tls", it) }
+                }
+            }
+            else -> return null
+        }
+        return sb
+    }
+
+    private fun singboxOutboundToClashProxy(s: JSONObject): JSONObject? {
+        val type = s.optString("type").trim().lowercase(Locale.US)
+        val server = s.optString("server").trim()
+        val port = s.optInt("server_port", s.optInt("port", 0))
+        if (type.isBlank() || server.isBlank() || port !in 1..65535) return null
+
+        val c = JSONObject()
+        c.put("name", "HaniFlowNode")
+        c.put("server", server)
+        c.put("port", port)
+        c.put("udp", true)
+
+        fun applyTls() {
+            val tls = s.optJSONObject("tls") ?: return
+            if (!tls.optBoolean("enabled", false)) return
+            c.put("tls", true)
+            val sni = tls.optString("server_name")
+            if (sni.isNotBlank()) {
+                if (type in setOf("anytls", "trojan", "hysteria2", "tuic")) c.put("sni", sni)
+                else c.put("servername", sni)
+            }
+            if (tls.optBoolean("insecure", false)) c.put("skip-cert-verify", true)
+            tls.optJSONArray("alpn")?.takeIf { it.length() > 0 }?.let { c.put("alpn", it) }
+            tls.optJSONObject("utls")?.optString("fingerprint")?.takeIf { it.isNotBlank() }?.let {
+                c.put("client-fingerprint", it)
+            }
+            tls.optJSONObject("reality")?.takeIf { it.optBoolean("enabled", false) }?.let { r ->
+                c.put(
+                    "reality-opts",
+                    JSONObject().apply {
+                        r.optString("public_key").takeIf { it.isNotBlank() }?.let { put("public-key", it) }
+                        r.optString("short_id").takeIf { it.isNotBlank() }?.let { put("short-id", it) }
+                    },
+                )
+            }
+        }
+
+        fun applyTransport() {
+            val tr = s.optJSONObject("transport") ?: return
+            val tType = tr.optString("type").lowercase(Locale.US)
+            if (tType == "ws") {
+                c.put("network", "ws")
+                c.put(
+                    "ws-opts",
+                    JSONObject().apply {
+                        put("path", tr.optString("path").ifBlank { "/" })
+                        tr.optJSONObject("headers")?.let { put("headers", it) }
+                    },
+                )
+            } else if (tType == "grpc") {
+                c.put("network", "grpc")
+                c.put("grpc-opts", JSONObject().put("grpc-service-name", tr.optString("service_name")))
+            }
+        }
+
+        when (type) {
+            "anytls" -> {
+                c.put("type", "anytls")
+                c.put("password", s.optString("password"))
+                applyTls()
+            }
+            "vless" -> {
+                c.put("type", "vless")
+                c.put("uuid", s.optString("uuid"))
+                s.optString("flow").takeIf { it.isNotBlank() }?.let { c.put("flow", it) }
+                applyTls()
+                applyTransport()
+            }
+            "vmess" -> {
+                c.put("type", "vmess")
+                c.put("uuid", s.optString("uuid"))
+                c.put("alterId", s.optInt("alter_id", 0))
+                c.put("cipher", s.optString("security").ifBlank { "auto" })
+                applyTls()
+                applyTransport()
+            }
+            "trojan" -> {
+                c.put("type", "trojan")
+                c.put("password", s.optString("password"))
+                applyTls()
+                applyTransport()
+            }
+            "shadowsocks" -> {
+                c.put("type", "ss")
+                c.put("cipher", s.optString("method"))
+                c.put("password", s.optString("password"))
+            }
+            "hysteria2" -> {
+                c.put("type", "hysteria2")
+                c.put("password", s.optString("password"))
+                applyTls()
+                s.optJSONObject("obfs")?.let { o ->
+                    o.optString("type").takeIf { it.isNotBlank() }?.let { c.put("obfs", it) }
+                    o.optString("password").takeIf { it.isNotBlank() }?.let { c.put("obfs-password", it) }
+                }
+            }
+            "tuic" -> {
+                c.put("type", "tuic")
+                c.put("uuid", s.optString("uuid"))
+                c.put("password", s.optString("password"))
+                c.put("congestion-controller", s.optString("congestion_control").ifBlank { "bbr" })
+                applyTls()
+            }
+            "socks" -> {
+                c.put("type", "socks5")
+                s.optString("username").takeIf { it.isNotBlank() }?.let { c.put("username", it) }
+                s.optString("password").takeIf { it.isNotBlank() }?.let { c.put("password", it) }
+            }
+            "http" -> {
+                c.put("type", "http")
+                s.optString("username").takeIf { it.isNotBlank() }?.let { c.put("username", it) }
+                s.optString("password").takeIf { it.isNotBlank() }?.let { c.put("password", it) }
+                applyTls()
+            }
+            else -> return null
+        }
+        return c
+    }
+
+    // ==================== URI Parser (AnyTLS / Hy2 / VLESS / VMess / Trojan / SS / TUIC) ====================
 
     private fun parseSingleNodeUri(uriStr: String): ProxyNode? {
         return runCatching {
@@ -578,7 +1167,11 @@ class ProxyManager(
                     val server = u.host?.takeIf { it.isNotBlank() } ?: return null
                     val port = if (u.port in 1..65535) u.port else 443
                     val name = u.rawFragment?.let(::urlDecodeSafe)?.takeIf { it.isNotBlank() } ?: "$server:$port"
-                    val proto = if (scheme == "hy2") "hysteria2" else if (scheme == "socks") "socks5" else scheme
+                    val proto = when (scheme) {
+                        "hy2" -> "hysteria2"
+                        "socks" -> "socks5"
+                        else -> scheme
+                    }
                     ProxyNode(UUID.randomUUID().toString(), name, proto, server, port, uriStr)
                 }
             }
@@ -598,8 +1191,12 @@ class ProxyManager(
     }
 
     private fun buildMihomoYaml(node: ProxyNode, dnsServer: String, localPort: Int): String {
-        val proxyMap = buildMihomoProxyObject(node)
-        val proxyJsonLine = proxyMap.toString()
+        val proxyObj = when {
+            node.clashJson.isNotBlank() -> JSONObject(node.clashJson).apply { put("name", "HaniFlowNode") }
+            node.singboxJson.isNotBlank() -> (singboxOutboundToClashProxy(JSONObject(node.singboxJson))
+                ?: error("Unsupported protocol for Mihomo: ${node.protocol}")).apply { put("name", "HaniFlowNode") }
+            else -> buildMihomoProxyObjectFromUri(node)
+        }
         val safeDns = dnsServer.trim().ifBlank { "1.1.1.1" }
         return buildString {
             appendLine("mixed-port: $localPort")
@@ -611,12 +1208,16 @@ class ProxyManager(
             appendLine("dns:")
             appendLine("  enable: true")
             appendLine("  enhanced-mode: normal")
+            appendLine("  default-nameserver:")
+            appendLine("    - \"223.5.5.5\"")
+            appendLine("    - \"119.29.29.29\"")
+            appendLine("    - \"1.1.1.1\"")
             appendLine("  nameserver:")
             appendLine("    - \"$safeDns\"")
             appendLine("    - \"1.1.1.1\"")
             appendLine("    - \"223.5.5.5\"")
             appendLine("proxies:")
-            appendLine("  - $proxyJsonLine")
+            appendLine("  - $proxyObj")
             appendLine("proxy-groups:")
             appendLine("  - name: GLOBAL")
             appendLine("    type: select")
@@ -627,7 +1228,7 @@ class ProxyManager(
         }
     }
 
-    private fun buildMihomoProxyObject(node: ProxyNode): JSONObject {
+    private fun buildMihomoProxyObjectFromUri(node: ProxyNode): JSONObject {
         val o = JSONObject()
         o.put("name", "HaniFlowNode")
         o.put("server", node.server)
@@ -635,6 +1236,16 @@ class ProxyManager(
         val raw = node.rawUri
 
         when (node.protocol.lowercase(Locale.US)) {
+            "anytls" -> {
+                val u = URI(raw)
+                val q = parseQueryParams(u.rawQuery)
+                o.put("type", "anytls")
+                o.put("password", urlDecodeSafe(u.rawUserInfo.orEmpty()))
+                o.put("udp", true)
+                q["sni"]?.takeIf { it.isNotBlank() }?.let { o.put("sni", it) }
+                if (q["insecure"] == "1" || q["allowInsecure"] == "1") o.put("skip-cert-verify", true)
+                q["fp"]?.takeIf { it.isNotBlank() }?.let { o.put("client-fingerprint", it) }
+            }
             "vless" -> {
                 val u = URI(raw)
                 val q = parseQueryParams(u.rawQuery)
@@ -646,6 +1257,7 @@ class ProxyManager(
                     o.put("tls", true)
                     q["sni"]?.takeIf { it.isNotBlank() }?.let { o.put("servername", it) }
                     q["fp"]?.takeIf { it.isNotBlank() }?.let { o.put("client-fingerprint", it) }
+                    if (q["insecure"] == "1" || q["allowInsecure"] == "1") o.put("skip-cert-verify", true)
                     if (sec == "reality") {
                         o.put(
                             "reality-opts",
@@ -707,8 +1319,7 @@ class ProxyManager(
                 o.put("udp", true)
                 q["sni"]?.takeIf { it.isNotBlank() }?.let { o.put("sni", it) }
                 if (q["allowInsecure"] == "1" || q["insecure"] == "1") o.put("skip-cert-verify", true)
-                val netType = q["type"].orEmpty().lowercase(Locale.US)
-                if (netType == "ws") {
+                if (q["type"].equals("ws", ignoreCase = true)) {
                     o.put("network", "ws")
                     o.put("ws-opts", JSONObject().put("path", q["path"].orEmpty().ifBlank { "/" }))
                 }
@@ -720,11 +1331,9 @@ class ProxyManager(
                 } else {
                     decodeBase64Flexible(after).substringBefore('@')
                 }
-                val cipher = credPart.substringBefore(':')
-                val password = credPart.substringAfter(':', "")
                 o.put("type", "ss")
-                o.put("cipher", cipher)
-                o.put("password", password)
+                o.put("cipher", credPart.substringBefore(':'))
+                o.put("password", credPart.substringAfter(':', ""))
                 o.put("udp", true)
             }
             "hysteria2" -> {
@@ -770,7 +1379,7 @@ class ProxyManager(
         return o
     }
 
-    // ==================== Sing-box JSON Generator ====================
+    // ==================== Sing-box 1.14.9 JSON Generator ====================
 
     private fun injectSingboxLocalPort(rawJson: String, localPort: Int): String {
         return runCatching {
@@ -788,8 +1397,48 @@ class ProxyManager(
         }.getOrDefault(rawJson)
     }
 
+    private fun buildSingboxDnsServerObject(tag: String, rawDns: String, detour: String? = null): JSONObject {
+        val trimmed = rawDns.trim().ifBlank { "1.1.1.1" }
+        val obj = JSONObject().put("tag", tag)
+        when {
+            trimmed.startsWith("https://", ignoreCase = true) -> {
+                val u = runCatching { URI(trimmed) }.getOrNull()
+                obj.put("type", "https")
+                obj.put("server", u?.host?.ifBlank { "1.1.1.1" } ?: "1.1.1.1")
+                obj.put("path", u?.rawPath?.ifBlank { "/dns-query" } ?: "/dns-query")
+                if (u != null && u.port in 1..65535) obj.put("server_port", u.port)
+            }
+            trimmed.startsWith("tls://", ignoreCase = true) -> {
+                val u = runCatching { URI(trimmed) }.getOrNull()
+                obj.put("type", "tls")
+                obj.put("server", u?.host?.ifBlank { "1.1.1.1" } ?: "1.1.1.1")
+                if (u != null && u.port in 1..65535) obj.put("server_port", u.port)
+            }
+            else -> {
+                val cleanHost = trimmed.removePrefix("udp://").removePrefix("tcp://").substringBefore(':')
+                val port = trimmed.substringAfter(':', "").toIntOrNull()
+                obj.put("type", "udp")
+                obj.put("server", cleanHost.ifBlank { "1.1.1.1" })
+                if (port != null && port in 1..65535) obj.put("server_port", port)
+            }
+        }
+        if (!detour.isNullOrBlank()) {
+            obj.put("detour", detour)
+        }
+        return obj
+    }
+
+    /**
+     * 严格遵循 Sing-box 1.14.9 最新 Schema（彻底移除 1.14 已废弃的 legacy address DNS 写法）：
+     * 使用显式 `type: udp/https/tls` + `bootstrap-dns (223.5.5.5)` 避免 Android 缺少 /etc/resolv.conf 导致解析失败。
+     */
     private fun buildSingboxJson(node: ProxyNode, dnsServer: String, localPort: Int): String {
-        val outbound = buildSingboxOutbound(node)
+        val outbound = when {
+            node.singboxJson.isNotBlank() -> JSONObject(node.singboxJson).apply { put("tag", "proxy") }
+            node.clashJson.isNotBlank() -> (clashProxyToSingboxOutbound(JSONObject(node.clashJson))
+                ?: error("Unsupported protocol for Sing-box: ${node.protocol}")).apply { put("tag", "proxy") }
+            else -> buildSingboxOutboundFromUri(node)
+        }
         val root = JSONObject().apply {
             put("log", JSONObject().put("level", "warn"))
             put(
@@ -797,13 +1446,11 @@ class ProxyManager(
                 JSONObject().apply {
                     put(
                         "servers",
-                        JSONArray().put(
-                            JSONObject().apply {
-                                put("tag", "remote-dns")
-                                put("address", dnsServer.trim().ifBlank { "1.1.1.1" })
-                            },
-                        ),
+                        JSONArray()
+                            .put(buildSingboxDnsServerObject("remote-dns", dnsServer, detour = "proxy"))
+                            .put(buildSingboxDnsServerObject("bootstrap-dns", "223.5.5.5")),
                     )
+                    put("final", "remote-dns")
                 },
             )
             put(
@@ -823,12 +1470,18 @@ class ProxyManager(
                     .put(outbound)
                     .put(JSONObject().put("type", "direct").put("tag", "direct")),
             )
-            put("route", JSONObject().put("final", "proxy"))
+            put(
+                "route",
+                JSONObject().apply {
+                    put("default_domain_resolver", "bootstrap-dns")
+                    put("final", "proxy")
+                },
+            )
         }
         return root.toString(2)
     }
 
-    private fun buildSingboxOutbound(node: ProxyNode): JSONObject {
+    private fun buildSingboxOutboundFromUri(node: ProxyNode): JSONObject {
         val o = JSONObject()
         o.put("tag", "proxy")
         o.put("server", node.server)
@@ -836,6 +1489,23 @@ class ProxyManager(
         val raw = node.rawUri
 
         when (node.protocol.lowercase(Locale.US)) {
+            "anytls" -> {
+                val u = URI(raw)
+                val q = parseQueryParams(u.rawQuery)
+                o.put("type", "anytls")
+                o.put("password", urlDecodeSafe(u.rawUserInfo.orEmpty()))
+                o.put(
+                    "tls",
+                    JSONObject().apply {
+                        put("enabled", true)
+                        q["sni"]?.takeIf { it.isNotBlank() }?.let { put("server_name", it) }
+                        if (q["insecure"] == "1" || q["allowInsecure"] == "1") put("insecure", true)
+                        q["fp"]?.takeIf { it.isNotBlank() }?.let {
+                            put("utls", JSONObject().put("enabled", true).put("fingerprint", it))
+                        }
+                    },
+                )
+            }
             "vless" -> {
                 val u = URI(raw)
                 val q = parseQueryParams(u.rawQuery)
@@ -849,6 +1519,7 @@ class ProxyManager(
                         JSONObject().apply {
                             put("enabled", true)
                             q["sni"]?.takeIf { it.isNotBlank() }?.let { put("server_name", it) }
+                            if (q["insecure"] == "1" || q["allowInsecure"] == "1") put("insecure", true)
                             q["fp"]?.takeIf { it.isNotBlank() }?.let {
                                 put("utls", JSONObject().put("enabled", true).put("fingerprint", it))
                             }

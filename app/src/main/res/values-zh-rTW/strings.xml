@@ -597,8 +597,8 @@
     <string name="proxy_mode_desc_direct">關閉應用內代理，所有流量依系統網路或直連規則存取。</string>
     <string name="proxy_mode_desc_http">透過外部 HTTP 代理轉發網頁、封面圖片、下載與影片播放流量。</string>
     <string name="proxy_mode_desc_socks5">透過外部 SOCKS5 代理轉發網頁、封面圖片、下載與影片播放流量。</string>
-    <string name="proxy_mode_desc_mihomo_ready">已內建原生 ARM64 Mihomo (Clash.Meta) 核心，支援 VLESS / VMess / Trojan / SS / Hysteria2 / TUIC 節點及 Clash YAML。</string>
-    <string name="proxy_mode_desc_singbox_ready">已內建原生 ARM64 Sing-box 核心，支援 VLESS / VMess / Trojan / SS / Hysteria2 / TUIC 節點及 Sing-box JSON。</string>
+    <string name="proxy_mode_desc_mihomo_ready">已內建原生 ARM64 Mihomo (Clash.Meta) 核心，完整支援 AnyTLS / Hysteria2 / VLESS / VMess / Trojan / SS / TUIC 與 Clash YAML 訂閱。</string>
+    <string name="proxy_mode_desc_singbox_ready">已內建原生 ARM64 Sing-box 1.14 核心，完整支援 AnyTLS / Hysteria2 / VLESS / VMess / Trojan / SS / TUIC 與 Sing-box JSON 訂閱。</string>
     <string name="proxy_mode_desc_kernel_missing">目前安裝套件未偵測到內建 ARM64 核心檔案。</string>
     <string name="proxy_http_config_title">HTTP 代理設定</string>
     <string name="proxy_socks_config_title">SOCKS5 代理設定</string>
@@ -608,9 +608,9 @@
     <string name="proxy_pass_optional">密碼（選填）</string>
     <string name="proxy_nodes_section_title">代理節點清單（%1$d）</string>
     <string name="proxy_import_links_btn">匯入節點連結</string>
-    <string name="proxy_import_links_hint">貼上單條或多條節點連結（支援 vless://、vmess://、trojan://、ss://、hy2://、tuic://、socks5://、http://）或 Base64 文字：</string>
+    <string name="proxy_import_links_hint">貼上節點連結（anytls://、vless://、vmess://、trojan://、ss://、hy2://、tuic://）、Base64、Clash YAML 或 Sing-box JSON：</string>
     <string name="proxy_import_sub_btn">拉取訂閱</string>
-    <string name="proxy_import_sub_hint">輸入訂閱 URL（支援 Base64 / 節點連結清單）：</string>
+    <string name="proxy_import_sub_hint">輸入訂閱 URL（自動相容 Clash YAML、Sing-box JSON、Base64 與節點連結）：</string>
     <string name="proxy_raw_config_btn">自訂 YAML / JSON</string>
     <string name="proxy_raw_config_hint">進階自訂設定（Mihomo YAML 或 Sing-box JSON；留空則依所選節點自動產生）：</string>
     <string name="proxy_dns_label">代理 DNS</string>

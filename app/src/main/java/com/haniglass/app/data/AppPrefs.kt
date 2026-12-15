@@ -182,7 +182,9 @@ data class ProxyNode(
     val protocol: String,
     val server: String,
     val port: Int,
-    val rawUri: String,
+    val rawUri: String = "",
+    val clashJson: String = "",
+    val singboxJson: String = "",
 )
 
 data class ProxySettings(
@@ -547,6 +549,8 @@ class AppPrefs(context: Context) {
                             server = server,
                             port = o.optInt("port", 443),
                             rawUri = o.optString("rawUri", ""),
+                            clashJson = o.optString("clashJson", ""),
+                            singboxJson = o.optString("singboxJson", ""),
                         ),
                     )
                 }
@@ -585,6 +589,8 @@ class AppPrefs(context: Context) {
                     put("server", n.server)
                     put("port", n.port)
                     put("rawUri", n.rawUri)
+                    if (n.clashJson.isNotBlank()) put("clashJson", n.clashJson)
+                    if (n.singboxJson.isNotBlank()) put("singboxJson", n.singboxJson)
                 },
             )
         }

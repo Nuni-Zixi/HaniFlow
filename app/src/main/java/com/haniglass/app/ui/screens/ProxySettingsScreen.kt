@@ -902,7 +902,7 @@ fun ProxySettingsScreen(
                     OutlinedTextField(
                         value = importNodesText,
                         onValueChange = { importNodesText = it },
-                        placeholder = { Text("vless://... / vmess://... / trojan://... / ss://... / hy2://...") },
+                        placeholder = { Text("anytls:// / vless:// / vmess:// / hy2:// / Clash YAML / Sing-box JSON") },
                         minLines = 4,
                         maxLines = 8,
                         modifier = Modifier
@@ -987,7 +987,7 @@ fun ProxySettingsScreen(
                         if (fetchingSub) return@LiquidGlassDialogButton
                         fetchingSub = true
                         scope.launch {
-                            proxyManager.fetchSubscription(subUrlInput)
+                            proxyManager.fetchSubscription(subUrlInput, preferredMode = selectedMode)
                                 .onSuccess { nodes ->
                                     prefs.updateProxySettings { cur ->
                                         cur.copy(

@@ -597,8 +597,8 @@
     <string name="proxy_mode_desc_direct">アプリ内プロキシを使用せず直接接続します。</string>
     <string name="proxy_mode_desc_http">HTTP プロキシ経由でページ・画像・ダウンロード・動画再生を通信します。</string>
     <string name="proxy_mode_desc_socks5">SOCKS5 プロキシ経由でページ・画像・ダウンロード・動画再生を通信します。</string>
-    <string name="proxy_mode_desc_mihomo_ready">ARM64 ネイティブ Mihomo (Clash.Meta) コア内蔵。VLESS / VMess / Trojan / SS / Hysteria2 / TUIC・YAML に対応。</string>
-    <string name="proxy_mode_desc_singbox_ready">ARM64 ネイティブ Sing-box コア内蔵。VLESS / VMess / Trojan / SS / Hysteria2 / TUIC・JSON に対応。</string>
+    <string name="proxy_mode_desc_mihomo_ready">ARM64 ネイティブ Mihomo (Clash.Meta) コア内蔵。AnyTLS / Hysteria2 / VLESS / VMess / Trojan / SS / TUIC・Clash YAML 購読に完全対応。</string>
+    <string name="proxy_mode_desc_singbox_ready">ARM64 ネイティブ Sing-box 1.14 コア内蔵。AnyTLS / Hysteria2 / VLESS / VMess / Trojan / SS / TUIC・Sing-box JSON 購読に完全対応。</string>
     <string name="proxy_mode_desc_kernel_missing">このビルドには ARM64 コアバイナリが含まれていません。</string>
     <string name="proxy_http_config_title">HTTP プロキシ設定</string>
     <string name="proxy_socks_config_title">SOCKS5 プロキシ設定</string>
@@ -608,9 +608,9 @@
     <string name="proxy_pass_optional">パスワード（任意）</string>
     <string name="proxy_nodes_section_title">プロキシノード（%1$d）</string>
     <string name="proxy_import_links_btn">リンクをインポート</string>
-    <string name="proxy_import_links_hint">ノード URI（vless://, vmess://, trojan://, ss://, hy2://, tuic://, socks5://, http://）または Base64 を貼り付け：</string>
+    <string name="proxy_import_links_hint">ノード URI（anytls://, vless://, vmess://, trojan://, ss://, hy2://, tuic://）、Base64、Clash YAML、Sing-box JSON を貼り付け：</string>
     <string name="proxy_import_sub_btn">購読を取得</string>
-    <string name="proxy_import_sub_hint">サブスクリプション URL を入力（Base64 / URI リスト対応）：</string>
+    <string name="proxy_import_sub_hint">サブスクリプション URL を入力（Clash YAML / Sing-box JSON / Base64 / URI 対応）：</string>
     <string name="proxy_raw_config_btn">カスタム YAML / JSON</string>
     <string name="proxy_raw_config_hint">上級者向けカスタム設定（Mihomo YAML / Sing-box JSON；空欄時は選択ノードから自動生成）：</string>
     <string name="proxy_dns_label">プロキシ DNS</string>

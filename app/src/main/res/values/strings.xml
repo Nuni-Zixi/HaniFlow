@@ -598,8 +598,8 @@
     <string name="proxy_mode_desc_direct">All traffic connects directly without any proxy.</string>
     <string name="proxy_mode_desc_http">Route app requests, images, downloads &amp; video playback through an HTTP proxy.</string>
     <string name="proxy_mode_desc_socks5">Route app requests, images, downloads &amp; video playback through a SOCKS5 proxy.</string>
-    <string name="proxy_mode_desc_mihomo_ready">Built-in ARM64 Mihomo (Clash.Meta) native kernel ready. Supports VLESS / VMess / Trojan / SS / Hysteria2 / TUIC &amp; Clash YAML.</string>
-    <string name="proxy_mode_desc_singbox_ready">Built-in ARM64 Sing-box native kernel ready. Supports VLESS / VMess / Trojan / SS / Hysteria2 / TUIC &amp; Sing-box JSON.</string>
+    <string name="proxy_mode_desc_mihomo_ready">Built-in ARM64 Mihomo (Clash.Meta) native kernel ready. Supports AnyTLS / Hysteria2 / VLESS / VMess / Trojan / SS / TUIC &amp; Clash YAML.</string>
+    <string name="proxy_mode_desc_singbox_ready">Built-in ARM64 Sing-box 1.14 native kernel ready. Supports AnyTLS / Hysteria2 / VLESS / VMess / Trojan / SS / TUIC &amp; Sing-box JSON.</string>
     <string name="proxy_mode_desc_kernel_missing">Native ARM64 kernel binary not found in this build.</string>
     <string name="proxy_http_config_title">HTTP Proxy Configuration</string>
     <string name="proxy_socks_config_title">SOCKS5 Proxy Configuration</string>
@@ -609,9 +609,9 @@
     <string name="proxy_pass_optional">Password (optional)</string>
     <string name="proxy_nodes_section_title">Proxy Nodes (%1$d)</string>
     <string name="proxy_import_links_btn">Import Links</string>
-    <string name="proxy_import_links_hint">Paste one or more node URIs (vless://, vmess://, trojan://, ss://, hy2://, tuic://, socks5://, http://) or Base64 text:</string>
+    <string name="proxy_import_links_hint">Paste node URIs (anytls://, vless://, vmess://, trojan://, ss://, hy2://, tuic://), Base64, Clash YAML or Sing-box JSON:</string>
     <string name="proxy_import_sub_btn">Import Subscription</string>
-    <string name="proxy_import_sub_hint">Enter a subscription URL (Base64 / plain URI list):</string>
+    <string name="proxy_import_sub_hint">Enter subscription URL (supports Clash YAML, Sing-box JSON, Base64 &amp; URI lists):</string>
     <string name="proxy_raw_config_btn">Raw YAML / JSON</string>
     <string name="proxy_raw_config_hint">Optional custom Mihomo YAML or Sing-box JSON config (leave empty to auto-generate from selected node):</string>
     <string name="proxy_dns_label">Proxy DNS</string>
