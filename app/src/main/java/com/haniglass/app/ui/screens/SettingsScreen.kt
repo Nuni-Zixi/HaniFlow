@@ -559,7 +559,7 @@ fun SettingsScreen(
                         SettingsSearchEntry(
                             title = stringResource(R.string.settings_sec_network),
                             subtitle = "${stringResource(R.string.settings_direct_mode)} · ${stringResource(R.string.settings_site_source)} · ${stringResource(R.string.settings_backup_cdn)}",
-                            keywords = "网络 站点 切换 直连 doh host cdn hanime1 javchu pornbest hentaiclub daradara dns",
+                            keywords = "网络 站点 切换 直连 doh host cdn hanime1 javchu pornbest hentaiclub hentaicity dns",
                             onJump = { scope.launch { listState.animateScrollToItem(10) } },
                         ),
                         SettingsSearchEntry(
@@ -1701,7 +1701,7 @@ fun SettingsScreen(
                                     },
                                 )
 
-                                // 备用公益/加速媒体 CDN（仅支持 Hanime1 / DaraDara；不支持站点自动置灰并取消应用）
+                                // 备用公益/加速媒体 CDN（仅支持 Hanime1；不支持站点自动置灰并取消应用）
                                 val backupCdnSupported = activeSite.supportsBackupCdn
                                 SettingSwitchRow(
                                     title = stringResource(R.string.settings_backup_cdn),
@@ -1727,7 +1727,7 @@ fun SettingsScreen(
                                     },
                                 )
 
-                                // 中国大陆直连加速（仅支持 Hanime1 / JavChu / DaraDara；不支持站点自动置灰并取消应用）
+                                // 中国大陆直连加速（仅支持 Hanime1 / JavChu；不支持站点自动置灰并取消应用）
                                 val directHostSupported = activeSite.supportsDirectHost
                                 val directModes = listOf(
                                     DirectConnectMode.AUTO.id to stringResource(R.string.direct_mode_auto),

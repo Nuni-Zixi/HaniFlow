@@ -191,14 +191,14 @@
     <!-- About -->
     <string name="settings_sec_about">关于</string>
     <string name="settings_about_entry">关于 HaniFlow</string>
-    <string name="about_tagline">轻量级液态玻璃 Android 客户端，适配 hanime1.me 等多站点（含 JavChu / PornBest / HentaiClub / DaraDara），支持节点/订阅代理播放，内置精简 libmpv 多内核与 Anime4K 插件热注入。</string>
+    <string name="about_tagline">轻量级液态玻璃 Android 客户端，适配 hanime1.me 等多站点（含 JavChu / PornBest / HentaiClub / HentaiCity），支持节点/订阅代理播放，内置精简 libmpv 多内核与 Anime4K 插件热注入。</string>
     <string name="about_repo">项目开源地址 (GitHub)</string>
     <string name="about_license_title">开源协议</string>
     <string name="about_license_body">Apache License 2.0 · 开源</string>
     <string name="about_credits_title">借鉴与致谢项目</string>
     <string name="about_credits_body">• misaka10032w/Han1meViewer 与 YenalyLiew/Han1meViewer（页面解析、精简 MPV、登录与评论接口参考，Apache-2.0）\n• Kyant0/AndroidLiquidGlass（Backdrop 真实光学液态玻璃折射引擎，Apache-2.0）\n• bloc97/Anime4K（实时动漫超分辨率 GLSL 着色器，MIT）\n• MetaCubeX/mihomo 与 SagerNet/sing-box（内置原生代理内核）\n• mpv-android / libmpv / Media3 / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
     <string name="about_disclaimer_title">免责声明</string>
-    <string name="about_disclaimer_body">HaniFlow 为独立开源第三方客户端，与 hanime1.me、javchu.com、pornbest.org、hentaiclub.net、daradara.me 等所有适配站点及其运营方均无任何隶属、合作或官方授权关系。所有视频、漫画、封面及文字版权均归原网站及原作者所有。本软件不存储、不分发任何版权媒体内容，仅用于技术研究与移动端播放体验优化。仅限年满 18 周岁成年人使用，请自觉遵守当地法律法规。</string>
+    <string name="about_disclaimer_body">HaniFlow 为独立开源第三方客户端，与 hanime1.me、javchu.com、pornbest.org、hentaiclub.net、hentaicity.com 等所有适配站点及其运营方均无任何隶属、合作或官方授权关系。所有视频、漫画、封面及文字版权均归原网站及原作者所有。本软件不存储、不分发任何版权媒体内容，仅用于技术研究与移动端播放体验优化。仅限年满 18 周岁成年人使用，请自觉遵守当地法律法规。</string>
 
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare 安全验证</string>
@@ -323,11 +323,16 @@
     <string name="genre_hc_r15_rand">随机 R15</string>
     <string name="genre_hc_r18_rand">随机 R18</string>
 
-    <string name="genre_dd_trending">最近流行</string>
-    <string name="genre_dd_latest">最新更新</string>
-    <string name="genre_dd_score">最高评分</string>
-    <string name="genre_dd_popular">经典人气</string>
-    <string name="genre_dd_upcoming">新番预告</string>
+    <string name="genre_city_hentai">里番</string>
+    <string name="genre_city_cartoon">卡通</string>
+    <string name="genre_city_3d">3D</string>
+    <string name="genre_city_comics">漫画</string>
+    <string name="genre_city_futanari">扶她</string>
+    <string name="genre_city_monster">怪物</string>
+    <string name="genre_city_mature">熟女</string>
+    <string name="genre_city_lesbian">百合</string>
+    <string name="genre_city_roughsex">粗暴</string>
+    <string name="genre_city_voyeur">偷窥</string>
 
     <!-- v3.1.0 漫画阅读器、单图/整本 PDF/ZIP 导出与全局 Q 弹果冻动效 -->
     <string name="comic_loading">正在加载 %1$s 漫画/图集…</string>
@@ -393,7 +398,7 @@
     <string name="downloads_delete_local_files_off">仅清除软件内下载记录，保留本地已下载文件</string>
     <string name="downloads_deleted_toast">已删除 %1$d 条下载记录</string>
 
-    <!-- v3.3.0 DaraDara 修复、顶栏拉丝切站、分辨率帧率、定时清缓存与内置离线打开 -->
+    <!-- v3.3.0 Liquid Site Split, Display Modes, Auto-Cache & Built-in Offline Viewer -->
     <string name="route_http_proxy">HTTP 代理 (%1$s)</string>
     <string name="route_vpn_proxy">VPN / 代理隧道</string>
     <string name="route_builtin_hosts">内置优选 Host (%1$s)</string>
@@ -574,13 +579,13 @@
     <string name="settings_sec_proxy">代理与内核引擎</string>
     <string name="settings_proxy_card_title">代理设置（HTTP / SOCKS5 / 内核）</string>
     <string name="settings_proxy_card_desc">当前直连 · 支持 HTTP / SOCKS5 / Mihomo / Sing-box</string>
-    <string name="settings_backup_cdn_supported_desc">支持站点：Hanime1、DaraDara · 媒体流切换至备用 CDN77</string>
-    <string name="settings_backup_cdn_unsupported_desc">当前站点不支持（仅支持 Hanime1 / DaraDara），已自动取消应用</string>
-    <string name="settings_direct_connect_supported_desc">支持站点：Hanime1、JavChu、DaraDara · 当前优选：%1$s</string>
-    <string name="settings_direct_connect_unsupported_desc">当前站点不支持（仅支持 Hanime1 / JavChu / DaraDara），已自动取消应用</string>
-    <string name="network_apply_backup_cdn_notice">备用媒体 CDN 仅支持 Hanime1 与 DaraDara（切换至其他站点时会自动置灰并停用）。\n\n建议重启软件以刷新已有媒体连接池并完整生效。</string>
-    <string name="network_apply_direct_host_notice">直连 CDN / 内置优选 Host 仅支持 Hanime1、JavChu、DaraDara（切换至 PornBest / HentaiClub 时会自动置灰并停用）。\n\n需要重启软件以重置 OkHttp 与 libmpv 的 DNS / TLS 连接缓存，是否立即重启？</string>
-    <string name="network_apply_direct_probe_notice">已测得最低延迟优选边缘节点：%1$s（%2$d ms）。\n支持站点：Hanime1、JavChu、DaraDara。\n\n建议重启软件让所有网络连接立即切换至新优选节点。</string>
+    <string name="settings_backup_cdn_supported_desc">支持站点：Hanime1 · 媒体流切换至备用 CDN77</string>
+    <string name="settings_backup_cdn_unsupported_desc">当前站点不支持（仅支持 Hanime1），已自动取消应用</string>
+    <string name="settings_direct_connect_supported_desc">支持站点：Hanime1、JavChu · 当前优选：%1$s</string>
+    <string name="settings_direct_connect_unsupported_desc">当前站点不支持（仅支持 Hanime1 / JavChu），已自动取消应用</string>
+    <string name="network_apply_backup_cdn_notice">备用媒体 CDN 仅支持 Hanime1 （切换至其他站点时会自动置灰并停用）。\n\n建议重启软件以刷新已有媒体连接池并完整生效。</string>
+    <string name="network_apply_direct_host_notice">直连 CDN / 内置优选 Host 仅支持 Hanime1、JavChu（切换至 PornBest / HentaiClub / HentaiCity 时会自动置灰并停用）。\n\n需要重启软件以重置 OkHttp 与 libmpv 的 DNS / TLS 连接缓存，是否立即重启？</string>
+    <string name="network_apply_direct_probe_notice">已测得最低延迟优选边缘节点：%1$s（%2$d ms）。\n支持站点：Hanime1、JavChu。\n\n建议重启软件让所有网络连接立即切换至新优选节点。</string>
     <string name="proxy_page_title">代理与内核设置</string>
     <string name="proxy_status_card_title">当前已应用代理</string>
     <string name="proxy_mask_btn">一键打码</string>

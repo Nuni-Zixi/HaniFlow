@@ -73,18 +73,18 @@ enum class SiteSource(
         supportsBackupCdn = false,
         isGallerySite = true,
     ),
-    DARADARA(
-        id = "daradara",
-        displayName = "DaraDara",
-        defaultBaseUrl = "https://daradara.me/",
-        displayHost = "daradara.me",
-        supportsLogin = true,
-        supportsAnime4K = true,
-        supportsCloudLists = true,
-        supportsComments = true,
-        supportsDownload = true,
-        supportsDirectHost = true,
-        supportsBackupCdn = true, // 关联 Hanime1 正片源，支持备用媒体 CDN
+    HENTAICITY(
+        id = "hentaicity",
+        displayName = "HentaiCity",
+        defaultBaseUrl = "https://www.hentaicity.com/",
+        displayHost = "hentaicity.com",
+        supportsLogin = true, // 独立官方账号登录（WebView 验证码表单，Cookie 按站点隔离）
+        supportsAnime4K = true, // 动漫视频站点，支持 Anime4K 超分
+        supportsCloudLists = false, // 站内收藏/播放列表接口未验证，云端列表置灰，本地收藏照常
+        supportsComments = true, // 详情页内嵌评论列表可直接解析
+        supportsDownload = true, // 直链 MP4 + HLS 多清晰度
+        supportsDirectHost = false, // 独立机房托管（非 Cloudflare），不使用 CF 优选 Host
+        supportsBackupCdn = false, // 自有媒体服务器，不支持 Hanime 备用 CDN
     );
 
     fun quickGenres(): List<Pair<String, Int>> = when (this) {
@@ -122,12 +122,17 @@ enum class SiteSource(
             "r15rand" to R.string.genre_hc_r15_rand,
             "r18rand" to R.string.genre_hc_r18_rand,
         )
-        DARADARA -> listOf(
-            "Trending" to R.string.genre_dd_trending,
-            "Latest" to R.string.genre_dd_latest,
-            "Score" to R.string.genre_dd_score,
-            "Popular" to R.string.genre_dd_popular,
-            "Upcoming" to R.string.genre_dd_upcoming,
+        HENTAICITY -> listOf(
+            "hentai" to R.string.genre_city_hentai,
+            "cartoon" to R.string.genre_city_cartoon,
+            "3d" to R.string.genre_city_3d,
+            "comics" to R.string.genre_city_comics,
+            "futanari" to R.string.genre_city_futanari,
+            "monster" to R.string.genre_city_monster,
+            "mature" to R.string.genre_city_mature,
+            "lesbian" to R.string.genre_city_lesbian,
+            "roughsex" to R.string.genre_city_roughsex,
+            "voyeur" to R.string.genre_city_voyeur,
         )
     }
 

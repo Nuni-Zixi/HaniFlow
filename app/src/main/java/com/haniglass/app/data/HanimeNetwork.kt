@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 5 站点统一轻量网络层：
- * - 支持 Hanime1 / JavChu / PornBest / HentaiClub / DaraDara；
+ * - 支持 Hanime1 / JavChu / PornBest / HentaiClub / HentaiCity；
  * - 每个站点独立 Cookie 隔离（切换站点不掉登录）；
  * - 自动拦截 Cloudflare 403 与 WAF 492（如 PornBest）唤起交互验证并返回重试。
  */
@@ -71,7 +71,7 @@ class HanimeNetwork(
         host.contains("pornbest", ignoreCase = true) -> SiteSource.PORNBEST
         host.contains("hentaiclub", ignoreCase = true) ||
             host.contains("sshs.rip", ignoreCase = true) -> SiteSource.HENTAICLUB
-        host.contains("daradara", ignoreCase = true) -> SiteSource.DARADARA
+        host.contains("hentaicity", ignoreCase = true) -> SiteSource.HENTAICITY
         else -> SiteSource.HANIME1
     }
 
@@ -84,7 +84,7 @@ class HanimeNetwork(
         host.contains("pornbest", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.PORNBEST)
         host.contains("hentaiclub", ignoreCase = true) ||
             host.contains("sshs.rip", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.HENTAICLUB)
-        host.contains("daradara", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.DARADARA)
+        host.contains("hentaicity", ignoreCase = true) -> prefs.getSiteBaseUrl(SiteSource.HENTAICITY)
         else -> null // 第三方独立图床/视频 CDN（如 cdn2020.com / tutu1.space / imgur）不强行注入错误 Referer
     }
 
@@ -368,7 +368,7 @@ class HanimeNetwork(
 
     /**
      * 按视频源域名智能匹配合法 Referer：
-     * - vdownload.hembed.com / cdn77 必须携带 hanime1.me（修复 DaraDara 借用 Hanime1 流时发送 daradara.me 报 403 的问题）；
+     * - vdownload.hembed.com / cdn77 必须携带 hanime1.me（发送其他站点 Referer 会报 403）；
      * - t33.cdn2020.com（JavChu Quantum CDN）不强制发送异常 Referer 避免拒流。
      */
     fun mediaHeadersForUrl(streamUrl: String): Map<String, String> {
@@ -376,6 +376,7 @@ class HanimeNetwork(
         val referer = when {
             lower.contains("hembed.com") || lower.contains("cdn77.org") || lower.contains("hanime") ->
                 prefs.getSiteBaseUrl(SiteSource.HANIME1)
+            lower.contains("hentaicity.com") -> prefs.getSiteBaseUrl(SiteSource.HENTAICITY)
             lower.contains("cdn2020.com") || lower.contains("quantum-cdn") -> ""
             else -> currentBaseUrl()
         }
@@ -386,7 +387,7 @@ class HanimeNetwork(
     }
 
     /**
-     * 生成 libmpv 可稳定拉流的 URL：对 HLS (.m3u8)、JavChu/DaraDara/PornBest 或直连 DoH/Hosts 场景自动经本地环回代理中继。
+     * 生成 libmpv 可稳定拉流的 URL：对 HLS (.m3u8)、JavChu/PornBest 或直连 DoH/Hosts 场景自动经本地环回代理中继。
      */
     fun preparePlayableStreamUrl(streamUrl: String): Pair<String, Map<String, String>> {
         val effectiveUrl = rewriteMediaCdn(streamUrl)
@@ -395,7 +396,8 @@ class HanimeNetwork(
         val streamHost = runCatching { effectiveUrl.toHttpUrl().host }.getOrNull().orEmpty()
         // 仅在真正需要中继时走 LocalMediaProxy：HLS(.m3u8)、JavChu/PornBest 兼容、已启用内置代理，
         // 或媒体流本身域名确属 Cloudflare 且开启了优选 Host/DoH；
-        // DaraDara / Hanime1 的 CDN77 直链 MP4（vdownload.hembed.com）在未开内置代理时直接由播放器原生拉流，避免中继阻塞或绕过系统 VPN。
+        // Hanime1 的 CDN77 / HentaiCity 的直链 MP4 在未开内置代理时直接由播放器原生拉流，避免中继阻塞或绕过系统 VPN；
+        // HentaiCity 的签名 HLS 则因 .m3u8 规则自动经本地中继并携带站点 Referer。
         val needsProxy = lower.contains(".m3u8") ||
             lower.contains("cdn2020.com") ||
             proxyManager.activeProxySpec() != null ||
@@ -457,8 +459,8 @@ class HanimeNetwork(
                     MultiSiteParser.parsePornbestHome(html, baseUrl)
                 SiteSource.HENTAICLUB ->
                     MultiSiteParser.parseHentaiClubHome(html, baseUrl)
-                SiteSource.DARADARA ->
-                    MultiSiteParser.parseDaradaraHome(html, baseUrl)
+                SiteSource.HENTAICITY ->
+                    MultiSiteParser.parseHentaiCityHome(html, baseUrl)
             }
             if (site.supportsLogin && data.userProfile != null) {
                 prefs.updateUserProfile(data.userProfile, site)
@@ -537,13 +539,28 @@ class HanimeNetwork(
                         MultiSiteParser.parseHentaiClubSearch(html, baseUrl, safePage)
                     }
                 }
-                SiteSource.DARADARA -> {
-                    val urlBuilder = "${baseUrl}anime/search".toHttpUrl().newBuilder()
-                        .addQueryParameter("page", safePage.toString())
-                    if (filter.query.isNotBlank()) urlBuilder.addQueryParameter("query", filter.query)
-                    if (filter.genre.isNotBlank()) urlBuilder.addQueryParameter("sort", filter.genre)
-                    val html = executeGet(urlBuilder.build().toString())
-                    MultiSiteParser.parseDaradaraSearch(html, baseUrl, safePage)
+                SiteSource.HENTAICITY -> {
+                    // 关键词：/search/video/{query}/[{page}/]（站内搜索表单同款路径）；
+                    // 标签：/tags/video/{tag}；分类按钮：/videos/straight/{cat}-popular.html，
+                    // 首页分区 genre 为 all-popular / all-recent 时直达对应排序列表。
+                    // 分类/标签页的分页 URL 形态未经样本验证，仅加载第一页，避免拼错路径报错。
+                    val (targetUrl, paged) = when {
+                        filter.query.isNotBlank() -> {
+                            val q = android.net.Uri.encode(filter.query)
+                            (if (safePage <= 1) "${baseUrl}search/video/$q/" else "${baseUrl}search/video/$q/$safePage/") to true
+                        }
+                        filter.tag.isNotBlank() ->
+                            "${baseUrl}tags/video/${android.net.Uri.encode(filter.tag.replace(' ', '+'))}" to false
+                        filter.genre.startsWith("all-") ->
+                            "${baseUrl}videos/straight/${filter.genre}.html" to false
+                        filter.genre.isNotBlank() ->
+                            "${baseUrl}videos/straight/${filter.genre}-popular.html" to false
+                        else ->
+                            "${baseUrl}videos/straight/all-popular.html" to false
+                    }
+                    val html = executeGet(targetUrl)
+                    val result = MultiSiteParser.parseHentaiCitySearch(html, baseUrl, safePage)
+                    if (paged) result else result.copy(maxPage = safePage)
                 }
             }
         }
@@ -686,30 +703,13 @@ class HanimeNetwork(
                     val html = executeGet(url)
                     MultiSiteParser.parseHentaiClubDetail(html, videoCode, baseUrl)
                 }
-                SiteSource.DARADARA -> {
-                    // 支持从 DaraDara 自动关联跳转的 Hanime1 剧集（前缀 h1:）直接加载正片播放流
-                    if (videoCode.startsWith("h1:")) {
-                        val h1Code = videoCode.removePrefix("h1:")
-                        val h1Base = prefs.getSiteBaseUrl(SiteSource.HANIME1)
-                        val h1Url = "${h1Base}watch?v=$h1Code"
-                        val h1Html = executeGet(h1Url)
-                        HanimeParser.parseVideoDetail(h1Html, h1Code, h1Base, ::rewriteMediaCdn)
-                            .copy(
-                                videoCode = videoCode,
-                                webPageUrl = h1Url,
-                                siteId = SiteSource.DARADARA.id,
-                            )
-                    } else {
-                        val url = "${baseUrl}anime/$videoCode"
-                        val html = executeGet(url)
-                        val parsed = MultiSiteParser.parseDaradaraDetail(html, videoCode, baseUrl)
-                        if (parsed.streams.isNotEmpty()) {
-                            parsed
-                        } else {
-                            // DaraDara 番剧资料页无直接视频源时，自动检索姊妹站 Hanime1 匹配正片播放源与分集
-                            enrichDaradaraWithHanimeStreams(parsed)
-                        }
-                    }
+                SiteSource.HENTAICITY -> {
+                    // videoCode 为 "{slug}-{id}"，详情页 /video/{videoCode}.html；
+                    // 每次进入播放页都重新拉取，刷新签名 HLS 的有效期。
+                    val code = videoCode.removeSuffix(".html").trimStart('/')
+                    val url = "${baseUrl}video/$code.html"
+                    val html = executeGet(url)
+                    MultiSiteParser.parseHentaiCityDetail(html, code, baseUrl)
                 }
             }
         }
@@ -721,6 +721,12 @@ class HanimeNetwork(
     ): Result<CommentsPage> = withContext(Dispatchers.IO) {
         runCatching {
             val site = activeSite()
+            if (site == SiteSource.HENTAICITY) {
+                // 评论内嵌在详情页 HTML 中，只读解析（无分页接口）
+                val code = videoCode.removeSuffix(".html").trimStart('/')
+                val html = executeGet("${currentBaseUrl()}video/$code.html")
+                return@runCatching MultiSiteParser.parseHentaiCityComments(html, currentBaseUrl())
+            }
             if (site != SiteSource.HANIME1 && site != SiteSource.JAVCHU) {
                 return@runCatching CommentsPage(emptyList(), hasMore = false, nextOffset = null)
             }
@@ -931,70 +937,6 @@ class HanimeNetwork(
             }
             return resp.body?.string().orEmpty()
         }
-    }
-
-    private fun enrichDaradaraWithHanimeStreams(detail: VideoDetail): VideoDetail {
-        val rawTitle = detail.title
-        val primary = (detail.chineseTitle ?: rawTitle)
-            .replace(Regex("""[（(].*?[)）]"""), "")
-            .replace(Regex("""\s*-\s*動畫.*$"""), "")
-            .trim()
-        val parenAlt = Regex("""[（(]([^()（）]{2,40})[)）]""")
-            .find(rawTitle)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-        val strippedPunct = primary.replace(Regex("""[！？!?。・·~～:：]+$"""), "").trim()
-        val shortPrefix = strippedPunct
-            .substringBefore("：")
-            .substringBefore(":")
-            .substringBefore(" 第")
-            .trim()
-
-        val candidates = listOf(primary, strippedPunct, parenAlt, shortPrefix)
-            .map { it.trim() }
-            .filter { it.length >= 2 }
-            .distinct()
-        if (candidates.isEmpty()) return detail
-
-        return runCatching {
-            val h1Base = prefs.getSiteBaseUrl(SiteSource.HANIME1)
-            var matchedItems: List<VideoItem> = emptyList()
-            for (q in candidates) {
-                val searchUrl = "${h1Base}search".toHttpUrl().newBuilder()
-                    .addQueryParameter("query", q)
-                    .build()
-                    .toString()
-                val res = runCatching {
-                    val searchHtml = executeGet(searchUrl)
-                    HanimeParser.parseSearchResult(searchHtml, h1Base, 1, ::rewriteMediaCdn)
-                }.getOrNull()
-                if (res != null && res.items.isNotEmpty()) {
-                    matchedItems = res.items
-                    break
-                }
-            }
-            if (matchedItems.isEmpty()) return detail
-
-            // 按搜索命中顺次尝试提取真实可播视频流（最多试前 2 条防止首条失效）
-            for (hit in matchedItems.take(2)) {
-                val matchedDetail = runCatching {
-                    val watchHtml = executeGet("${h1Base}watch?v=${hit.videoCode}")
-                    HanimeParser.parseVideoDetail(watchHtml, hit.videoCode, h1Base, ::rewriteMediaCdn)
-                }.getOrNull() ?: continue
-                if (matchedDetail.streams.isEmpty()) continue
-
-                val matchedEpisodes = (matchedDetail.playlistVideos.ifEmpty { matchedItems.take(12) })
-                    .map { ep -> ep.copy(videoCode = "h1:${ep.videoCode}") }
-
-                return detail.copy(
-                    coverUrl = detail.coverUrl.ifBlank { matchedDetail.coverUrl },
-                    streams = matchedDetail.streams,
-                    versions = matchedDetail.versions,
-                    currentVersionKey = matchedDetail.currentVersionKey,
-                    playlistTitle = matchedDetail.playlistTitle ?: detail.chineseTitle ?: detail.title,
-                    playlistVideos = matchedEpisodes,
-                )
-            }
-            detail
-        }.getOrDefault(detail)
     }
 
     private fun executeGetWithFinalUrl(url: String): Pair<String, String> {

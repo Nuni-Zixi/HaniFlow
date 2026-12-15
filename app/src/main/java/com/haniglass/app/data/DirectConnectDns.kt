@@ -60,15 +60,14 @@ class DirectConnectDns(
 ) : Dns {
 
     companion object {
-        // 支持直连 CDN / 内置优选 Host 的 Cloudflare 站点（Hanime1 / JavChu / DaraDara 页面域名）
+        // 支持直连 CDN / 内置优选 Host 的 Cloudflare 站点（Hanime1 / JavChu 页面域名）
         // 注意：vdownload.hembed.com 托管在 CDN77（非 Cloudflare），绝不能强制指向 CF 边缘 IP，否则会导致直连/优选模式下一直卡在解码准备中；
-        // PornBest 与 HentaiClub（cdn.sshs.rip）不使用 CF 优选 Host，切换后自动停用
+        // PornBest、HentaiClub（cdn.sshs.rip）与 HentaiCity（独立机房托管）不使用 CF 优选 Host，切换后自动停用
         private val CLOUDFLARE_HOST_SUFFIXES = listOf(
             "hanime1.me",
             "hanimeone.me",
             "hanime1.com",
             "javchu.com",
-            "daradara.me",
         )
 
         // 内置 Cloudflare 优选边缘 Anycast IP 池（可直连任意 Cloudflare 站点并保留原始 SNI）
@@ -149,7 +148,7 @@ class DirectConnectDns(
         val isCfTarget = isCloudflareTargetHost(host)
 
         // 0. 对非 Cloudflare 媒体/CDN 域名（如 CDN77 vdownload.hembed.com）：若系统已开启 Clash/Sing-box TUN VPN（返回 198.18.x.x Fake-IP），
-        // 无论当前为 AUTO / FORCE_HOSTS / DOH_ONLY，一律尊重 VPN 通道，杜绝绕过 VPN 直连海外 CDN 导致 DaraDara/Hanime1 卡在解码准备中
+        // 无论当前为 AUTO / FORCE_HOSTS / DOH_ONLY，一律尊重 VPN 通道，杜绝绕过 VPN 直连海外 CDN 导致 Hanime1 卡在解码准备中
         if (!isCfTarget) {
             val sysProbe = runCatching { Dns.SYSTEM.lookup(host) }.getOrNull().orEmpty()
             if (sysProbe.any { isTunFakeIp(it) }) {

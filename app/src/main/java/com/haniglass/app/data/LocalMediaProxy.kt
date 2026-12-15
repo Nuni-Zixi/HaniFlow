@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit
  * 轻量高性能本地环回媒体中继（127.0.0.1 随机端口）：
  * - 独立干净的 OkHttpClient（绝不挂载站点 Referer 拦截器，彻底根治向 t33.cdn2020.com 误注 hanime1.me Referer 导致拒流的问题）；
  * - 保留真实扩展名路径（/stream.m3u8、/seg.ts、/media.mp4），让 libmpv / Media3 / System MediaPlayer 均可 100% 识别 HLS 与分片；
- * - 3 级自动故障切换：内置 DoH/优选 Host -> 系统 DNS + 纯 TLS 1.2 兼容握手 -> Referer 智能切换重试，彻底解决 JavChu / DaraDara / PornBest 断流；
+ * - 3 级自动故障切换：内置 DoH/优选 Host -> 系统 DNS + 纯 TLS 1.2 兼容握手 -> Referer 智能切换重试，彻底解决 JavChu / HentaiCity / PornBest 断流；
  * - 完整透传 HTTP Range 拖动请求与 .m3u8 播放列表分片/密钥 URI 重写。
  */
 class LocalMediaProxy(

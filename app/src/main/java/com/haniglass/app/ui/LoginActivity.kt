@@ -52,7 +52,7 @@ import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.util.LocaleHelper
 
 /**
- * 多站点独立官方账号登录页（支持 Hanime1 / JavChu / DaraDara 各自独立会话）：
+ * 多站点独立官方账号登录页（支持 Hanime1 / JavChu / HentaiCity 各自独立会话）：
  * - 登录成功后自动同步当前站点独立 Cookie、提示成功并自动返回原页面；
  * - 登录失败、网络/HTTP/SSL 报错或未登录退出时，Toast 明确提示失败与报错原因。
  */
@@ -82,7 +82,8 @@ class LoginActivity : ComponentActivity() {
         targetSite = intent.getStringExtra(EXTRA_SITE_ID)?.let { SiteSource.fromId(it) }
             ?: app.prefs.activeSite.value
         val baseUrl = app.prefs.getSiteBaseUrl(targetSite)
-        val loginUrl = "${baseUrl}login"
+        // HentaiCity 登录页为 /login/（含验证码的官方表单，WebView 内完成），其余站点为 /login
+        val loginUrl = if (targetSite == SiteSource.HENTAICITY) "${baseUrl}login/" else "${baseUrl}login"
 
         if (!targetSite.supportsLogin) {
             Toast.makeText(
@@ -250,27 +251,10 @@ class LoginActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     val current = url.orEmpty()
-                    // 修复 DaraDara 登录/注册页移动端底部黑色页脚遮挡输入框与“创建账户”按钮的布局 Bug
-                    if (targetSite == SiteSource.DARADARA && view != null) {
-                        view.evaluateJavascript(
-                            """
-                            (function(){
-                              if(document.getElementById('hf-dd-fix')) return;
-                              var st = document.createElement('style');
-                              st.id = 'hf-dd-fix';
-                              st.textContent = 'html,body{height:auto!important;min-height:100%!important;overflow-y:auto!important;} ' +
-                                'footer,.footer,.site-footer,[class*="footer"]{position:relative!important;top:auto!important;bottom:auto!important;margin-top:48px!important;z-index:1!important;} ' +
-                                'form,.login-form,.register-form,.auth-card,.card,main{position:relative!important;z-index:20!important;margin-bottom:32px!important;} ' +
-                                'a[href*="register"],a[href*="login"],button[type="submit"]{position:relative!important;z-index:30!important;pointer-events:auto!important;}';
-                              document.head.appendChild(st);
-                            })();
-                            """.trimIndent(),
-                            null,
-                        )
-                    }
                     val host = targetSite.displayHost
                     val onTargetHost = current.contains(host, ignoreCase = true) || current.startsWith(baseUrl)
-                    val leftAuthPage = !current.contains("/login") && !current.contains("/register") && !current.contains("/password")
+                    val leftAuthPage = !current.contains("/login") && !current.contains("/register") &&
+                        !current.contains("/signup") && !current.contains("/password")
                     if (!finished && onTargetHost && leftAuthPage) {
                         val cookies = cookieManager.getCookie(current)
                             ?.takeIf { it.isNotBlank() }

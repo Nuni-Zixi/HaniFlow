@@ -1845,6 +1845,9 @@ fun VideoScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                                     ) {
+                                                // 云端点赞/稍后观看/播放列表仅在支持云端列表的站点展示，
+                                                // 不支持的站点（如 HentaiCity）直接隐藏，本地收藏照常可用
+                                                if (activeSite.supportsCloudLists) {
                                                 LiquidGlassChip(
                                                     text = if (likeCount > 0) {
                                                         "${stringResource(if (isLiked) R.string.video_liked else R.string.video_like)} ($likeCount)"
@@ -1944,6 +1947,7 @@ fun VideoScreen(
                                                     },
                                                 )
 
+                                                }
                                                 LiquidGlassChip(
                                                     text = stringResource(
                                                         if (isFav) R.string.video_favorited else R.string.video_favorite,

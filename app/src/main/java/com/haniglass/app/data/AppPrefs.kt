@@ -21,7 +21,7 @@ object HanimeMirrors {
         SiteSource.JAVCHU.defaultBaseUrl,
         SiteSource.PORNBEST.defaultBaseUrl,
         SiteSource.HENTAICLUB.defaultBaseUrl,
-        SiteSource.DARADARA.defaultBaseUrl,
+        SiteSource.HENTAICITY.defaultBaseUrl,
     )
     const val JAVCHU_URL = "https://javchu.com/"
     const val PRIMARY_MEDIA_CDN = "vdownload.hembed.com"
@@ -355,7 +355,7 @@ class AppPrefs(context: Context) {
             legacyUrl.contains("javchu", ignoreCase = true) -> SiteSource.JAVCHU
             legacyUrl.contains("pornbest", ignoreCase = true) -> SiteSource.PORNBEST
             legacyUrl.contains("hentaiclub", ignoreCase = true) -> SiteSource.HENTAICLUB
-            legacyUrl.contains("daradara", ignoreCase = true) -> SiteSource.DARADARA
+            legacyUrl.contains("hentaicity", ignoreCase = true) -> SiteSource.HENTAICITY
             else -> SiteSource.HANIME1
         }
     }

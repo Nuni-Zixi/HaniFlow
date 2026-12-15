@@ -19,7 +19,7 @@ Multi-Site Adapters · Manga Reader · Built-in Mihomo / Sing-box Proxy · Multi
 ## ✨ Key Features
 
 ### 1. 🌐 Multi-Site Independent Adapters & Manga/Gallery Reader
-- **5 Fully Isolated Sites**: Native adapters for **Hanime1**, **JavChu**, **PornBest**, **HentaiClub**, and **DaraDara** with per-site cookies, login sessions, cloud lists (favorites, likes, following, playlists), watch history, upscaling preferences, and custom download directories.
+- **5 Fully Isolated Sites**: Native adapters for **Hanime1**, **JavChu**, **PornBest**, **HentaiClub**, and **HentaiCity** with per-site cookies, login sessions, cloud lists (favorites, likes, following, playlists), watch history, upscaling preferences, and custom download directories.
 - **Tailored Discovery Experience**: Features the **Hanime1 Seasonal Preview Timeline** (browse by year/month/day and jump straight into playback), **JavChu Daily Picks Carousel**, and instant live search suggestions with cover thumbnails.
 - **Built-in Manga / Gallery Reader**: Supports vertical webtoon scrolling, LTR paging, and toggleable RTL manga paging, pinch-to-zoom, single-image saving, full-book **PDF / ZIP** export, plus one-tap official URL and direct image URL sharing/copying for external downloaders.
 

@@ -191,14 +191,14 @@
     <!-- About -->
     <string name="settings_sec_about">About</string>
     <string name="settings_about_entry">About HaniFlow</string>
-    <string name="about_tagline">Lightweight Liquid Glass Android client supporting hanime1.me and multiple sites (JavChu, PornBest, HentaiClub, DaraDara), with node/subscription proxy playback, trimmed libmpv multi-core player &amp; Anime4K plugin hot-injection.</string>
+    <string name="about_tagline">Lightweight Liquid Glass Android client supporting hanime1.me and multiple sites (JavChu, PornBest, HentaiClub, HentaiCity), with node/subscription proxy playback, trimmed libmpv multi-core player &amp; Anime4K plugin hot-injection.</string>
     <string name="about_repo">Project Repository (GitHub)</string>
     <string name="about_license_title">Open Source License</string>
     <string name="about_license_body">Apache License 2.0 · Open Source</string>
     <string name="about_credits_title">Acknowledgements &amp; Tributes</string>
     <string name="about_credits_body">• misaka10032w/Han1meViewer &amp; YenalyLiew/Han1meViewer (DOM parser, trimmed MPV &amp; API reference, Apache-2.0)\n• Kyant0/AndroidLiquidGlass (Real optical Backdrop Liquid Glass refraction engine, Apache-2.0)\n• bloc97/Anime4K (Real-time anime upscaling GLSL shaders, MIT)\n• MetaCubeX/mihomo &amp; SagerNet/sing-box (Built-in native proxy kernels)\n• mpv-android / libmpv / Media3 / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
     <string name="about_disclaimer_title">Disclaimer</string>
-    <string name="about_disclaimer_body">HaniFlow is an independent open-source third-party client and has NO affiliation, partnership, or authorization with hanime1.me, javchu.com, pornbest.org, hentaiclub.net, daradara.me, or any adapted third-party sites and their operators. All videos, comics, artwork, and copyrights belong to their respective owners. This app does not host or redistribute media content and is strictly for technical study and mobile viewing optimization. Adults (18+) only; please comply with local laws.</string>
+    <string name="about_disclaimer_body">HaniFlow is an independent open-source third-party client and has NO affiliation, partnership, or authorization with hanime1.me, javchu.com, pornbest.org, hentaiclub.net, hentaicity.com, or any adapted third-party sites and their operators. All videos, comics, artwork, and copyrights belong to their respective owners. This app does not host or redistribute media content and is strictly for technical study and mobile viewing optimization. Adults (18+) only; please comply with local laws.</string>
 
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare Verification</string>
@@ -324,11 +324,16 @@
     <string name="genre_hc_r15_rand">Random R15</string>
     <string name="genre_hc_r18_rand">Random R18</string>
 
-    <string name="genre_dd_trending">Trending</string>
-    <string name="genre_dd_latest">Latest</string>
-    <string name="genre_dd_score">Top Rated</string>
-    <string name="genre_dd_popular">Popular</string>
-    <string name="genre_dd_upcoming">Upcoming</string>
+    <string name="genre_city_hentai">Hentai</string>
+    <string name="genre_city_cartoon">Cartoon</string>
+    <string name="genre_city_3d">3D</string>
+    <string name="genre_city_comics">Comics</string>
+    <string name="genre_city_futanari">Futanari</string>
+    <string name="genre_city_monster">Monster</string>
+    <string name="genre_city_mature">Mature</string>
+    <string name="genre_city_lesbian">Lesbian</string>
+    <string name="genre_city_roughsex">Rough Sex</string>
+    <string name="genre_city_voyeur">Voyeur</string>
 
     <!-- v3.1.0 Manga/Comic Reader, PDF/ZIP Export & Global Q-Elastic Jelly Physics -->
     <string name="comic_loading">Loading %1$s gallery…</string>
@@ -394,7 +399,7 @@
     <string name="downloads_delete_local_files_off">Keep downloaded local files on device, remove list records only</string>
     <string name="downloads_deleted_toast">Deleted %1$d download record(s)</string>
 
-    <!-- v3.3.0 DaraDara Playback, Liquid Site Split, Display Modes, Auto-Cache & Built-in Offline Viewer -->
+    <!-- v3.3.0 Liquid Site Split, Display Modes, Auto-Cache & Built-in Offline Viewer -->
     <string name="route_http_proxy">HTTP Proxy (%1$s)</string>
     <string name="route_vpn_proxy">VPN / Proxy Tunnel</string>
     <string name="route_builtin_hosts">Built-in Host/CDN (%1$s)</string>
@@ -575,13 +580,13 @@
     <string name="settings_sec_proxy">Proxy &amp; Node Kernel</string>
     <string name="settings_proxy_card_title">Proxy &amp; Kernel Settings</string>
     <string name="settings_proxy_card_desc">Direct · Supports HTTP / SOCKS5 / Mihomo / Sing-box</string>
-    <string name="settings_backup_cdn_supported_desc">Supported sites: Hanime1, DaraDara · Route media via backup CDN77</string>
-    <string name="settings_backup_cdn_unsupported_desc">Unsupported on current site (Hanime1 / DaraDara only) · Disabled</string>
-    <string name="settings_direct_connect_supported_desc">Supported sites: Hanime1, JavChu, DaraDara · Edge: %1$s</string>
-    <string name="settings_direct_connect_unsupported_desc">Unsupported on current site (Hanime1 / JavChu / DaraDara only) · Disabled</string>
-    <string name="network_apply_backup_cdn_notice">Backup Media CDN supports Hanime1 and DaraDara only (automatically disabled on other sites).\n\nAn app restart is recommended to flush existing media connections and apply cleanly.</string>
-    <string name="network_apply_direct_host_notice">Direct CDN / Built-in Host supports Hanime1, JavChu, and DaraDara only (automatically disabled on PornBest / HentaiClub).\n\nAn app restart is required to reset OkHttp &amp; libmpv DNS/TLS connection pools.</string>
-    <string name="network_apply_direct_probe_notice">Fastest Cloudflare edge found: %1$s (%2$d ms).\nSupported sites: Hanime1, JavChu, DaraDara.\n\nRestarting the app is recommended so all network sockets switch immediately.</string>
+    <string name="settings_backup_cdn_supported_desc">Supported sites: Hanime1 · Route media via backup CDN77</string>
+    <string name="settings_backup_cdn_unsupported_desc">Unsupported on current site (Hanime1 only) · Disabled</string>
+    <string name="settings_direct_connect_supported_desc">Supported sites: Hanime1, JavChu · Edge: %1$s</string>
+    <string name="settings_direct_connect_unsupported_desc">Unsupported on current site (Hanime1 / JavChu only) · Disabled</string>
+    <string name="network_apply_backup_cdn_notice">Backup Media CDN supports Hanime1 only (automatically disabled on other sites).\n\nAn app restart is recommended to flush existing media connections and apply cleanly.</string>
+    <string name="network_apply_direct_host_notice">Direct CDN / Built-in Host supports Hanime1, JavChu only (automatically disabled on PornBest / HentaiClub / HentaiCity).\n\nAn app restart is required to reset OkHttp &amp; libmpv DNS/TLS connection pools.</string>
+    <string name="network_apply_direct_probe_notice">Fastest Cloudflare edge found: %1$s (%2$d ms).\nSupported sites: Hanime1, JavChu.\n\nRestarting the app is recommended so all network sockets switch immediately.</string>
     <string name="proxy_page_title">Proxy &amp; Kernel</string>
     <string name="proxy_status_card_title">Active Proxy</string>
     <string name="proxy_mask_btn">Mask Info</string>
