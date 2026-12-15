@@ -89,6 +89,9 @@
 
     <!-- Video & Player -->
     <string name="player_preparing">Preparing MPV hardware decoder…</string>
+    <string name="player_preparing_mpv">Preparing MPV hardware decoder…</string>
+    <string name="player_preparing_exo">Preparing Media3 ExoPlayer decoder…</string>
+    <string name="player_preparing_sys">Preparing Android System decoder…</string>
     <string name="player_buffering">Buffering…</string>
     <string name="player_retry">Retry Playback</string>
     <string name="player_quality">Quality</string>

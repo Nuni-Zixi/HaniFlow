@@ -1,6 +1,15 @@
-# HaniFlow v3.12.1
+# HaniFlow v3.12.2
 
 **HaniFlow 是一个非官方第三方 Hanime1.me 客户端，本客户端结合多站点以及支持节点/订阅代理播放。**
+
+---
+
+## 🛠️ v3.12.2 重点修复
+
+- **滑动切页满帧流畅 & 根治返回卡住**：解除侧边栏全屏手势在经过首页时中途抢断 `HorizontalPager` 导致的半页卡死问题，新增落定保护；将底栏连续滑动位置与动效移入纯绘制层（零逐帧重组），并移除 4 个主标签页内部冗余嵌套的全屏 GPU 离屏采集，彻底消除左右切页掉帧卡顿。
+- **修复 DaraDara 顶栏站点胶囊灰色竖条**：优化顶栏标题弹性排版，并仅在 Hanime1 紧凑标题下显示 `A4K` 微标，消除切换 DaraDara 后标签被横向挤压成灰色竖条的显示异常。
+- **同步播放器临时切换内核加载提示**：临时切换 MPV / Media3 ExoPlayer / 系统原生内核时，中央加载提示实时同步对应内核名称，不再固定显示「MPV 硬件解码准备中…」。
+- **彻底修复 DaraDara 视频一直卡在硬件解码准备中**：将非 Cloudflare 的 CDN77 媒体域名（`vdownload.hembed.com`）移出 CF 优选 Host 列表避免被错指到 Cloudflare 边缘 IP；为 ExoPlayer 本地环回流新增独立零代理客户端，并优化本地代理超时回退策略。
 
 ---
 
@@ -15,8 +24,8 @@
 
 ## 📦 安装包架构说明
 
-- `HaniFlow-v3.12.1-arm64-v8a-release.apk`：适用于绝大多数现代 64 位 Android 设备（**推荐**）。
-- `HaniFlow-v3.12.1-armeabi-v7a-release.apk`：适用于旧款 32 位 ARM Android 设备。
+- `HaniFlow-v3.12.2-arm64-v8a-release.apk`：适用于绝大多数现代 64 位 Android 设备（**推荐**）。
+- `HaniFlow-v3.12.2-armeabi-v7a-release.apk`：适用于旧款 32 位 ARM Android 设备。
 
 > 两个安装包均使用同一永久正式签名，支持旧版本平滑覆盖升级；需 Android 8.0 及以上系统。
 

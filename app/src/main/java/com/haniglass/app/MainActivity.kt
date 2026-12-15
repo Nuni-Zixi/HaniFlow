@@ -59,7 +59,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -224,6 +223,12 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val pagerState = rememberPagerState(initialPage = 0, pageCount = { MainTab.entries.size })
+                // 兜底防卡死：若系统侧滑返回或手势中断导致 Pager 停在半页中间，立即平滑落定至目标页
+                LaunchedEffect(pagerState.isScrollInProgress) {
+                    if (!pagerState.isScrollInProgress && abs(pagerState.currentPageOffsetFraction) > 0.002f) {
+                        pagerState.animateScrollToPage(pagerState.currentPage)
+                    }
+                }
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
                 // 提升设置页滚动状态至根层级：从任何子设置页返回时精确还原此前滑到的位置，绝不回顶
                 val settingsListState = rememberLazyListState()
@@ -335,7 +340,7 @@ class MainActivity : ComponentActivity() {
                 fun navigateToTab(tab: MainTab) {
                     scope.launch {
                         if (drawerState.isOpen) drawerState.close()
-                        if (pagerState.currentPage != tab.ordinal) {
+                        if (pagerState.currentPage != tab.ordinal || abs(pagerState.currentPageOffsetFraction) > 0.002f) {
                             pagerState.animateScrollToPage(tab.ordinal)
                         }
                     }
@@ -378,11 +383,12 @@ class MainActivity : ComponentActivity() {
                 // 单一共享内容 Backdrop：每帧仅采集一次供底部放大导航栏实时折射
                 val sharedContentBackdrop = rememberLayerBackdrop()
 
+                // 仅在侧边栏已展开时启用抽屉自带全屏手势，彻底杜绝横向切页经过首页时
+                // gesturesEnabled 途中跳变抢断 HorizontalPager 导致页面卡死在两页中间；
+                // 首页左侧边缘 26dp 专属右滑热区与左上角头像仍可随时呼出侧边栏。
                 ModalNavigationDrawer(
                     drawerState = drawerState,
-                    gesturesEnabled = activeLocalMedia == null && !activeDownloadsPage && !activeGestureSettings &&
-                        !activePlayerCoreSettings && !activeProxySettings && !activePreviewsPage &&
-                        activeArtist == null && activeVideo == null && pagerState.currentPage == 0,
+                    gesturesEnabled = drawerState.isOpen,
                     drawerContent = {
                         SideProfileDrawerSheet(
                             activeSite = activeSite,
@@ -461,15 +467,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .layerBackdrop(sharedContentBackdrop)
-                                    .drawBehind {
-                                        val pageSync = pagerState.currentPage +
-                                            pagerState.currentPageOffsetFraction +
-                                            pagerState.settledPage * 0.0001f +
-                                            activeSite.ordinal * 0.00001f
-                                        if (pageSync.isFinite()) {
-                                            drawRect(bgColor, alpha = 1f)
-                                        }
-                                    },
+                                    .background(bgColor),
                             ) {
                                 MonetGlassCanvas(modifier = Modifier.fillMaxSize())
 
@@ -1933,21 +1931,20 @@ private fun FloatingLiquidGlassNavBar(
         }
     }
 
-    val pressProgress by animateFloatAsState(
+    val pressProgressState = animateFloatAsState(
         targetValue = if (isDragging) 1f else 0f,
         animationSpec = LiquidSprings.NavBarJelly,
         label = "nav_lens_press",
     )
 
-    // LSPosed 风格核心：未拖拽底栏时 1:1 实时同步 HorizontalPager 的连续浮点位置
-    val livePagePosition by remember(pagerState) {
+    // 仅离散页码变化时触发选中高亮重组；连续浮点滑动位置只在 graphicsLayer / drawBackdrop 绘制阶段读取，
+    // 彻底消除左右划页时底栏 120Hz 高频重组掉帧
+    val activeTabIndex by remember(pagerState) {
         derivedStateOf {
-            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                .fastCoerceIn(0f, (tabCount - 1).toFloat())
+            val pos = if (isDragging) dragIndicatorPos.value else pagerState.currentPage.toFloat()
+            pos.roundToInt().coerceIn(0, tabCount - 1)
         }
     }
-    val activeIndicatorPos = if (isDragging) dragIndicatorPos.value else livePagePosition
-    val activeTabIndex = activeIndicatorPos.roundToInt().coerceIn(0, tabCount - 1)
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -1955,20 +1952,26 @@ private fun FloatingLiquidGlassNavBar(
     ) {
         val maxWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val tabWidthPx = with(density) { ((maxWidthPx - 8.dp.toPx()) / tabCount).coerceAtLeast(1f) }
-        val panelOffset by remember(density, maxWidthPx) {
-            derivedStateOf {
-                val fraction = (dragPanelOffset.value / maxWidthPx).fastCoerceIn(-1f, 1f)
-                with(density) {
-                    8.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
-                }
+        val maxPanelSlidePx = with(density) { 8.dp.toPx() }
+
+        fun readIndicatorPos(): Float {
+            return if (isDragging) {
+                dragIndicatorPos.value
+            } else {
+                (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .fastCoerceIn(0f, (tabCount - 1).toFloat())
             }
         }
 
-        val distToRest = abs(activeIndicatorPos - activeIndicatorPos.roundToInt())
-        val activeMotion = (pressProgress + (distToRest * 1.55f)).fastCoerceIn(0f, 1f)
-        val totalBarOffsetX = panelOffset + barTapNudgeX.value
-        val dragStretchBarX = 1f + (activeMotion * 0.032f)
-        val dragSquishBarY = 1f - (activeMotion * 0.045f)
+        fun readPanelOffset(): Float {
+            val fraction = (dragPanelOffset.value / maxWidthPx).fastCoerceIn(-1f, 1f)
+            return maxPanelSlidePx * fraction.sign * EaseOut.transform(abs(fraction))
+        }
+
+        fun readDistToRest(pos: Float): Float = abs(pos - pos.roundToInt())
+
+        fun readActiveMotion(pos: Float): Float =
+            (pressProgressState.value + (readDistToRest(pos) * 1.55f)).fastCoerceIn(0f, 1f)
 
         // 1. 外层纯净无色液态玻璃底座（按住滑块拖动经过任意标签位置时，实时切换展示对应页面 + 触发 Q 弹果冻形变）
         val barPadPx = with(density) { 4.dp.toPx() }
@@ -2021,9 +2024,10 @@ private fun FloatingLiquidGlassNavBar(
                     )
                 }
                 .graphicsLayer {
-                    translationX = totalBarOffsetX
-                    scaleX = barJellyScaleX.value * dragStretchBarX
-                    scaleY = barJellyScaleY.value * dragSquishBarY
+                    val motion = readActiveMotion(readIndicatorPos())
+                    translationX = readPanelOffset() + barTapNudgeX.value
+                    scaleX = barJellyScaleX.value * (1f + motion * 0.032f)
+                    scaleY = barJellyScaleY.value * (1f - motion * 0.045f)
                 }
                 .drawBackdrop(
                     backdrop = backdrop,
@@ -2046,9 +2050,10 @@ private fun FloatingLiquidGlassNavBar(
                         )
                     },
                     layerBlock = {
-                        val s = lerp(1f, 1f + 14.dp.toPx() / size.width.coerceAtLeast(1f), pressProgress)
+                        val pressP = pressProgressState.value
+                        val s = lerp(1f, 1f + 14.dp.toPx() / size.width.coerceAtLeast(1f), pressP)
                         scaleX = s
-                        scaleY = lerp(1f, 0.94f, pressProgress)
+                        scaleY = lerp(1f, 0.94f, pressP)
                     },
                     onDrawSurface = { drawOutline(CircleShape.createOutline(size, layoutDirection, this), containerColor) },
                 )
@@ -2164,16 +2169,17 @@ private fun FloatingLiquidGlassNavBar(
             }
         }
 
-        // 2. 高亮着色副本（供放大折射液滴采样，同步外层 Q 弹形变）
+        // 2. 高亮着色副本（供放大折射液滴采样，同步外层 Q 弹形变，零逐帧重组）
         Row(
             modifier = Modifier
                 .clearAndSetSemantics {}
                 .alpha(0f)
                 .layerBackdrop(tabsBackdrop)
                 .graphicsLayer {
-                    translationX = totalBarOffsetX
-                    scaleX = barJellyScaleX.value * dragStretchBarX
-                    scaleY = barJellyScaleY.value * dragSquishBarY
+                    val motion = readActiveMotion(readIndicatorPos())
+                    translationX = readPanelOffset() + barTapNudgeX.value
+                    scaleX = barJellyScaleX.value * (1f + motion * 0.032f)
+                    scaleY = barJellyScaleY.value * (1f - motion * 0.045f)
                 }
                 .drawBackdrop(
                     backdrop = backdrop,
@@ -2197,7 +2203,6 @@ private fun FloatingLiquidGlassNavBar(
                 .graphicsLayer(colorFilter = ColorFilter.tint(cs.primary)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val magnifyScale = lerp(1f, 1.22f, activeMotion)
             tabs.forEach { tab ->
                 Box(
                     modifier = Modifier
@@ -2208,6 +2213,7 @@ private fun FloatingLiquidGlassNavBar(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.graphicsLayer {
+                            val magnifyScale = lerp(1f, 1.22f, readActiveMotion(readIndicatorPos()))
                             scaleX = magnifyScale
                             scaleY = magnifyScale
                         },
@@ -2230,18 +2236,19 @@ private fun FloatingLiquidGlassNavBar(
             }
         }
 
-        // 3. 悬浮滑动纯净无色真液态玻璃放大透镜液滴（不拦截点击，滑动拉伸 + 落定 Q 弹果冻震动）
+        // 3. 悬浮滑动纯净无色真液态玻璃放大透镜液滴（不拦截点击，滑动拉伸 + 落定 Q 弹果冻震动，全绘制阶段更新零重组）
         Box(
             modifier = Modifier
                 .padding(horizontal = 4.dp)
                 .graphicsLayer {
-                    translationX = activeIndicatorPos * tabWidthPx + totalBarOffsetX
+                    translationX = readIndicatorPos() * tabWidthPx + readPanelOffset() + barTapNudgeX.value
                 }
                 .drawBackdrop(
                     backdrop = combinedLensBackdrop,
                     shape = { CircleShape },
                     effects = {
-                        val lensStrength = lerp(0.58f, 1.0f, activeMotion)
+                        val motion = readActiveMotion(readIndicatorPos())
+                        val lensStrength = lerp(0.58f, 1.0f, motion)
                         lens(
                             refractionHeight = 13.dp.toPx() * lensStrength,
                             refractionAmount = 20.dp.toPx() * lensStrength,
@@ -2249,28 +2256,35 @@ private fun FloatingLiquidGlassNavBar(
                             chromaticAberration = true,
                         )
                     },
-                    highlight = { Highlight.Default.copy(alpha = lerp(0.80f, 1.0f, activeMotion)) },
+                    highlight = {
+                        val motion = readActiveMotion(readIndicatorPos())
+                        Highlight.Default.copy(alpha = lerp(0.80f, 1.0f, motion))
+                    },
                     shadow = {
+                        val motion = readActiveMotion(readIndicatorPos())
                         Shadow(
-                            radius = lerp(10f, 22f, activeMotion).dp,
+                            radius = lerp(10f, 22f, motion).dp,
                             color = Color.Black.copy(alpha = if (isDark) 0.28f else 0.11f),
-                            alpha = lerp(0.45f, 1.0f, activeMotion),
+                            alpha = lerp(0.45f, 1.0f, motion),
                         )
                     },
                     innerShadow = {
-                        InnerShadow(radius = 8.dp * activeMotion, alpha = activeMotion)
+                        val motion = readActiveMotion(readIndicatorPos())
+                        InnerShadow(radius = 8.dp * motion, alpha = motion)
                     },
                     layerBlock = {
-                        val popScale = lerp(1f, 1.26f, pressProgress)
-                        val velocityStretch = (distToRest * 0.36f).fastCoerceIn(0f, 0.28f)
+                        val pos = readIndicatorPos()
+                        val popScale = lerp(1f, 1.26f, pressProgressState.value)
+                        val velocityStretch = (readDistToRest(pos) * 0.36f).fastCoerceIn(0f, 0.28f)
                         scaleX = popScale * (1f + velocityStretch) * dropletJellyScaleX.value
                         scaleY = popScale * (1f - velocityStretch * 0.40f) * dropletJellyScaleY.value
                     },
                     onDrawSurface = {
+                        val motion = readActiveMotion(readIndicatorPos())
                         drawOutline(
                             CircleShape.createOutline(size, layoutDirection, this),
-                            if (isDark) Color.White.copy(alpha = lerp(0.09f, 0.03f, activeMotion))
-                            else Color.White.copy(alpha = lerp(0.24f, 0.08f, activeMotion)),
+                            if (isDark) Color.White.copy(alpha = lerp(0.09f, 0.03f, motion))
+                            else Color.White.copy(alpha = lerp(0.24f, 0.08f, motion)),
                         )
                     },
                 )

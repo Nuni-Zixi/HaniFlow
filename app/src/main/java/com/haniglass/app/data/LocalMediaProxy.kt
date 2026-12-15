@@ -67,8 +67,8 @@ class LocalMediaProxy(
                     listOf(ConnectionSpec.COMPATIBLE_TLS, strictTls12Spec, ConnectionSpec.CLEARTEXT)
                 },
             )
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
@@ -194,7 +194,7 @@ class LocalMediaProxy(
             firstResp?.close()
         }
 
-        // 3. TLS EOF / 连接失败 / 超时时，回退系统 DNS + 纯 TLS 1.2 + HTTP/1.1 重试
+        // 3. TLS EOF / 连接失败 / 超时时，回退系统 DNS + 纯 TLS 1.2 + HTTP/1.1 重试（不重复挂起）
         val tls12Resp = runCatching {
             getFallbackTls12Client().newCall(buildReq(explicitRef)).execute()
         }.getOrNull()
@@ -204,7 +204,7 @@ class LocalMediaProxy(
             val altRef = if (explicitRef.isBlank()) network.currentBaseUrl() else ""
             return getFallbackTls12Client().newCall(buildReq(altRef)).execute()
         }
-        return tls12Resp ?: getFallbackTls12Client().newCall(buildReq(explicitRef)).execute()
+        return tls12Resp ?: throw java.io.IOException("Upstream stream unreachable")
     }
 
     private fun handleClient(socket: Socket) {

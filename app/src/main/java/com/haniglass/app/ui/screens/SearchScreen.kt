@@ -99,8 +99,6 @@ import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.coverBlurEffect
 import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -151,7 +149,6 @@ fun SearchScreen(
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val cs = MaterialTheme.colorScheme
-    val pageBackdrop = rememberLayerBackdrop()
     val activeSite by prefs.activeSite.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
     val networkSettings by prefs.networkSettings.collectAsState()
@@ -301,9 +298,7 @@ fun SearchScreen(
             .nestedScroll(scrollConnection),
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(pageBackdrop),
+            modifier = Modifier.fillMaxSize(),
         ) {
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             when {
@@ -401,7 +396,7 @@ fun SearchScreen(
             ) {
                 LiquidGlassCapsule(
                     modifier = Modifier.weight(1f),
-                    backdrop = pageBackdrop,
+                    backdrop = null,
                     elevated = true,
                     refractionHeight = 15.dp,
                     refractionAmount = 24.dp,
@@ -476,7 +471,7 @@ fun SearchScreen(
                         keyboard?.hide()
                         executeSearch(1, append = false)
                     },
-                    backdrop = pageBackdrop,
+                    backdrop = null,
                     size = 50.dp,
                     iconSize = 23.dp,
                     highlighted = true,
@@ -515,7 +510,7 @@ fun SearchScreen(
                                 LiquidGlassChip(
                                     text = "# $selectedTag  ×",
                                     selected = true,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     onClick = {
                                         selectedTag = ""
                                         executeSearch(1, append = false)
@@ -532,7 +527,7 @@ fun SearchScreen(
                                 LiquidGlassChip(
                                     text = stringResource(labelRes),
                                     selected = selectedGenre == param,
-                                    backdrop = pageBackdrop,
+                                    backdrop = null,
                                     onClick = {
                                         selectedGenre = param
                                         executeSearch(1, append = false)
@@ -550,7 +545,7 @@ fun SearchScreen(
                                     LiquidGlassChip(
                                         text = stringResource(labelRes),
                                         selected = selectedSort == param,
-                                        backdrop = pageBackdrop,
+                                        backdrop = null,
                                         onClick = {
                                             selectedSort = param
                                             executeSearch(1, append = false)

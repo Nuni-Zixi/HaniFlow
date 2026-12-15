@@ -60,7 +60,8 @@ class DirectConnectDns(
 ) : Dns {
 
     companion object {
-        // 支持直连 CDN / 内置优选 Host 的 Cloudflare 站点（Hanime1 / JavChu / DaraDara）
+        // 支持直连 CDN / 内置优选 Host 的 Cloudflare 站点（Hanime1 / JavChu / DaraDara 页面域名）
+        // 注意：vdownload.hembed.com 托管在 CDN77（非 Cloudflare），绝不能强制指向 CF 边缘 IP，否则会导致直连/优选模式下一直卡在解码准备中；
         // PornBest 与 HentaiClub（cdn.sshs.rip）不使用 CF 优选 Host，切换后自动停用
         private val CLOUDFLARE_HOST_SUFFIXES = listOf(
             "hanime1.me",
@@ -68,7 +69,6 @@ class DirectConnectDns(
             "hanime1.com",
             "javchu.com",
             "daradara.me",
-            "vdownload.hembed.com",
         )
 
         // 内置 Cloudflare 优选边缘 Anycast IP 池（可直连任意 Cloudflare 站点并保留原始 SNI）
@@ -114,6 +114,8 @@ class DirectConnectDns(
     private val lastRoutes = ConcurrentHashMap<String, ResolvedRouteInfo>()
 
     fun lastRouteForHost(host: String): ResolvedRouteInfo? = lastRoutes[host.trim().lowercase()]
+
+    fun isCloudflareHost(hostname: String): Boolean = isCloudflareTargetHost(hostname.trim().lowercase())
 
     fun clearCache() {
         cache.clear()

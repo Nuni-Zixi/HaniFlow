@@ -23,6 +23,10 @@ import com.haniglass.app.data.PlayerCore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
 
 /**
  * AndroidX Media3 / ExoPlayer 原生低功耗硬解内核：
@@ -46,6 +50,19 @@ class ExoPlayerEngine(
     private var exoPlayer: ExoPlayer? = null
     private var currentSurface: Surface? = null
     private var released = false
+
+    // 专用于连接本地 127.0.0.1 LocalMediaProxy 的零代理纯净客户端，
+    // 防止用户开启外部代理或自定义 DNS 时把环回流误转到远端代理导致无限卡在准备中
+    private val loopbackClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .dns(Dns.SYSTEM)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     private val progressPoller = object : Runnable {
         override fun run() {
@@ -113,7 +130,7 @@ class ExoPlayerEngine(
         }
     }
 
-    private fun ensurePlayer(headers: Map<String, String>): ExoPlayer {
+    private fun ensurePlayer(url: String, headers: Map<String, String>): ExoPlayer {
         exoPlayer?.let {
             it.removeListener(listener)
             it.release()
@@ -129,7 +146,10 @@ class ExoPlayerEngine(
             )
             .build()
 
-        val okHttpFactory = OkHttpDataSource.Factory(network.imageOkHttpClient())
+        val isLoopback = url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")
+        val okHttpFactory = OkHttpDataSource.Factory(
+            if (isLoopback) loopbackClient else network.imageOkHttpClient(),
+        )
             .setUserAgent(headers["User-Agent"] ?: network.browserUserAgent)
             .setDefaultRequestProperties(headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) })
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
@@ -157,7 +177,7 @@ class ExoPlayerEngine(
                 activeHwdec = "Media3 HW",
                 activeShaderCount = 0,
             )
-            val p = ensurePlayer(headers)
+            val p = ensurePlayer(url, headers)
             val item = MediaItem.fromUri(url.toUri())
             p.setMediaItem(item, startPositionMs.coerceAtLeast(0L))
             p.playWhenReady = true

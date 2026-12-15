@@ -108,8 +108,6 @@ import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.coverBlurEffect
 import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -144,7 +142,6 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val cs = MaterialTheme.colorScheme
-    val pageBackdrop = rememberLayerBackdrop()
 
     val activeSite by prefs.activeSite.collectAsState()
     val favorites by prefs.favorites.collectAsState()
@@ -298,9 +295,7 @@ fun LibraryScreen(
             .nestedScroll(scrollConnection),
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(pageBackdrop),
+            modifier = Modifier.fillMaxSize(),
         ) {
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             when (tabIndex) {
@@ -865,7 +860,7 @@ fun LibraryScreen(
             ) {
                 // 左上角「片库」胶囊：点击即可自由收起/弹出下方多行分类按钮（与主页站点切换统一拉丝动效）
                 LiquidGlassCapsule(
-                    backdrop = pageBackdrop,
+                    backdrop = null,
                     elevated = true,
                     refractionHeight = 15.dp,
                     refractionAmount = 24.dp,
@@ -932,7 +927,7 @@ fun LibraryScreen(
                     LiquidGlassIconButton(
                         icon = if (searchExpanded) GlassIcons.Close else GlassIcons.Search,
                         contentDescription = stringResource(R.string.library_search_hint),
-                        backdrop = pageBackdrop,
+                        backdrop = null,
                         size = 44.dp,
                         iconSize = 19.dp,
                         highlighted = searchExpanded || qFilter.isNotEmpty(),
@@ -948,7 +943,7 @@ fun LibraryScreen(
                     LiquidGlassIconButton(
                         icon = GlassIcons.Heart,
                         contentDescription = stringResource(R.string.library_favorites, favorites.size),
-                        backdrop = pageBackdrop,
+                        backdrop = null,
                         size = 44.dp,
                         iconSize = 19.dp,
                         highlighted = tabIndex == LibraryTabs.FAVORITES,
@@ -961,7 +956,7 @@ fun LibraryScreen(
                     LiquidGlassIconButton(
                         icon = GlassIcons.Download,
                         contentDescription = stringResource(R.string.settings_download_manager),
-                        backdrop = pageBackdrop,
+                        backdrop = null,
                         size = 44.dp,
                         iconSize = 19.dp,
                         onClick = onOpenDownloads,
@@ -1116,7 +1111,7 @@ fun LibraryScreen(
                 ) {
                     LiquidGlassCapsule(
                         modifier = Modifier.fillMaxWidth(),
-                        backdrop = pageBackdrop,
+                        backdrop = null,
                         elevated = true,
                     ) {
                         Row(

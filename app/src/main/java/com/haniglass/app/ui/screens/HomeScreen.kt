@@ -93,8 +93,6 @@ import com.haniglass.app.ui.glass.LiquidSprings
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -121,7 +119,6 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val cs = MaterialTheme.colorScheme
-    val pageBackdrop = rememberLayerBackdrop()
 
     val activeSite by prefs.activeSite.collectAsState()
     val storageSettings by prefs.storageSettings.collectAsState()
@@ -158,10 +155,9 @@ fun HomeScreen(
 
     var categoriesExpanded by remember { mutableStateOf(true) }
     val drawerTriggerPx = with(density) { 46.dp.toPx() }
-    val scrollConnection = remember(listState, drawerTriggerPx) {
+    val scrollConnection = remember(listState) {
         object : NestedScrollConnection {
             private var scrollAccum = 0f
-            private var rightSwipeAccum = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val dy = available.y
                 if ((dy < 0f && scrollAccum > 0f) || (dy > 0f && scrollAccum < 0f)) {
@@ -175,27 +171,6 @@ fun HomeScreen(
                 } else if (scrollAccum > 42f) {
                     if (!categoriesExpanded) categoriesExpanded = true
                     scrollAccum = 0f
-                }
-                if (available.x <= 0f) {
-                    rightSwipeAccum = 0f
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                // 主页未被横向轮播消费的右滑手势直接拉出侧边栏
-                if (source == NestedScrollSource.UserInput && available.x > 0f && kotlin.math.abs(available.x) > kotlin.math.abs(available.y)) {
-                    rightSwipeAccum += available.x
-                    if (rightSwipeAccum >= drawerTriggerPx) {
-                        rightSwipeAccum = 0f
-                        onOpenDrawer()
-                    }
-                } else if (available.x < 0f) {
-                    rightSwipeAccum = 0f
                 }
                 return Offset.Zero
             }
@@ -291,9 +266,7 @@ fun HomeScreen(
             .nestedScroll(scrollConnection),
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(pageBackdrop),
+            modifier = Modifier.fillMaxSize(),
         ) {
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             when {
@@ -517,7 +490,7 @@ fun HomeScreen(
                 .padding(top = 8.dp),
         ) {
             HomeFloatingGlassTopBar(
-                backdrop = pageBackdrop,
+                backdrop = null,
                 userProfile = userProfile,
                 blurAvatar = privacySettings.blurAvatar,
                 activeSite = activeSite,
@@ -626,7 +599,7 @@ fun HomeScreen(
 
 @Composable
 private fun HomeFloatingGlassTopBar(
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     userProfile: UserProfile?,
     blurAvatar: Boolean,
     activeSite: SiteSource,
@@ -682,6 +655,8 @@ private fun HomeFloatingGlassTopBar(
                         fontWeight = FontWeight.Bold,
                         color = cs.onSurface,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(5.dp))
                     Icon(
@@ -694,7 +669,7 @@ private fun HomeFloatingGlassTopBar(
                                 rotationZ = lerp(0f, 180f, siteSplitProgressProvider().coerceIn(0f, 1f))
                             },
                     )
-                    if (activeSite.supportsAnime4K && activeAnime4KBadge != "OFF") {
+                    if (activeSite == SiteSource.HANIME1 && activeSite.supportsAnime4K && activeAnime4KBadge != "OFF") {
                         Spacer(Modifier.width(6.dp))
                         Box(
                             modifier = Modifier
@@ -707,6 +682,8 @@ private fun HomeFloatingGlassTopBar(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.primary,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

@@ -216,6 +216,12 @@ fun anime4kPresetLabelRes(presetId: String): Int = when (presetId) {
     else -> R.string.a4k_preset_custom_name
 }
 
+fun preparingLabelRes(core: PlayerCore): Int = when (core) {
+    PlayerCore.MPV -> R.string.player_preparing_mpv
+    PlayerCore.EXOPLAYER -> R.string.player_preparing_exo
+    PlayerCore.SYSTEM -> R.string.player_preparing_sys
+}
+
 fun anime4kPresetDescRes(presetId: String): Int = when (presetId) {
     "off" -> R.string.a4k_preset_off_desc
     "ultralite" -> R.string.a4k_preset_eco_desc
@@ -1062,7 +1068,7 @@ fun VideoScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = stringResource(
-                                        if (playerState.isPreparing) R.string.player_preparing else R.string.player_buffering,
+                                        if (playerState.isPreparing) preparingLabelRes(activeCore) else R.string.player_buffering,
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
@@ -1162,6 +1168,7 @@ fun VideoScreen(
                 ) {
                     PlayerLiquidGlassHud(
                         title = detail?.title ?: launchTarget.localTitle.orEmpty(),
+                        activeCore = activeCore,
                         playerState = playerState,
                         activeQuality = if (isLocalPlayback) "LOCAL" else (selectedStream?.quality ?: "AUTO"),
                         netSpeedText = netSpeedText,
@@ -3438,6 +3445,7 @@ fun VideoScreen(
 @Composable
 private fun PlayerLiquidGlassHud(
     title: String,
+    activeCore: PlayerCore,
     playerState: PlayerState,
     activeQuality: String,
     netSpeedText: String,
@@ -3656,7 +3664,7 @@ private fun PlayerLiquidGlassHud(
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = stringResource(
-                                if (playerState.isPreparing) R.string.player_preparing else R.string.player_buffering,
+                                if (playerState.isPreparing) preparingLabelRes(activeCore) else R.string.player_buffering,
                             ),
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,

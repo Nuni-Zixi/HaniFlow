@@ -419,12 +419,16 @@ class HanimeNetwork(
         val host = runCatching { mediaUrl.toHttpUrl().host }.getOrNull()
             ?: runCatching { currentBaseUrl().toHttpUrl().host }.getOrNull()
             ?: activeSite().displayHost
+        val isCfHost = directDns.isCloudflareHost(host)
         val recorded = directDns.lastRouteForHost(host)
-            ?: directDns.lastRouteForHost(activeSite().displayHost)
+            ?: if (isCfHost) directDns.lastRouteForHost(activeSite().displayHost) else null
         if (recorded != null) return recorded
 
-        if (!activeSite().supportsDirectHost) {
-            return ResolvedRouteInfo(ResolvedRouteKind.DIRECT, "System")
+        if (!activeSite().supportsDirectHost || !isCfHost) {
+            return when (DirectConnectMode.fromId(net.directConnectMode)) {
+                DirectConnectMode.SYSTEM -> ResolvedRouteInfo(ResolvedRouteKind.DIRECT, "System")
+                else -> ResolvedRouteInfo(ResolvedRouteKind.BUILTIN_DOH, "DoH")
+            }
         }
         return when (DirectConnectMode.fromId(net.directConnectMode)) {
             DirectConnectMode.FORCE_HOSTS -> ResolvedRouteInfo(

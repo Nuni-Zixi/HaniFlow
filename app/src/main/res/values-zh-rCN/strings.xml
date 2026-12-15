@@ -89,6 +89,9 @@
 
     <!-- Video & Player -->
     <string name="player_preparing">MPV 硬件解码准备中…</string>
+    <string name="player_preparing_mpv">MPV 硬件解码准备中…</string>
+    <string name="player_preparing_exo">Media3 ExoPlayer 硬件解码准备中…</string>
+    <string name="player_preparing_sys">系统原生解码准备中…</string>
     <string name="player_buffering">缓冲中…</string>
     <string name="player_retry">重试播放</string>
     <string name="player_quality">选择清晰度</string>

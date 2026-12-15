@@ -122,8 +122,6 @@ import com.haniglass.app.ui.glass.seedColorToHsl
 import com.haniglass.app.util.AppLanguage
 import com.haniglass.app.util.LocaleHelper
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -172,7 +170,6 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
-    val pageBackdrop = rememberLayerBackdrop()
 
     val activeSite by prefs.activeSite.collectAsState()
     val glassConfig by prefs.glassConfig.collectAsState()
@@ -260,9 +257,7 @@ fun SettingsScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(pageBackdrop),
+            modifier = Modifier.fillMaxSize(),
         ) {
             MonetGlassCanvas(modifier = Modifier.fillMaxSize())
             LazyColumn(
@@ -2401,7 +2396,7 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             LiquidGlassCapsule(
-                backdrop = pageBackdrop,
+                backdrop = null,
                 elevated = true,
                 refractionHeight = 15.dp,
                 refractionAmount = 24.dp,
@@ -2430,7 +2425,7 @@ fun SettingsScreen(
             }
 
             LiquidGlassCapsule(
-                backdrop = pageBackdrop,
+                backdrop = null,
                 elevated = true,
                 refractionHeight = 14.dp,
                 refractionAmount = 22.dp,
