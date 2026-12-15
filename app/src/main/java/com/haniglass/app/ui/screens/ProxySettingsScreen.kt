@@ -89,6 +89,8 @@ fun ProxySettingsScreen(
     val kernelError by proxyManager.kernelError.collectAsState()
     val isTesting by proxyManager.isTesting.collectAsState()
     val testResult by proxyManager.lastTestResult.collectAsState()
+    val nodeProbeResults by proxyManager.nodeProbeResults.collectAsState()
+    val isTestingAllNodes by proxyManager.isTestingAllNodes.collectAsState()
     val currentCountry by app.network.currentCountry.collectAsState()
 
     var selectedMode by remember(ps.mode) { mutableStateOf(ps.modeEnum) }
@@ -535,12 +537,48 @@ fun ProxySettingsScreen(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.proxy_nodes_section_title, ps.nodes.size),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = cs.onSurface,
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        val testedCount = ps.nodes.count { nodeProbeResults[it.id]?.let { r -> !r.isTesting } == true }
+                                        val okCount = ps.nodes.count { nodeProbeResults[it.id]?.let { r -> !r.isTesting && r.available } == true }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.proxy_nodes_section_title, ps.nodes.size),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = cs.onSurface,
+                                            )
+                                            if (testedCount > 0) {
+                                                Text(
+                                                    text = stringResource(R.string.proxy_nodes_tested_summary, okCount, ps.nodes.size),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (okCount > 0) Color(0xFF16A34A) else cs.error,
+                                                )
+                                            }
+                                        }
+                                        if (ps.nodes.isNotEmpty()) {
+                                            LiquidGlassChip(
+                                                text = stringResource(
+                                                    if (isTestingAllNodes) R.string.proxy_testing_all_btn else R.string.proxy_test_all_btn,
+                                                ),
+                                                selected = isTestingAllNodes,
+                                                leadingIcon = GlassIcons.Refresh,
+                                                backdrop = null,
+                                                compact = true,
+                                                onClick = {
+                                                    if (!isTestingAllNodes) {
+                                                        persistDraftFields()
+                                                        scope.launch {
+                                                            proxyManager.testNodesAvailability(ps.nodes, selectedMode)
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
 
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -669,6 +707,75 @@ fun ProxySettingsScreen(
                                                             overflow = TextOverflow.Ellipsis,
                                                         )
                                                     }
+                                                    Spacer(Modifier.width(6.dp))
+                                                    // 单节点可用性 & 实测延迟标注徽章（点击可单独重新测速该节点）
+                                                    val probe = nodeProbeResults[node.id]
+                                                    val badgeBg = when {
+                                                        probe == null -> cs.surfaceVariant.copy(alpha = 0.65f)
+                                                        probe.isTesting -> cs.primary.copy(alpha = 0.14f)
+                                                        probe.available && probe.latencyMs < 350L -> Color(0xFF16A34A).copy(alpha = 0.16f)
+                                                        probe.available && probe.latencyMs < 900L -> Color(0xFFD97706).copy(alpha = 0.18f)
+                                                        probe.available -> Color(0xFFEA580C).copy(alpha = 0.18f)
+                                                        else -> cs.error.copy(alpha = 0.15f)
+                                                    }
+                                                    val badgeFg = when {
+                                                        probe == null -> cs.onSurfaceVariant
+                                                        probe.isTesting -> cs.primary
+                                                        probe.available && probe.latencyMs < 350L -> Color(0xFF16A34A)
+                                                        probe.available && probe.latencyMs < 900L -> Color(0xFFD97706)
+                                                        probe.available -> Color(0xFFEA580C)
+                                                        else -> cs.error
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .jellyClickable(isGlassExpand = true, clipShape = CircleShape) {
+                                                                if (!isTestingAllNodes) {
+                                                                    persistDraftFields()
+                                                                    scope.launch {
+                                                                        proxyManager.testNodesAvailability(listOf(node), selectedMode)
+                                                                    }
+                                                                }
+                                                            }
+                                                            .clip(CircleShape)
+                                                            .background(badgeBg)
+                                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        if (probe?.isTesting == true) {
+                                                            CircularProgressIndicator(
+                                                                color = cs.primary,
+                                                                strokeWidth = 1.6.dp,
+                                                                modifier = Modifier.size(11.dp),
+                                                            )
+                                                            Text(
+                                                                text = stringResource(R.string.proxy_node_testing_badge),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = badgeFg,
+                                                                maxLines = 1,
+                                                            )
+                                                        } else {
+                                                            val badgeText = when {
+                                                                probe == null -> stringResource(R.string.proxy_node_test_single)
+                                                                probe.available -> stringResource(R.string.proxy_node_ok_fmt, probe.latencyMs)
+                                                                else -> stringResource(R.string.proxy_node_unavailable)
+                                                            }
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(6.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(badgeFg),
+                                                            )
+                                                            Text(
+                                                                text = badgeText,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = badgeFg,
+                                                                maxLines = 1,
+                                                            )
+                                                        }
+                                                    }
+                                                    Spacer(Modifier.width(4.dp))
                                                     LiquidGlassIconButton(
                                                         icon = GlassIcons.Delete,
                                                         contentDescription = stringResource(R.string.action_delete),

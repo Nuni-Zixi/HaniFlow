@@ -662,4 +662,11 @@
     <string name="update_popup_title">New Update Available</string>
     <string name="update_popup_cancel_btn">Cancel Update</string>
     <string name="update_popup_online_btn">Update Online</string>
+    <string name="proxy_nodes_tested_summary">Available: %1$d / %2$d</string>
+    <string name="proxy_test_all_btn">Test All</string>
+    <string name="proxy_testing_all_btn">Testing…</string>
+    <string name="proxy_node_testing_badge">Testing</string>
+    <string name="proxy_node_test_single">Test</string>
+    <string name="proxy_node_ok_fmt">OK · %1$dms</string>
+    <string name="proxy_node_unavailable">Unavailable</string>
 </resources>

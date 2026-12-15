@@ -3,10 +3,15 @@ package com.haniglass.app.data
 import android.content.Context
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.Dns
@@ -26,6 +31,14 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+
+data class NodeProbeResult(
+    val nodeId: String,
+    val available: Boolean,
+    val latencyMs: Long = -1L,
+    val isTesting: Boolean = false,
+    val error: String? = null,
+)
 
 data class ProxyTestResult(
     val success: Boolean,
@@ -76,6 +89,13 @@ class ProxyManager(
     private val _lastTestResult = MutableStateFlow<ProxyTestResult?>(null)
     val lastTestResult: StateFlow<ProxyTestResult?> = _lastTestResult.asStateFlow()
 
+    // 每个节点的可用性与实测延迟（内存态保留，重启软件后自动清空）
+    private val _nodeProbeResults = MutableStateFlow<Map<String, NodeProbeResult>>(emptyMap())
+    val nodeProbeResults: StateFlow<Map<String, NodeProbeResult>> = _nodeProbeResults.asStateFlow()
+
+    private val _isTestingAllNodes = MutableStateFlow(false)
+    val isTestingAllNodes: StateFlow<Boolean> = _isTestingAllNodes.asStateFlow()
+
     private val _proxyRevision = AtomicInteger(0)
     val proxyRevision: Int get() = _proxyRevision.get()
 
@@ -92,7 +112,313 @@ class ProxyManager(
 
     fun clearTestResult() {
         _lastTestResult.value = null
+        _nodeProbeResults.value = emptyMap()
     }
+
+    private fun updateNodeProbe(result: NodeProbeResult) {
+        val next = HashMap(_nodeProbeResults.value)
+        next[result.nodeId] = result
+        _nodeProbeResults.value = next
+    }
+
+    /**
+     * 并发真实测速全部节点可用性（不干扰当前运行中的代理）：
+     * - Mihomo 模式：启动独立临时测速实例（external-controller），调用原生 `/proxies/{tag}/delay` 真实握手探测每个节点；
+     * - Sing-box 模式：启动独立临时多入站测速实例，为每个节点分配独立环回 HTTP 入站并并发请求 HTTP 204 实测真实延迟与可用性；
+     * - 逐节点即时回写 [nodeProbeResults]，全部完成后自动销毁临时测速进程。
+     */
+    suspend fun testNodesAvailability(
+        nodes: List<ProxyNode>,
+        mode: ProxyMode,
+    ) = withContext(Dispatchers.IO) {
+        if (nodes.isEmpty() || !mode.isKernelMode) return@withContext
+        if (_isTestingAllNodes.value) return@withContext
+        _isTestingAllNodes.value = true
+
+        // 标记所有待测节点为测试中
+        val initialMap = HashMap(_nodeProbeResults.value)
+        nodes.forEach { n ->
+            initialMap[n.id] = NodeProbeResult(nodeId = n.id, available = false, isTesting = true)
+        }
+        _nodeProbeResults.value = initialMap
+
+        val dnsServer = prefs.proxySettings.value.dnsServer.ifBlank { "1.1.1.1" }
+        try {
+            when (mode) {
+                ProxyMode.MIHOMO -> probeAllNodesViaMihomo(nodes, dnsServer)
+                ProxyMode.SINGBOX -> probeAllNodesViaSingbox(nodes, dnsServer)
+                else -> Unit
+            }
+        } catch (err: Exception) {
+            val msg = err.message ?: "Probe failed"
+            nodes.forEach { n ->
+                if (_nodeProbeResults.value[n.id]?.isTesting == true) {
+                    updateNodeProbe(NodeProbeResult(nodeId = n.id, available = false, error = msg))
+                }
+            }
+        } finally {
+            _isTestingAllNodes.value = false
+        }
+    }
+
+    private suspend fun probeAllNodesViaMihomo(nodes: List<ProxyNode>, dnsServer: String) {
+        val bin = mihomoBinary()
+        require(bin.exists() && bin.length() > 100_000L) { "libmihomo.so missing" }
+        val workDir = File(context.filesDir, "proxy_probe_mihomo").apply { mkdirs() }
+        val ctrlPort = findFreeLocalPort()
+
+        val tagToNode = LinkedHashMap<String, ProxyNode>()
+        val proxyJsonLines = mutableListOf<String>()
+        nodes.forEachIndexed { idx, node ->
+            val tag = "n_$idx"
+            val obj = runCatching {
+                when {
+                    node.clashJson.isNotBlank() -> JSONObject(node.clashJson)
+                    node.singboxJson.isNotBlank() -> singboxOutboundToClashProxy(JSONObject(node.singboxJson))
+                    else -> buildMihomoProxyObjectFromUri(node)
+                }?.apply { put("name", tag) }
+            }.getOrNull()
+            if (obj != null) {
+                tagToNode[tag] = node
+                proxyJsonLines.add("  - $obj")
+            } else {
+                updateNodeProbe(NodeProbeResult(node.id, available = false, error = "Unsupported protocol"))
+            }
+        }
+        if (proxyJsonLines.isEmpty()) return
+
+        val safeDns = dnsServer.trim().ifBlank { "1.1.1.1" }
+        val yaml = buildString {
+            appendLine("mixed-port: 0")
+            appendLine("allow-lan: false")
+            appendLine("mode: rule")
+            appendLine("log-level: silent")
+            appendLine("ipv6: false")
+            appendLine("external-controller: 127.0.0.1:$ctrlPort")
+            appendLine("dns:")
+            appendLine("  enable: true")
+            appendLine("  enhanced-mode: normal")
+            appendLine("  default-nameserver:")
+            appendLine("    - \"223.5.5.5\"")
+            appendLine("    - \"119.29.29.29\"")
+            appendLine("    - \"1.1.1.1\"")
+            appendLine("  nameserver:")
+            appendLine("    - \"$safeDns\"")
+            appendLine("    - \"1.1.1.1\"")
+            appendLine("proxies:")
+            proxyJsonLines.forEach { appendLine(it) }
+            appendLine("rules:")
+            appendLine("  - MATCH,DIRECT")
+        }
+        val cfgFile = File(workDir, "probe.yaml")
+        cfgFile.writeText(yaml, Charsets.UTF_8)
+
+        val pb = ProcessBuilder(bin.absolutePath, "-d", workDir.absolutePath, "-f", cfgFile.absolutePath)
+            .directory(workDir)
+            .redirectErrorStream(true)
+        pb.environment()["HOME"] = workDir.absolutePath
+        val proc = pb.start()
+        try {
+            var ready = false
+            for (i in 0 until 30) {
+                if (!proc.isAlive) break
+                if (probeLocalPort(ctrlPort)) {
+                    ready = true
+                    break
+                }
+                delay(100L)
+            }
+            require(ready && proc.isAlive) { "Mihomo probe kernel failed to start" }
+
+            val client = OkHttpClient.Builder()
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .build()
+            val sem = Semaphore(6)
+            val testUrl = "http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204"
+            coroutineScope {
+                tagToNode.entries.map { (tag, node) ->
+                    async(Dispatchers.IO) {
+                        sem.withPermit {
+                            val res = runCatching {
+                                val req = Request.Builder()
+                                    .url("http://127.0.0.1:$ctrlPort/proxies/$tag/delay?timeout=6000&url=$testUrl")
+                                    .get()
+                                    .build()
+                                client.newCall(req).execute().use { resp ->
+                                    val body = resp.body?.string().orEmpty()
+                                    val j = runCatching { JSONObject(body) }.getOrNull()
+                                    val d = j?.optLong("delay", -1L) ?: -1L
+                                    if (resp.isSuccessful && d > 0L) {
+                                        NodeProbeResult(node.id, available = true, latencyMs = d)
+                                    } else {
+                                        val msg = j?.optString("message").orEmpty().ifBlank { "Timeout" }
+                                        NodeProbeResult(node.id, available = false, error = msg)
+                                    }
+                                }
+                            }.getOrElse { err ->
+                                NodeProbeResult(node.id, available = false, error = err.message ?: "Timeout")
+                            }
+                            updateNodeProbe(res)
+                        }
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            runCatching { proc.destroy() }
+            runCatching { proc.destroyForcibly() }
+        }
+    }
+
+    private suspend fun probeAllNodesViaSingbox(nodes: List<ProxyNode>, dnsServer: String) {
+        val bin = singboxBinary()
+        require(bin.exists() && bin.length() > 100_000L) { "libsingbox.so missing" }
+        val workDir = File(context.filesDir, "proxy_probe_singbox").apply { mkdirs() }
+
+        val inbounds = JSONArray()
+        val outbounds = JSONArray()
+        val rules = JSONArray()
+        val portToNode = LinkedHashMap<Int, ProxyNode>()
+
+        val validNodes = mutableListOf<Pair<ProxyNode, JSONObject>>()
+        nodes.forEachIndexed { idx, node ->
+            val outObj = runCatching {
+                when {
+                    node.singboxJson.isNotBlank() -> JSONObject(node.singboxJson)
+                    node.clashJson.isNotBlank() -> clashProxyToSingboxOutbound(JSONObject(node.clashJson))
+                    else -> buildSingboxOutboundFromUri(node)
+                }?.apply { put("tag", "node_$idx") }
+            }.getOrNull()
+
+            if (outObj != null) {
+                validNodes.add(node to outObj)
+            } else {
+                updateNodeProbe(NodeProbeResult(node.id, available = false, error = "Unsupported protocol"))
+            }
+        }
+        if (validNodes.isEmpty()) return
+
+        val reservedPorts = allocateUniqueLocalPorts(validNodes.size)
+        validNodes.forEachIndexed { idx, (node, outObj) ->
+            val p = reservedPorts[idx]
+            val outTag = outObj.getString("tag")
+            portToNode[p] = node
+            inbounds.put(
+                JSONObject().apply {
+                    put("type", "http")
+                    put("tag", "in_$idx")
+                    put("listen", "127.0.0.1")
+                    put("listen_port", p)
+                },
+            )
+            outbounds.put(outObj)
+            rules.put(
+                JSONObject().apply {
+                    put("inbound", JSONArray().put("in_$idx"))
+                    put("outbound", outTag)
+                },
+            )
+        }
+        outbounds.put(JSONObject().put("type", "direct").put("tag", "direct"))
+
+        val root = JSONObject().apply {
+            put("log", JSONObject().put("level", "error"))
+            put(
+                "dns",
+                JSONObject().apply {
+                    put(
+                        "servers",
+                        JSONArray()
+                            .put(buildSingboxDnsServerObject("remote-dns", dnsServer))
+                            .put(buildSingboxDnsServerObject("bootstrap-dns", "223.5.5.5")),
+                    )
+                    put("final", "remote-dns")
+                },
+            )
+            put("inbounds", inbounds)
+            put("outbounds", outbounds)
+            put(
+                "route",
+                JSONObject().apply {
+                    put("default_domain_resolver", "bootstrap-dns")
+                    put("rules", rules)
+                    put("final", "direct")
+                },
+            )
+        }
+        val cfgFile = File(workDir, "probe.json")
+        cfgFile.writeText(root.toString(), Charsets.UTF_8)
+
+        val pb = ProcessBuilder(bin.absolutePath, "run", "-c", cfgFile.absolutePath, "-D", workDir.absolutePath)
+            .directory(workDir)
+            .redirectErrorStream(true)
+        pb.environment()["HOME"] = workDir.absolutePath
+        val proc = pb.start()
+        try {
+            val firstPort = portToNode.keys.first()
+            var ready = false
+            for (i in 0 until 32) {
+                if (!proc.isAlive) break
+                if (probeLocalPort(firstPort)) {
+                    ready = true
+                    break
+                }
+                delay(100L)
+            }
+            require(ready && proc.isAlive) { "Sing-box probe kernel failed to start" }
+
+            val sem = Semaphore(6)
+            coroutineScope {
+                portToNode.entries.map { (port, node) ->
+                    async(Dispatchers.IO) {
+                        sem.withPermit {
+                            val res = runCatching {
+                                val cli = OkHttpClient.Builder()
+                                    .dns(Dns.SYSTEM)
+                                    .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
+                                    .connectTimeout(6, TimeUnit.SECONDS)
+                                    .readTimeout(6, TimeUnit.SECONDS)
+                                    .build()
+                                val startNs = System.nanoTime()
+                                val req = Request.Builder()
+                                    .url("http://www.gstatic.com/generate_204")
+                                    .get()
+                                    .build()
+                                cli.newCall(req).execute().use { resp ->
+                                    val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                                    if (resp.code in 200..299) {
+                                        NodeProbeResult(node.id, available = true, latencyMs = ms)
+                                    } else {
+                                        NodeProbeResult(node.id, available = false, error = "HTTP ${resp.code}")
+                                    }
+                                }
+                            }.getOrElse { err ->
+                                NodeProbeResult(node.id, available = false, error = err.message ?: "Timeout")
+                            }
+                            updateNodeProbe(res)
+                        }
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            runCatching { proc.destroy() }
+            runCatching { proc.destroyForcibly() }
+        }
+    }
+
+    private fun allocateUniqueLocalPorts(count: Int): List<Int> {
+        val sockets = mutableListOf<java.net.ServerSocket>()
+        return try {
+            repeat(count) {
+                sockets.add(java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")))
+            }
+            sockets.map { it.localPort }
+        } finally {
+            sockets.forEach { runCatching { it.close() } }
+        }
+    }
+
+    private fun findFreeLocalPort(): Int = allocateUniqueLocalPorts(1).first()
 
     fun activeProxySpec(): Pair<Proxy, Pair<String, String>?>? {
         val ps = prefs.proxySettings.value

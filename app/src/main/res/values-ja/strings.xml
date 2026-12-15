@@ -661,4 +661,11 @@
     <string name="update_popup_title">新しいアップデートがあります</string>
     <string name="update_popup_cancel_btn">キャンセル</string>
     <string name="update_popup_online_btn">オンライン更新</string>
+    <string name="proxy_nodes_tested_summary">利用可能：%1$d / %2$d</string>
+    <string name="proxy_test_all_btn">全ノード測定</string>
+    <string name="proxy_testing_all_btn">測定中…</string>
+    <string name="proxy_node_testing_badge">測定中</string>
+    <string name="proxy_node_test_single">測定</string>
+    <string name="proxy_node_ok_fmt">利用可 · %1$dms</string>
+    <string name="proxy_node_unavailable">利用不可</string>
 </resources>
