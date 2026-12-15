@@ -90,6 +90,7 @@ import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.LoginActivity
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
@@ -100,7 +101,9 @@ import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LiquidSprings
+import com.haniglass.app.ui.glass.LocalBlurCovers
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.coverBlurEffect
 import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -353,12 +356,16 @@ fun LibraryScreen(
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .background(cs.surfaceVariant),
                                         ) {
+                                            val blurCovers = LocalBlurCovers.current
                                             AsyncImage(
                                                 model = entry.coverUrl,
                                                 contentDescription = entry.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .coverBlurEffect(blurCovers),
                                             )
+                                            CoverBlurOverlay(enabled = blurCovers)
                                             LinearProgressIndicator(
                                                 progress = { progress },
                                                 color = cs.primary,
@@ -518,12 +525,16 @@ fun LibraryScreen(
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .background(cs.surfaceVariant),
                                         ) {
+                                            val blurCovers = LocalBlurCovers.current
                                             AsyncImage(
                                                 model = rec.coverUrl,
                                                 contentDescription = rec.title,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .coverBlurEffect(blurCovers),
                                             )
+                                            CoverBlurOverlay(enabled = blurCovers)
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
@@ -789,15 +800,24 @@ fun LibraryScreen(
                                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        AsyncImage(
-                                            model = pl.coverUrl,
-                                            contentDescription = pl.title,
-                                            contentScale = ContentScale.Crop,
+                                        Box(
                                             modifier = Modifier
                                                 .width(108.dp)
                                                 .aspectRatio(16f / 10f)
-                                                .clip(RoundedCornerShape(14.dp)),
-                                        )
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(cs.surfaceVariant),
+                                        ) {
+                                            val blurCovers = LocalBlurCovers.current
+                                            AsyncImage(
+                                                model = pl.coverUrl,
+                                                contentDescription = pl.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .coverBlurEffect(blurCovers),
+                                            )
+                                            CoverBlurOverlay(enabled = blurCovers)
+                                        }
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(pl.title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)

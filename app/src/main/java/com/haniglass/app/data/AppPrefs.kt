@@ -34,6 +34,8 @@ object HanimeMirrors {
 data class PrivacySettings(
     val hideUserId: Boolean = false,
     val blurAvatar: Boolean = false,
+    val blurCovers: Boolean = true,
+    val hideCoverBlurNotice: Boolean = false,
 )
 
 enum class PlayerCore(
@@ -665,6 +667,8 @@ class AppPrefs(context: Context) {
     private fun loadPrivacySettings(): PrivacySettings = PrivacySettings(
         hideUserId = sp.getBoolean("privacy_hide_uid", false),
         blurAvatar = sp.getBoolean("privacy_blur_avatar", false),
+        blurCovers = sp.getBoolean("privacy_blur_covers", true),
+        hideCoverBlurNotice = sp.getBoolean("privacy_hide_cover_blur_notice", false),
     )
 
     fun updatePrivacySettings(transform: (PrivacySettings) -> PrivacySettings) {
@@ -673,6 +677,8 @@ class AppPrefs(context: Context) {
         sp.edit()
             .putBoolean("privacy_hide_uid", next.hideUserId)
             .putBoolean("privacy_blur_avatar", next.blurAvatar)
+            .putBoolean("privacy_blur_covers", next.blurCovers)
+            .putBoolean("privacy_hide_cover_blur_notice", next.hideCoverBlurNotice)
             .apply()
     }
 

@@ -35,10 +35,13 @@ import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.HomeBanner
 import com.haniglass.app.data.VideoItem
+import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
 import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.LocalBlurCovers
+import com.haniglass.app.ui.glass.coverBlurEffect
 
 @Composable
 fun HeroGlassBanner(
@@ -58,12 +61,16 @@ fun HeroGlassBanner(
         onClick = onClick,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val blurCovers = LocalBlurCovers.current
             AsyncImage(
                 model = banner.picUrl,
                 contentDescription = banner.title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .coverBlurEffect(blurCovers),
             )
+            CoverBlurOverlay(enabled = blurCovers)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -161,12 +168,16 @@ fun GlassVideoCard(
                     .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                     .background(cs.surfaceVariant),
             ) {
+                val blurCovers = LocalBlurCovers.current
                 AsyncImage(
                     model = item.coverUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .coverBlurEffect(blurCovers),
                 )
+                CoverBlurOverlay(enabled = blurCovers)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

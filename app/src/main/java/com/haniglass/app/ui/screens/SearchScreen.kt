@@ -86,13 +86,16 @@ import com.haniglass.app.data.VideoItem
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidSprings
+import com.haniglass.app.ui.glass.LocalBlurCovers
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.coverBlurEffect
 import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -631,16 +634,24 @@ fun SearchScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        AsyncImage(
-                                            model = item.coverUrl,
-                                            contentDescription = item.title,
-                                            contentScale = ContentScale.Crop,
+                                        Box(
                                             modifier = Modifier
                                                 .width(68.dp)
                                                 .aspectRatio(16f / 10f)
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(cs.surfaceVariant),
-                                        )
+                                        ) {
+                                            val blurCovers = LocalBlurCovers.current
+                                            AsyncImage(
+                                                model = item.coverUrl,
+                                                contentDescription = item.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .coverBlurEffect(blurCovers),
+                                            )
+                                            CoverBlurOverlay(enabled = blurCovers)
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = item.title,

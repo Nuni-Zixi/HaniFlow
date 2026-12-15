@@ -50,6 +50,7 @@ import com.haniglass.app.R
 import com.haniglass.app.data.DownloadRecord
 import com.haniglass.app.data.DownloadStatus
 import com.haniglass.app.data.VideoDownloader
+import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassCard
@@ -58,7 +59,9 @@ import com.haniglass.app.ui.glass.LiquidGlassDialog
 import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.LocalBlurCovers
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.coverBlurEffect
 import com.haniglass.app.ui.glass.jellyClickable
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -208,12 +211,16 @@ fun DownloadsScreen(
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(cs.surfaceVariant),
                                 ) {
+                                    val blurCovers = LocalBlurCovers.current
                                     AsyncImage(
                                         model = rec.coverUrl,
                                         contentDescription = rec.title,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .coverBlurEffect(blurCovers),
                                     )
+                                    CoverBlurOverlay(enabled = blurCovers)
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)

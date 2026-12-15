@@ -674,4 +674,10 @@
     <string name="proxy_switched_on_toast">已開啟代理：%1$s</string>
     <string name="proxy_switched_off_toast">已關閉代理（直連）</string>
     <string name="proxy_node_applied_off_toast">已套用節點：%1$s（代理未開啟，點擊頂部開關啟用）</string>
+    <string name="cover_blur_notice_title">全域封面隱私遮罩</string>
+    <string name="cover_blur_notice_body">為了防止社死，預設啟用全域封面遮罩模糊，快速且多次點擊底欄的主頁按鍵可關閉全域封面遮罩模糊，長按主頁按鍵5秒開啟</string>
+    <string name="cover_blur_notice_dont_show">不再顯示該提醒</string>
+    <string name="cover_blur_notice_confirm">確定</string>
+    <string name="cover_blur_disabled_toast">已關閉全域封面模糊遮罩</string>
+    <string name="cover_blur_enabled_toast">已開啟全域封面模糊遮罩</string>
 </resources>

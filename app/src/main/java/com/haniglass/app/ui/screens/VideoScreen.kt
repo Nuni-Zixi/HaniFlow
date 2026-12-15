@@ -134,6 +134,7 @@ import com.haniglass.app.player.VideoPlayerEngine
 import com.haniglass.app.ui.components.GlassErrorPanel
 import com.haniglass.app.ui.components.GlassLoadingBox
 import com.haniglass.app.ui.components.GlassVideoCard
+import com.haniglass.app.ui.glass.CoverBlurOverlay
 import com.haniglass.app.ui.glass.CrispUserAvatar
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
@@ -144,8 +145,10 @@ import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LiquidSprings
+import com.haniglass.app.ui.glass.LocalBlurCovers
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
+import com.haniglass.app.ui.glass.coverBlurEffect
 import com.haniglass.app.ui.glass.jellyClickable
 import com.haniglass.app.ui.glass.rememberJellyPulseScale
 import kotlinx.coroutines.Dispatchers
@@ -908,12 +911,18 @@ fun VideoScreen(
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    AsyncImage(
-                        model = coverUrl,
-                        contentDescription = detail?.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    val blurCovers = LocalBlurCovers.current
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(
+                            model = coverUrl,
+                            contentDescription = detail?.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .coverBlurEffect(blurCovers),
+                        )
+                        CoverBlurOverlay(enabled = blurCovers)
+                    }
                 }
 
                 // 长按加速悬浮胶囊（统一通透玻璃）

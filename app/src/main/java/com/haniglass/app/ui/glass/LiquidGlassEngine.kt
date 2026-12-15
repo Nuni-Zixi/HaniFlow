@@ -33,8 +33,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -785,6 +787,61 @@ fun LiquidGlassSectionHeader(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 全局封面模糊遮罩状态（默认开启，防止社死）：
+ * 由 MainActivity 通过 CompositionLocalProvider 注入，所有页面封面实时响应开关切换。
+ */
+val LocalBlurCovers = staticCompositionLocalOf { true }
+
+/**
+ * 封面隐私高斯模糊修饰符：
+ * - Android 12+ (API 31+): 使用原生硬件 24.dp 高斯模糊（Rectangle 裁剪避免边界漏白）。
+ * - Android 8~11: 交由上层 [CoverBlurOverlay] 提供高不透明度磨砂遮罩。
+ */
+fun Modifier.coverBlurEffect(
+    enabled: Boolean,
+    radius: Dp = 24.dp,
+): Modifier = if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    this.blur(radius = radius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+} else {
+    this
+}
+
+/**
+ * 封面隐私遮罩层（叠在封面 AsyncImage 之上、角标与标题之下）。
+ */
+@Composable
+fun CoverBlurOverlay(
+    modifier: Modifier = Modifier,
+    enabled: Boolean = LocalBlurCovers.current,
+    showWatermarkIcon: Boolean = false,
+) {
+    if (!enabled) return
+    val isDark = LocalIsDarkTheme.current
+    val cs = MaterialTheme.colorScheme
+    val isNativeBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val scrimColor = if (isNativeBlurSupported) {
+        if (isDark) Color(0xFF0E1117).copy(alpha = 0.24f) else Color(0xFFF4F6FA).copy(alpha = 0.20f)
+    } else {
+        if (isDark) Color(0xEC141820) else Color(0xECE9EEF6)
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(scrimColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!isNativeBlurSupported || showWatermarkIcon) {
+            Icon(
+                imageVector = GlassIcons.EyeOff,
+                contentDescription = null,
+                tint = if (isDark) Color.White.copy(alpha = 0.36f) else cs.onSurface.copy(alpha = 0.30f),
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }

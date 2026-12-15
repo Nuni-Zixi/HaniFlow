@@ -29,6 +29,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -68,12 +70,14 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,10 +91,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -120,6 +127,7 @@ import com.haniglass.app.ui.glass.LiquidGlassDialogButton
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSurface
 import com.haniglass.app.ui.glass.LiquidSprings
+import com.haniglass.app.ui.glass.LocalBlurCovers
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.ThemeMode
@@ -201,6 +209,7 @@ class MainActivity : ComponentActivity() {
             }
 
             HaniGlassTheme(config = glassConfig) {
+                CompositionLocalProvider(LocalBlurCovers provides privacySettings.blurCovers) {
                 val isDark = LocalIsDarkTheme.current
                 val scope = rememberCoroutineScope()
                 val context = LocalContext.current
@@ -230,6 +239,10 @@ class MainActivity : ComponentActivity() {
                 var activeProxySettings by remember { mutableStateOf(false) }
                 var activePreviewsPage by remember { mutableStateOf(false) }
                 var startupUpdateInfo by remember { mutableStateOf<UpdateCheckInfo?>(null) }
+                var showCoverBlurNotice by remember {
+                    mutableStateOf(!app.prefs.privacySettings.value.hideCoverBlurNotice)
+                }
+                var dontShowCoverBlurNotice by remember { mutableStateOf(false) }
                 val updateState by app.updateManager.state.collectAsState()
 
                 // 每次冷启动自动检测在线更新（可在设置 -> 在线更新中手动关闭）
@@ -318,7 +331,9 @@ class MainActivity : ComponentActivity() {
                 fun navigateToTab(tab: MainTab) {
                     scope.launch {
                         if (drawerState.isOpen) drawerState.close()
-                        pagerState.animateScrollToPage(tab.ordinal)
+                        if (pagerState.currentPage != tab.ordinal) {
+                            pagerState.animateScrollToPage(tab.ordinal)
+                        }
                     }
                 }
 
@@ -554,6 +569,22 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     },
+                                    onHomeRapidMultiTap = {
+                                        app.prefs.updatePrivacySettings { it.copy(blurCovers = false) }
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.cover_blur_disabled_toast),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    onHomeLongPress5s = {
+                                        app.prefs.updatePrivacySettings { it.copy(blurCovers = true) }
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.cover_blur_enabled_toast),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
                                         .navigationBarsPadding()
@@ -765,9 +796,106 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        // 每次进入软件的全局封面模糊防社死提醒弹窗（支持勾选不再显示该提醒）
+                        if (showCoverBlurNotice) {
+                            val csNotice = MaterialTheme.colorScheme
+                            val dismissNotice = {
+                                if (dontShowCoverBlurNotice) {
+                                    app.prefs.updatePrivacySettings { it.copy(hideCoverBlurNotice = true) }
+                                }
+                                showCoverBlurNotice = false
+                            }
+                            LiquidGlassDialog(
+                                onDismissRequest = dismissNotice,
+                                title = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = GlassIcons.EyeOff,
+                                            contentDescription = null,
+                                            tint = csNotice.primary,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.cover_blur_notice_title),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = csNotice.onSurface,
+                                        )
+                                    }
+                                },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.cover_blur_notice_body),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = csNotice.onSurface,
+                                        )
+                                        val checkRowShape = RoundedCornerShape(12.dp)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .jellyClickable(
+                                                    isGlassExpand = false,
+                                                    clipShape = checkRowShape,
+                                                ) {
+                                                    dontShowCoverBlurNotice = !dontShowCoverBlurNotice
+                                                }
+                                                .clip(checkRowShape)
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(
+                                                        if (dontShowCoverBlurNotice) csNotice.primary else Color.Transparent,
+                                                    )
+                                                    .border(
+                                                        width = 1.5.dp,
+                                                        color = if (dontShowCoverBlurNotice) {
+                                                            csNotice.primary
+                                                        } else {
+                                                            csNotice.onSurfaceVariant.copy(alpha = 0.65f)
+                                                        },
+                                                        shape = RoundedCornerShape(6.dp),
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (dontShowCoverBlurNotice) {
+                                                    Icon(
+                                                        imageVector = GlassIcons.Check,
+                                                        contentDescription = null,
+                                                        tint = csNotice.onPrimary,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = stringResource(R.string.cover_blur_notice_dont_show),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = csNotice.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    LiquidGlassDialogButton(
+                                        text = stringResource(R.string.cover_blur_notice_confirm),
+                                        primary = true,
+                                        onClick = dismissNotice,
+                                    )
+                                },
+                            )
+                        }
+
                         // 启动自动检测发现新版本：液态玻璃更新弹窗（支持取消更新或一键在线下载安装）
                         val popupInfo = startupUpdateInfo
-                        if (popupInfo != null) {
+                        if (popupInfo != null && !showCoverBlurNotice) {
                             val csDialog = MaterialTheme.colorScheme
                             LiquidGlassDialog(
                                 onDismissRequest = {
@@ -900,6 +1028,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -1280,12 +1409,19 @@ private fun FloatingLiquidGlassNavBar(
     pagerState: PagerState,
     onSelectTab: (MainTab) -> Unit,
     onDragPreviewTab: (MainTab) -> Unit = onSelectTab,
+    onHomeRapidMultiTap: () -> Unit = {},
+    onHomeLongPress5s: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+
+    var homeRapidTapCount by remember { mutableIntStateOf(0) }
+    var lastHomeTapMs by remember { mutableLongStateOf(0L) }
+    var homeLongPressConsumed by remember { mutableStateOf(false) }
 
     val tabs = MainTab.entries
     val tabCount = tabs.size
@@ -1478,15 +1614,77 @@ private fun FloatingLiquidGlassNavBar(
             tabs.forEachIndexed { idx, tab ->
                 val selected = idx == activeTabIndex
                 val pulse = rememberJellyPulseScale(if (selected) activeTabIndex else -1)
+                val homeHoldModifier = if (tab == MainTab.HOME) {
+                    Modifier.pointerInput(Unit) {
+                        val slop = viewConfiguration.touchSlop * 2f
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
+                            homeLongPressConsumed = false
+                            var triggered = false
+                            val holdJob = scope.launch {
+                                kotlinx.coroutines.delay(5000L)
+                                triggered = true
+                                homeLongPressConsumed = true
+                                homeRapidTapCount = 0
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                triggerNavBarJelly(directionSign = 0f, strong = true)
+                                onHomeLongPress5s()
+                            }
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null || !change.pressed) {
+                                        break
+                                    }
+                                    if ((change.position - down.position).getDistance() > slop) {
+                                        break
+                                    }
+                                }
+                            } finally {
+                                holdJob.cancel()
+                                if (triggered) {
+                                    scope.launch {
+                                        kotlinx.coroutines.delay(200L)
+                                        homeLongPressConsumed = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
+                        .then(homeHoldModifier)
                         .jellyClickable(
                             isGlassExpand = true,
                             clipShape = CircleShape,
                         ) {
+                            if (tab == MainTab.HOME) {
+                                if (homeLongPressConsumed) return@jellyClickable
+                                val now = System.currentTimeMillis()
+                                if (now - lastHomeTapMs <= 500L) {
+                                    homeRapidTapCount++
+                                } else {
+                                    homeRapidTapCount = 1
+                                }
+                                lastHomeTapMs = now
+                                if (homeRapidTapCount >= 5) {
+                                    homeRapidTapCount = 0
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onHomeRapidMultiTap()
+                                }
+                            } else {
+                                homeRapidTapCount = 0
+                            }
                             val dir = (idx - activeTabIndex).toFloat().sign
                             triggerNavBarJelly(directionSign = dir, strong = true)
                             onSelectTab(tab)
