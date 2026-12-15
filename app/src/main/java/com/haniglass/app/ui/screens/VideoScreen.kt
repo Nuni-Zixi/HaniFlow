@@ -1037,20 +1037,7 @@ fun VideoScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     val blurCovers = LocalBlurCovers.current
-                    if (isInPipMode) {
-        // 画中画小窗模式：纯净全窗仅渲染视频画面，复用同一底层 SurfaceView 零卡顿无缝衔接
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            movableVideoSurface()
-        }
-        return
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         CoverAsyncImage(
                             model = coverUrl,
                             contentDescription = detail?.title,
