@@ -2,10 +2,11 @@
 
 # HaniFlow
 
-**ネイティブ Android リキッドグラス・メディアクライアント**  
-リアル光学屈折 · Anime4K v4.0.1 リアルタイム超解像 · マルチコア再生 · Mihomo / Sing-box プロキシコア内蔵
+**HaniFlow は非公式のサードパーティ Hanime1.me クライアントであり、マルチサイト対応とノード／サブスクリプションによるプロキシ再生を統合しています。**
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語**
+マルチサイト独立対応 · 漫画リーダー · 内蔵 Mihomo / Sing-box プロキシ · マルチコア超解像再生 · 直リンク MP4 & HLS スニッフィング
+
+[简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · **日本語**
 
 [![Build HaniFlow APK](https://github.com/Nuni-Zixi/HaniFlow/actions/workflows/build.yml/badge.svg)](https://github.com/Nuni-Zixi/HaniFlow/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
@@ -17,42 +18,42 @@
 
 ## ✨ 主な機能
 
-### 1. 無色透明リキッドグラス UI & 120Hz スムーズアニメーション
-- **Kyant0/AndroidLiquidGlass** によるリアルな光学屈折・スペキュラハイライト・インナーシャドウを採用。濁りのない透明ガラス表現を実現。
-- **Material You（モネ動的配色）** とカスタムカラーパネル、ライト / ダーク / システム連動テーマ、**日本語 / English / 简体中文 / 繁體中文** の 4 言語を標準搭載。
-- `120Hz / 144Hz` 高リフレッシュレート対応のゼリー弾性フィードバック、ドラッグ切替対応のフローティングナビバー、スクロール連動ヘッダーを搭載。
+### 1. 🌐 マルチサイト独立対応 & 漫画・ギャラリーリーダー
+- **5 サイト完全分離設計**：**Hanime1**・**JavChu**・**PornBest**・**HentaiClub**・**DaraDara** に独立対応。サイトごとにログイン状態、Cookie、クラウドお気に入り／高評価／フォロー／プレイリスト、視聴履歴、超解像設定、ダウンロード保存先を完全に分離。
+- **サイト別ブラウジング体験**：**Hanime1 新作予告タイムライン**（年・月・日別一覧から直接再生）、**JavChu デイリーピックアップカルーセル**、サムネイル付きリアルタイム検索サジェストを搭載。
+- **専用漫画・ギャラリーリーダー**：縦スクロール（Webtoon）、左めくり、切替可能な右めくり（日本式漫画）モードに対応。ピンチズーム、単一画像保存、全ページ **PDF / ZIP** エクスポート、公式リンクおよび全画像直リンクの一括コピー・外部ダウンローダー連携に対応。
 
-### 2. マルチコアプレイヤー & Anime4K v4.0.1 リアルタイム超解像
-- **3 種類の再生コア切替**：`libmpv`（標準・GLSL シェーダー＆フレーム補間対応）、`Media3 / ExoPlayer`、システム `MediaPlayer`。再生エラー時は**その動画のみ一時的に別コアへ切替**でき、設定の標準コアは変更しません。
-- **Anime4K v4.0.1 シェーダー注入**：アンチエイリアス最適化済み 7 プリセットと外部 `.glsl` チェーン読み込みに対応し、再生中のリアルタイム切替も快適。
-- **フレーム補間・同期**：プレイヤー上部から原画 / 画面同期 / スムーズ補間 / スプライン補間を即時切替。
-- **充実の再生コントロール**：誤操作防止の中央 2/3 輝度・音量ジェスチャー、ピンチズーム、リアルタイム `↑/↓` 通信速度表示、UI なし純粋フレームスクリーンショット、パンチホール回避の右側配置ボタン、**タブレット横画面 2 ペイン分割表示**に対応。
+### 2. 🛡️ マルチモードプロキシ & ノード／サブスクリプションコア
+- **5 種類のプロキシモード**：公式 ARM64 ネイティブ **Mihomo (Clash.Meta v1.19)** および **Sing-box (v1.14.9)** コアを内蔵し、**直接接続 / HTTP / SOCKS5** にも対応。Root や Android VPN 権限不要で、Web・サムネイル・ダウンロード・全再生コアの通信を完結。
+- **幅広いプロトコル・サブスクリプション互換**：Clash YAML、Sing-box JSON、Base64 リモートサブスクリプション、単体 URI、カスタム設定に対応し、**AnyTLS / Hysteria2 / VLESS (TLS & Reality) / VMess / Trojan / Shadowsocks / TUIC** を両コア間で相互利用可能。
+- **全ノード並列疎通テスト & 常駐ステータスカード**：全ノードの稼働状況・実測レイテンシを並列計測。ワンクリック疎通テスト（自動有効化せず計測のみ）に加え、上部常駐カードで現在ノード・国地域・IP:ポート・DNS・**IP 種別（住宅用 / ブロードキャスト IP）**を表示し、独立 ON/OFF スイッチと**ワンタップマスク**を搭載。
+- **再生画面の一時プロキシ切替**：再生画面内から現在視聴中の動画のみ一時的にプロキシ ON/OFF やノード変更が可能。再生画面を閉じると自動で全体設定に復元。
 
-### 3. マルチサイト対応 & 専用コミックリーダー
-- **Hanime1**・**JavChu**・**PornBest**・**HentaiClub**・**DaraDara** の 5 サイトに対応。ログインセッション、クラウドリスト、お気に入り、履歴、保存先フォルダをサイトごとに完全分離管理。
-- 縦スクロール・左開き・切替可能な右開き（日本の漫画向け）対応の**コミック / ギャラリーリーダー**と、単一画像保存・一括 **PDF / ZIP** エクスポート機能を搭載。
+### 3. 🎬 マルチコアプレーヤー & Anime4K リアルタイム超解像
+- **3 種類の再生コア**：**libmpv**（Anime4K GLSL 超解像・フレーム補間・バンディング低減対応）、**ExoPlayer (Media3)**（省電力ハードウェアデコード高速起動）、**Android 標準プレーヤー**を自由に切替可能。再生画面からの一時切替は現在の再生位置を維持し、終了時に既定コアへ自動復元。
+- **Anime4K v4.0.1 シェーダー注入 & フレーム同期**：ジャギーを抑えた精選プリセットおよびカスタム `.glsl` チェーンの即時切替、フレーム同期・補間調整、`90Hz / 120Hz / 144Hz` 高リフレッシュレート固定に対応。
+- **無色リキッドグラス UI & プライバシー保護**：
+  - **Kyant0/AndroidLiquidGlass** によるリアルな光学屈折ガラス UI、Material You Monet 動的配色・カスタムパレット、ライト／ダーク切替、4 言語 UI に対応。
+  - **全体カバーぼかしマスク（既定有効）**：キャッシュ型ぼかし変換によりフレーム低下ゼロでサムネイルを保護。下部バーの「ホーム」ボタン**連続タップで解除／長押しで再有効化**でき、サイドバーの小カードから回数・秒数を自由にカスタマイズ可能。
+  - **快適な操作性**：再生画面の操作ボタン一括折りたたみ、ジェスチャー設定パネル、リアルタイム `↑/↓` 通信速度表示、UI なしの純粋スクリーンショット、パンチホール回避配置、**タブレット横画面 2 ペイン表示**に対応。
 
-### 4. Mihomo / Sing-box 原生プロキシコア内蔵 & 直接接続最適化
-- 公式 ARM64 版 **Mihomo (Clash.Meta)** と **Sing-box** コアをアプリ内に内蔵し、**HTTP / SOCKS5** プロキシにも対応。VPN 権限や Root 不要でアプリ内の全通信・画像・ダウンロード・動画再生をプロキシ経由で実行可能。
-- `vless://`、`vmess://`、`trojan://`、`ss://`、`hysteria2://`、`tuic://`、`socks5://`、`http://` リンク、サブスクリプション URL、カスタム YAML/JSON をインポート可能。
-- **ワンタップ接続テスト**：実測レイテンシ、出口 IP、国・地域、DNS、**IP 種別（家庭用回線 IP / データセンター・ブロードキャスト IP）** を表示。上部ステータスカードには**一括マスク**ボタンを搭載し、テスト結果はアプリ再起動時に自動クリアされます。
-
-### 5. 高機能ダウンローダー & アプリ内オンラインアップデート
-- 直リンク **MP4** および **HLS（`.m3u8` + AES-128 復号）** に対応。プログレスバー下に `ダウンロード済み / 合計サイズ · 速度` をリアルタイム表示し、リンクコピーや画質ボタン長押しによる直リンクコピーにも対応。
-- **オンラインアップデート**：**安定版（GitHub Releases）** と **CI ベータ版（非 Debug ビルド）** を選択可能。起動時自動チェック＆ポップアップ通知（設定からオン/オフ可能）と固定署名により、毎回スムーズに上書き更新できます。
-
----
-
-## 📦 ダウンロード
-
-- **安定版**：[GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
-- **CI ベータ版（非 Debug）**：[ci-latest プレリリース](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) / [GitHub Actions](https://github.com/Nuni-Zixi/HaniFlow/actions)
-
-> 対応環境：Android 8.0 以上（`arm64-v8a`）
+### 4. ⬇️ 直リンク MP4・スニッフィング HLS・外部ダウンローダー連携
+- **多彩なダウンロード機能**：**直リンク MP4** および **スニッフィング HLS（`.m3u8` + AES-128 自動復号）** の再生・高速ダウンロードに対応。進捗バー下部に `取得済み / 総サイズ · 速度` をリアルタイム表示し、サイト別保存先指定、一括選択削除（ローカルファイル同時削除対応）、内蔵／外部プレーヤー起動に対応。
+- **公式リンク & 直リンク共有**：動画・漫画画面の共有ダイアログから**公式ページ URL** と**画質別メディア直リンク**をコピー・共有できるほか、**ADM / 1DM / IDM+ / ブラウザ** などの外部ダウンローダーへ直接渡してダウンロード可能。
+- **直接接続最適化 & アプリ内オンライン更新**：内蔵暗号化 DoH・Cloudflare 優先ホスト・予備メディア CDN に対応（再生画面で動画ごとの一時切替可）。**CI テスト版（既定）** と **安定版** の更新チェックに対応し、新バージョン検出時にダウンロードカードが分割展開され、同一の正式署名でスムーズに上書き更新可能。
 
 ---
 
-## 🛠️ ビルド方法
+## 📦 ダウンロード & インストール
+
+- **CI テスト版（既定・最新非 Debug 正式署名 APK）**：[ci-latest プレリリース](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) または [GitHub Actions](https://github.com/Nuni-Zixi/HaniFlow/actions)
+- **安定版リリース**：[GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
+
+> 対応環境：Android 8.0 以上（`arm64-v8a`）。
+
+---
+
+## 🛠️ ソースからビルド
 
 ```bash
 git clone https://github.com/Nuni-Zixi/HaniFlow.git
@@ -62,16 +63,16 @@ cd HaniFlow
 
 ---
 
-## 🙏 クレジット
+## 🙏 謝辞
 
-- [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
-- [bloc97/Anime4K](https://github.com/bloc97/Anime4K)
-- [mpv-android](https://github.com/mpv-android/mpv-android) / [libmpv](https://mpv.io/)
-- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) & [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
-- [misaka10032w/Han1meViewer](https://github.com/misaka10032w/Han1meViewer)
+- [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) — 光学リキッドグラスエンジン
+- [bloc97/Anime4K](https://github.com/bloc97/Anime4K) — リアルタイムアニメ超解像 GLSL シェーダー
+- [mpv-android](https://github.com/mpv-android/mpv-android) / [libmpv](https://mpv.io/) — コア動画レンダリングエンジン
+- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) & [SagerNet/sing-box](https://github.com/SagerNet/sing-box) — 内蔵ネイティブプロキシコア
+- [misaka10032w/Han1meViewer](https://github.com/misaka10032w/Han1meViewer) — オープンソースコミュニティ参考
 
 ---
 
-## ⚖️ 免責事項・ライセンス
+## ⚖️ 免責事項 & ライセンス
 
-HaniFlow は **Apache License 2.0** のもとで公開される独立したサードパーティ製オープンソースクライアントであり、**いかなる外部コンテンツサイトとも公式な関係・提携はありません**。すべてのコンテンツは利用者の端末から公開ウェブページへ直接アクセスして取得されます。各地域の法令および各サイトの利用規約を遵守してご利用ください。
+HaniFlow は **Apache License 2.0** に基づき公開されている独立した非公式サードパーティ製オープンソースクライアントであり、**Hanime1.me およびその他すべての外部コンテンツサイトと公式な関係・提携はありません**。すべてのデータは利用者端末から公開 Web ページへ直接アクセスして取得されます。各地域の法令および対象サイトの利用規約を遵守してご利用ください。

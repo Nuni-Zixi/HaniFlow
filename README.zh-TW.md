@@ -2,10 +2,11 @@
 
 # HaniFlow
 
-**原生 Android 液態玻璃多媒體用戶端**  
-真實光學折射 · Anime4K v4.0.1 即時超分 · 多核心播放器 · 內建 Mihomo / Sing-box 代理核心
+**HaniFlow 是一個非官方第三方 Hanime1.me 客戶端，本客戶端結合多站點以及支援節點/訂閱代理播放。**
 
-[English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md)
+多站點獨立適配 · 漫畫閱讀器 · 內建 Mihomo / Sing-box 代理核心 · 多核心超分播放 · 直連 MP4 與嗅探 HLS
+
+[简体中文](README.md) · [English](README.en.md) · **繁體中文** · [日本語](README.ja.md)
 
 [![Build HaniFlow APK](https://github.com/Nuni-Zixi/HaniFlow/actions/workflows/build.yml/badge.svg)](https://github.com/Nuni-Zixi/HaniFlow/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
@@ -15,41 +16,40 @@
 
 ---
 
-## ✨ 核心特色
+## ✨ 核心特性
 
-### 1. 純淨無色真液態玻璃 & 120Hz 滿幀動效
-- 採用 **Kyant0/AndroidLiquidGlass** 實現真實光學折射、鏡面高光描邊與內陰影，呈現純淨無色晶透玻璃質感。
-- 支援 **莫內動態取色（Material You）** 與自訂色票面板、淺色 / 深色 / 跟隨系統主題，完整內建 **繁體中文 / 简体中文 / English / 日本語** 四國語言。
-- 全局高刷（`120Hz / 144Hz`）果凍彈性回饋、支援按住拖曳即時預覽切頁的懸浮液態底欄、絲滑無抽搐的分離式頂欄與分類欄。
+### 1. 🌐 多站點獨立適配 & 漫畫圖集閱讀器
+- **五站獨立隔離架構**：深度適配 **Hanime1**、**JavChu**、**PornBest**、**HentaiClub**、**DaraDara** 五大站點；各站點的登入工作階段、Cookie、雲端收藏 / 點讚 / 關注 / 播放清單、本地歷史、超分策略與自訂下載目錄完全隔離，切換站點不掉登入。
+- **站點專屬瀏覽體驗**：主頁支援 **Hanime1 新番預告時間軸**（按年 / 月 / 日瀏覽並直達播放）、**JavChu 每日精選連續輪播**，以及即時聯想搜尋下拉（含縮圖封面與標題直達）。
+- **專業漫畫 / 圖集閱讀器**：原生支援條漫直滑、左翻與可切換日漫右翻模式，支援雙指縮放與雙擊放大，提供單圖高清儲存、整本 **PDF / ZIP** 打包匯出，以及官方原頁連結與全部圖片直連的一鍵複製和外置下載器喚起。
 
-### 2. 多核心播放器 & Anime4K v4.0.1 即時超分
-- **三核心自由切換**：`libmpv`（預設，完整支援 GLSL 超分與插幀）、`Media3 / ExoPlayer`、系統 `MediaPlayer`；播放失敗時支援**僅本次影片暫時切換核心重試**，不覆寫預設設定。
-- **Anime4K v4.0.1 外掛注入**：內建 7 組抗鋸齒優化檔位與自訂 `.glsl` 外掛鏈匯入，播放中熱切換不掉幀。
-- **即時插幀與幀率同步**：播放器頂欄直接切換原生 / 滿幀同步 / 流暢插幀 / 絲滑樣條補幀。
-- **進階播控體驗**：螢幕中央 2/3 防誤觸亮度與音量手勢、雙指縮放還原、即時 `↑/↓` 網速、純淨無 UI 截圖、右側防挖孔安全距邊按鈕，以及**平板橫向雙欄分屏播放**。
+### 2. 🛡️ 多模式代理 & 節點/訂閱核心
+- **五大代理模式**：原生內建官方 ARM64 **Mihomo (Clash.Meta v1.19)** 與 **Sing-box (v1.14.9)** 雙核心，並支援 **直連 / HTTP / SOCKS5** 代理，無需 Root 或系統 VPN 權限即可完整接管網頁瀏覽、封面載入、資源下載與全核心影片串流播放。
+- **全協定訂閱與互通**：無縫解析 Clash YAML、Sing-box JSON、Base64 遠端訂閱、單行節點連結與自訂設定，完整支援並在雙核心間互通 **AnyTLS / Hysteria2 / VLESS (TLS & Reality) / VMess / Trojan / Shadowsocks / TUIC** 等熱門協定。
+- **節點測速與隱私狀態列**：支援全節點併發可用性與延遲實測、獨立一鍵連通性檢測（僅測速不自動開啟代理），頂部常駐卡片即時顯示目前節點、國家地區、IP:連接埠、DNS 與 **IP 類型（家寬 / 廣播 IP）**，內建獨立代理總開關與**一鍵打碼**。
+- **單影片臨時代理覆蓋**：播放頁內建快捷代理彈窗，可僅為目前影片臨時開關代理或切換節點，退出目前播放頁面後自動恢復全域代理設定。
 
-### 3. 多站點獨立適配 & 漫畫圖集閱讀器
-- 統一支援 **Hanime1**、**JavChu**、**PornBest**、**HentaiClub**、**DaraDara** 五大站點，登入 Cookie、雲端片單、收藏、歷史與下載目錄完全依站點隔離。
-- 內建**漫畫 / 圖集閱讀器**，支援條漫直滑、左翻與可開關日漫右翻，支援單圖儲存與整本 **PDF / ZIP** 匯出。
+### 3. 🎬 多核心播放器 & Anime4K 即時超分
+- **三核心自由切換**：整合 **libmpv**（完整支援 GLSL 超分、補幀與去色帶）、**ExoPlayer (Media3)**（原生低功耗硬解快啟）與 **Android 系統播放器**；播放頁支援**僅針對目前影片臨時切換核心並無縫續播**，退出自動恢復全域預設核心。
+- **Anime4K v4.0.1 外掛注入與插幀**：內建多檔精調無鋸齒超分管線及自訂 `.glsl` 外掛鏈熱切換，支援即時幀率同步 / 插幀調節，結合硬體顯示模式鎖定跑滿 `90Hz / 120Hz / 144Hz` 高刷檔位。
+- **純淨液態玻璃 & 防社死隱私保護**：
+  - 基於 **Kyant0/AndroidLiquidGlass** 打造的純淨無色光學液態玻璃介面，支援莫奈動態取色、自訂莫奈調色板、深淺色主題與中簡 / 中繁 / 英 / 日四國語言。
+  - **全域封面預設模糊遮罩**：採用零逐幀 GPU 開銷的預快取模糊機制，預設開啟防社死保護；支援底欄「首頁」按鍵**快速多次點擊關閉 / 長按開啟**，並可在左側邊欄小卡片自由自訂點擊次數與長按時長。
+  - **精細化播控**：支援播放頁功能按鈕一鍵摺疊隱藏、自訂手勢面板、即時 `↑/↓` 網速顯示、無 UI 純淨截圖、右側防挖孔安全距邊控制項，以及**平板橫螢幕左右雙欄分屏播放**。
 
-### 4. 內建原生 Mihomo / Sing-box 代理核心與直連優化
-- 內建官方 ARM64 **Mihomo (Clash.Meta)** 與 **Sing-box** 原生核心，亦支援 **HTTP / SOCKS5** 代理，免 VPN 權限與 Root 即可轉發網頁、圖片、下載與全核心影片串流。
-- 支援匯入 `vless://`、`vmess://`、`trojan://`、`ss://`、`hysteria2://`、`tuic://`、`socks5://`、`http://` 節點連結、遠端訂閱與自訂 YAML/JSON 設定。
-- **一鍵連通性實測**：實測延遲、出口 IP、國家地區、DNS 與 **IP 類型（家寬 IP / 廣播·機房 IP）**，頂部狀態卡提供**一鍵打碼**隱藏敏感資訊；測試結果保留至下次測試，重啟軟體後自動清除。
-- 支援站點內建加密 DoH 與 Cloudflare 優選 Host 直連加速，不支援站點自動反灰停用。
-
-### 5. 下載管理 & 應用程式內線上更新
-- 支援直鏈 **MP4** 與嗅探 **HLS（`.m3u8` + AES-128 解密）** 下載，進度條下方即時顯示 `已下載 / 總大小 · 下載速度`，支援複製下載連結、長按畫質複製直鏈與分站點自訂儲存目錄。
-- 內建**線上更新**：支援 **穩定版（Release）** 與 **CI 測試版（工作流程非 Debug 建置）** 雙通道，支援啟動自動偵測更新彈窗（可於設定內手動關閉），全程採用固定正式簽章確保每次更新無縫覆蓋安裝。
+### 4. ⬇️ 直連 MP4、嗅探 HLS 與高速下載
+- **全格式下載引擎**：原生支援 **直連 MP4** 與 **嗅探 HLS（`.m3u8` 自動解析與 AES-128 解密）** 播放與離線下載；下載任務即時顯示 `已下載 / 總大小 · 下載速度`，支援分站點自訂儲存目錄、全選批次刪除（可選同步刪除本地檔案）以及內建 / 第三方播放器與圖庫開啟。
+- **官方連結與直連外置下載**：播放頁與漫畫頁內建分享卡片，同時提供**官方原頁連結**與**多畫質媒體直連**，支援一鍵複製、系統分享，或直接呼叫 **ADM / 1DM / IDM+ / 瀏覽器** 等外置下載器下載影片與圖片。
+- **智慧直連與線上更新**：支援內建加密 DoH、Cloudflare 優選 Host 與備用媒體 CDN（播放頁內可針對單影片臨時調整線路，退出自動恢復全域設定）；應用內支援 **CI 測試版（預設）** 與 **穩定版** 雙通道檢測更新，檢測到新版本自動分裂彈出下載卡片，全程保持固定正式簽章平滑覆蓋安裝。
 
 ---
 
 ## 📦 下載安裝
 
-- **穩定版**：[GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
-- **CI 測試版（非 Debug）**：[ci-latest 預發佈](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) 或 [GitHub Actions](https://github.com/Nuni-Zixi/HaniFlow/actions)
+- **CI 測試版（預設，最新非 Debug 正式簽章包）**：[ci-latest 預發布頁](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) 或 [GitHub Actions 建置產物](https://github.com/Nuni-Zixi/HaniFlow/actions)
+- **正式穩定版**：[GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
 
-> 需 Android 8.0 以上裝置（`arm64-v8a`）。
+> 執行需求：Android 8.0 及以上系統（`arm64-v8a`）。
 
 ---
 
@@ -65,14 +65,14 @@ cd HaniFlow
 
 ## 🙏 致謝
 
-- [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
-- [bloc97/Anime4K](https://github.com/bloc97/Anime4K)
-- [mpv-android](https://github.com/mpv-android/mpv-android) / [libmpv](https://mpv.io/)
-- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) & [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
-- [misaka10032w/Han1meViewer](https://github.com/misaka10032w/Han1meViewer)
+- [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) — 真實光學液態玻璃引擎
+- [bloc97/Anime4K](https://github.com/bloc97/Anime4K) — 即時動漫超分 GLSL 著色器
+- [mpv-android](https://github.com/mpv-android/mpv-android) / [libmpv](https://mpv.io/) — 核心影片算繪引擎
+- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) & [SagerNet/sing-box](https://github.com/SagerNet/sing-box) — 內建原生代理核心
+- [misaka10032w/Han1meViewer](https://github.com/misaka10032w/Han1meViewer) — 開源社群參考
 
 ---
 
-## ⚖️ 免責聲明與授權條款
+## ⚖️ 免責聲明與開源協議
 
-HaniFlow 為依 **Apache License 2.0** 釋出的獨立第三方開源用戶端，**與任何第三方內容網站無官方關聯或合作關係**。所有內容皆由使用者裝置直接自公開網頁擷取，請遵守當地法規與目標網站服務條款。
+HaniFlow 為基於 **Apache License 2.0** 發布的獨立非官方第三方開源客戶端，**與 Hanime1.me 及任何第三方內容網站無任何官方關聯或背書**。所有資料均由使用者裝置直接存取公開網路資源取得，請自覺遵守所在地法律法規及目標網站服務條款。
