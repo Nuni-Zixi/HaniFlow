@@ -26,9 +26,12 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -70,6 +73,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -114,9 +118,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.haniglass.app.R
 import com.haniglass.app.data.AppPrefs
+import com.haniglass.app.data.DirectConnectMode
 import com.haniglass.app.data.FrameSyncMode
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PlayerCore
+import com.haniglass.app.data.ProxyMode
 import com.haniglass.app.data.ResolvedRouteKind
 import com.haniglass.app.data.UserPlaylist
 import com.haniglass.app.data.VideoArtist
@@ -151,7 +157,9 @@ import com.haniglass.app.ui.glass.MonetGlassCanvas
 import com.haniglass.app.ui.glass.coverBlurEffect
 import com.haniglass.app.ui.glass.jellyClickable
 import com.haniglass.app.ui.glass.rememberJellyPulseScale
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -249,7 +257,16 @@ fun VideoScreen(
     val currentCountry by network.currentCountry.collectAsState()
     val privacySettings by prefs.privacySettings.collectAsState()
     val gestureSettings by prefs.gestureSettings.collectAsState()
+    val globalNetworkSettings by prefs.networkSettings.collectAsState()
+    val tempNetworkOverride by prefs.tempNetworkOverride.collectAsState()
+    val effectiveNetwork = tempNetworkOverride ?: globalNetworkSettings
+    val globalProxySettings by prefs.proxySettings.collectAsState()
+    val tempProxyOverride by prefs.tempProxyOverride.collectAsState()
+    val effectiveProxy = tempProxyOverride ?: globalProxySettings
+    val nodeProbes by network.proxyManager.nodeProbeResults.collectAsState()
+
     var tempPlayerCoreOverride by remember(launchTarget) { mutableStateOf<PlayerCore?>(null) }
+    var tempCoreResumePosMs by remember(launchTarget) { mutableLongStateOf(0L) }
     val activeCore = tempPlayerCoreOverride ?: playerSettings.coreEnum
     val canUseAnime4K = activeSite.supportsAnime4K && activeCore.supportsAnime4K
 
@@ -412,6 +429,11 @@ fun VideoScreen(
     var activeDrawer by remember { mutableStateOf(PlayerDrawer.NONE) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     var showPlaylistDialog by remember { mutableStateOf(false) }
+    var showTempCdnDialog by remember { mutableStateOf(false) }
+    var showTempProxyDialog by remember { mutableStateOf(false) }
+    var showTempCoreDialog by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    var actionButtonsExpanded by remember(launchTarget) { mutableStateOf(true) }
     var titleExpanded by remember(launchTarget) { mutableStateOf(false) }
     var descExpanded by remember(launchTarget) { mutableStateOf(false) }
 
@@ -438,6 +460,61 @@ fun VideoScreen(
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("video_title", title))
         Toast.makeText(context, context.getString(R.string.toast_title_copied), Toast.LENGTH_SHORT).show()
+    }
+
+    fun copyTextToClipboard(label: String, text: String, toastText: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+    }
+
+    fun shareTextLink(subject: String, text: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(Intent.createChooser(intent, subject))
+        }
+    }
+
+    fun openUrlInExternalDownloader(url: String, title: String) {
+        runCatching {
+            val lower = url.lowercase(Locale.US)
+            val mime = when {
+                lower.contains(".m3u8") -> "application/x-mpegURL"
+                lower.contains(".mp4") -> "video/mp4"
+                lower.contains(".webm") -> "video/webm"
+                lower.contains(".mkv") -> "video/x-matroska"
+                else -> "video/*"
+            }
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(url.toUri(), mime)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(
+                Intent.createChooser(viewIntent, context.getString(R.string.player_share_ext_dl_chooser, title)),
+            )
+        }.onFailure {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.player_share_ext_dl_failed, err.message.orEmpty()),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    fun reloadCurrentStreamAfterTempChange() {
+        val curPos = engine.state.value.positionMs.takeIf { it > 0L } ?: prefs.getLastPositionMs(videoCode)
+        network.invalidateNetworkClients()
+        selectedStream?.let { stream ->
+            prepareOnlineStream(stream, startPositionMs = curPos)
+        }
     }
 
     // 手势交互反馈（双击暂停/快进、长按倍速、左右拖进度、左亮度、右音量）
@@ -499,9 +576,37 @@ fun VideoScreen(
         onDispose {}
     }
 
-    // 切换内核后自动重新加载当前流（保留当前播放进度）
+    // 退出当前播放视频时自动清除临时 CDN 与临时代理覆盖，恢复全局设置
+    DisposableEffect(launchTarget) {
+        onDispose {
+            val hadTempNet = prefs.tempNetworkOverride.value != null
+            val hadTempProxy = prefs.tempProxyOverride.value != null
+            if (hadTempNet) {
+                prefs.clearTempNetworkOverride()
+            }
+            if (hadTempProxy) {
+                prefs.clearTempProxyOverride()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    network.proxyManager.applyCurrentProxy()
+                    network.invalidateNetworkClients()
+                }
+            } else if (hadTempNet) {
+                network.invalidateNetworkClients()
+            }
+        }
+    }
+
+    // 切换内核后自动重新加载当前流（保留当前播放进度，不修改全局默认内核）
+    var coreEffectReady by remember(launchTarget) { mutableStateOf(false) }
     LaunchedEffect(activeCore) {
-        val resumePos = playerState.positionMs
+        if (!coreEffectReady) {
+            coreEffectReady = true
+            return@LaunchedEffect
+        }
+        val resumePos = tempCoreResumePosMs.takeIf { it > 0L }
+            ?: playerState.positionMs.takeIf { it > 0L }
+            ?: prefs.getLastPositionMs(videoCode)
+        tempCoreResumePosMs = 0L
         if (isLocalPlayback) {
             engine.prepare(launchTarget.localUri!!, emptyMap(), startPositionMs = resumePos)
         } else {
@@ -534,6 +639,10 @@ fun VideoScreen(
 
     BackHandler {
         when {
+            showShareDialog -> showShareDialog = false
+            showTempCoreDialog -> showTempCoreDialog = false
+            showTempProxyDialog -> showTempProxyDialog = false
+            showTempCdnDialog -> showTempCdnDialog = false
             showPlaylistDialog -> showPlaylistDialog = false
             showDownloadDialog -> showDownloadDialog = false
             activeDrawer != PlayerDrawer.NONE -> activeDrawer = PlayerDrawer.NONE
@@ -637,19 +746,6 @@ fun VideoScreen(
 
     LaunchedEffect(launchTarget) {
         loadVideoDetail()
-    }
-
-    // 播放失败临时切换内核后，自动在新内核上续播当前视频流（不修改设置中的默认内核）
-    LaunchedEffect(engine) {
-        if (tempPlayerCoreOverride != null) {
-            if (isLocalPlayback) {
-                launchTarget.localUri?.let { engine.prepare(it, emptyMap(), startPositionMs = 0L) }
-            } else {
-                selectedStream?.let { stream ->
-                    prepareOnlineStream(stream, startPositionMs = prefs.getLastPositionMs(videoCode))
-                }
-            }
-        }
     }
 
     LaunchedEffect(selectedInfoTab, launchTarget) {
@@ -1529,7 +1625,7 @@ fun VideoScreen(
                                                 }
                                             }
 
-                                            // 播放线路与国家/地区精简信息条
+                                            // 播放线路与国家/地区精简信息条 + 收起/展开下方功能按钮小开关
                                             val countryDisplay = if (privacySettings.hideUserId) {
                                                 stringResource(R.string.privacy_country_hidden)
                                             } else {
@@ -1538,13 +1634,56 @@ fun VideoScreen(
                                             val routeDisplay = lastPlaybackRouteLabel
                                                 ?: formatRouteLabel(selectedStream?.url ?: d.webPageUrl)
                                             Spacer(Modifier.height(6.dp))
-                                            Text(
-                                                text = "$routeDisplay  ·  $countryDisplay",
-                                                fontSize = 11.5.sp,
-                                                color = cs.onSurfaceVariant.copy(alpha = 0.85f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = "$routeDisplay  ·  $countryDisplay",
+                                                    fontSize = 11.5.sp,
+                                                    color = cs.onSurfaceVariant.copy(alpha = 0.85f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                val togglePillShape = CircleShape
+                                                Row(
+                                                    modifier = Modifier
+                                                        .jellyClickable(
+                                                            isGlassExpand = false,
+                                                            clipShape = togglePillShape,
+                                                        ) {
+                                                            actionButtonsExpanded = !actionButtonsExpanded
+                                                        }
+                                                        .clip(togglePillShape)
+                                                        .background(cs.surfaceVariant.copy(alpha = 0.55f))
+                                                        .border(
+                                                            0.6.dp,
+                                                            cs.outlineVariant.copy(alpha = 0.35f),
+                                                            togglePillShape,
+                                                        )
+                                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (actionButtonsExpanded) GlassIcons.ArrowUp else GlassIcons.ArrowDown,
+                                                        contentDescription = null,
+                                                        tint = cs.primary,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(
+                                                            if (actionButtonsExpanded) R.string.player_hide_actions else R.string.player_show_actions,
+                                                        ),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = cs.primary,
+                                                    )
+                                                }
+                                            }
 
                                             // 标题下方视频简介卡片（自动去重避免与标题完全一致时冗余展示，精致排版与平滑展开）
                                             val cleanIntro = d.introduction?.trim().orEmpty()
@@ -1601,12 +1740,69 @@ fun VideoScreen(
                                                 }
                                             }
 
-                                            // 完整官方互动功能按钮栏：喜欢 / 稍后再看 / 加入播放列表 / 收藏 / 下载 / 超分 / 画质
-                                            Spacer(Modifier.height(14.dp))
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            // 可折叠功能按钮区（临时 CDN / 代理 / 内核 / 分享 + 喜欢 / 稍后再看 / 播放列表 / 收藏 / 下载 / 超分 / 画质）
+                                            androidx.compose.animation.AnimatedVisibility(
+                                                visible = actionButtonsExpanded,
+                                                enter = expandVertically(
+                                                    animationSpec = LiquidSprings.SplitExpansion,
+                                                    expandFrom = Alignment.Top,
+                                                ) + fadeIn(),
+                                                exit = shrinkVertically(
+                                                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f),
+                                                    shrinkTowards = Alignment.Top,
+                                                ) + fadeOut(),
                                             ) {
+                                                Column {
+                                                    Spacer(Modifier.height(14.dp))
+                                                    // 喜欢按钮上方：临时 CDN 优选 / 代理 / 播放器内核 / 分享（弹窗面板，仅对当前视频临时生效）
+                                                    val coreShortName = when (activeCore) {
+                                                        PlayerCore.MPV -> "MPV"
+                                                        PlayerCore.EXOPLAYER -> "Exo"
+                                                        PlayerCore.SYSTEM -> stringResource(R.string.player_core_system_short)
+                                                    }
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        LiquidGlassChip(
+                                                            text = stringResource(R.string.player_quick_cdn),
+                                                            selected = tempNetworkOverride != null,
+                                                            backdrop = null,
+                                                            leadingIcon = GlassIcons.Globe,
+                                                            onClick = { showTempCdnDialog = true },
+                                                        )
+                                                        LiquidGlassChip(
+                                                            text = if (effectiveProxy.isProxyActive) {
+                                                                stringResource(R.string.player_quick_proxy_on)
+                                                            } else {
+                                                                stringResource(R.string.player_quick_proxy)
+                                                            },
+                                                            selected = tempProxyOverride != null || effectiveProxy.isProxyActive,
+                                                            backdrop = null,
+                                                            leadingIcon = GlassIcons.Shield,
+                                                            onClick = { showTempProxyDialog = true },
+                                                        )
+                                                        LiquidGlassChip(
+                                                            text = stringResource(R.string.player_quick_core_fmt, coreShortName),
+                                                            selected = tempPlayerCoreOverride != null,
+                                                            backdrop = null,
+                                                            leadingIcon = GlassIcons.Cpu,
+                                                            onClick = { showTempCoreDialog = true },
+                                                        )
+                                                        LiquidGlassChip(
+                                                            text = stringResource(R.string.player_quick_share),
+                                                            selected = false,
+                                                            backdrop = null,
+                                                            leadingIcon = GlassIcons.Share,
+                                                            onClick = { showShareDialog = true },
+                                                        )
+                                                    }
+
+                                                    Spacer(Modifier.height(9.dp))
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
                                                 LiquidGlassChip(
                                                     text = if (likeCount > 0) {
                                                         "${stringResource(if (isLiked) R.string.video_liked else R.string.video_like)} ($likeCount)"
@@ -1766,6 +1962,8 @@ fun VideoScreen(
                                                             }
                                                         },
                                                     )
+                                                }
+                                            }
                                                 }
                                             }
 
@@ -2136,6 +2334,775 @@ fun VideoScreen(
                 }
             }
         }
+    }
+
+    // ==================== 1. 临时 CDN 优选弹窗卡片面板 ====================
+    if (showTempCdnDialog) {
+        var draftMode by remember(showTempCdnDialog) {
+            mutableStateOf(DirectConnectMode.fromId(effectiveNetwork.directConnectMode))
+        }
+        var draftCfIp by remember(showTempCdnDialog) { mutableStateOf(effectiveNetwork.preferredCfIp) }
+        var draftBackupCdn by remember(showTempCdnDialog) { mutableStateOf(effectiveNetwork.useBackupCdn) }
+        val cfPresets = remember { listOf("", "104.16.132.229", "104.16.133.229", "172.64.52.100") }
+
+        LiquidGlassDialog(
+            onDismissRequest = { showTempCdnDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = GlassIcons.Globe,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.player_temp_cdn_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // 临时生效提示说明
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cs.primary.copy(alpha = 0.10f))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.player_temp_scope_notice),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.primary,
+                        )
+                    }
+
+                    // 直连 / 优选 Host 模式
+                    Text(
+                        text = stringResource(R.string.player_temp_cdn_mode_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                    )
+                    if (!activeSite.supportsDirectHost) {
+                        Text(
+                            text = stringResource(R.string.site_direct_host_unsupported_short),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.error,
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val modeItems = listOf(
+                            DirectConnectMode.AUTO to R.string.direct_mode_auto,
+                            DirectConnectMode.DOH_ONLY to R.string.direct_mode_doh,
+                            DirectConnectMode.FORCE_HOSTS to R.string.direct_mode_hosts,
+                            DirectConnectMode.SYSTEM to R.string.direct_mode_system,
+                        )
+                        modeItems.forEach { (mode, labelRes) ->
+                            LiquidGlassChip(
+                                text = stringResource(labelRes),
+                                selected = draftMode == mode,
+                                enabled = activeSite.supportsDirectHost,
+                                backdrop = null,
+                                compact = true,
+                                onClick = { draftMode = mode },
+                            )
+                        }
+                    }
+
+                    if (activeSite.supportsDirectHost && draftMode != DirectConnectMode.SYSTEM) {
+                        Text(
+                            text = stringResource(R.string.player_temp_cdn_cf_ip_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            cfPresets.forEach { ip ->
+                                LiquidGlassChip(
+                                    text = ip.ifBlank { stringResource(R.string.player_temp_cdn_cf_auto) },
+                                    selected = draftCfIp.trim() == ip,
+                                    backdrop = null,
+                                    compact = true,
+                                    onClick = { draftCfIp = ip },
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = draftCfIp,
+                            onValueChange = { draftCfIp = it },
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.settings_preferred_cf_ip)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
+                    // 备用媒体 CDN
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_backup_cdn),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (activeSite.supportsBackupCdn) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.5f),
+                            )
+                            if (!activeSite.supportsBackupCdn) {
+                                Text(
+                                    text = stringResource(R.string.site_backup_cdn_unsupported_short),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.error,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        LiquidGlassChip(
+                            text = stringResource(
+                                if (draftBackupCdn && activeSite.supportsBackupCdn) R.string.cover_blur_state_on else R.string.cover_blur_state_off,
+                            ),
+                            selected = draftBackupCdn && activeSite.supportsBackupCdn,
+                            enabled = activeSite.supportsBackupCdn,
+                            backdrop = null,
+                            compact = true,
+                            onClick = { draftBackupCdn = !draftBackupCdn },
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                if (tempNetworkOverride != null) {
+                    LiquidGlassDialogButton(
+                        text = stringResource(R.string.player_temp_restore_global),
+                        onClick = {
+                            prefs.clearTempNetworkOverride()
+                            showTempCdnDialog = false
+                            reloadCurrentStreamAfterTempChange()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.player_temp_restored_toast),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                    )
+                } else {
+                    LiquidGlassDialogButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = { showTempCdnDialog = false },
+                    )
+                }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.player_temp_apply_btn),
+                    primary = true,
+                    onClick = {
+                        prefs.setTempNetworkOverride(
+                            effectiveNetwork.copy(
+                                directConnectMode = draftMode.id,
+                                preferredCfIp = draftCfIp.trim(),
+                                useBackupCdn = draftBackupCdn && activeSite.supportsBackupCdn,
+                            ),
+                        )
+                        showTempCdnDialog = false
+                        reloadCurrentStreamAfterTempChange()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.player_temp_cdn_applied_toast),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            },
+        )
+    }
+
+    // ==================== 2. 临时代理设置弹窗卡片面板 ====================
+    if (showTempProxyDialog) {
+        var draftEnabled by remember(showTempProxyDialog) { mutableStateOf(effectiveProxy.enabled) }
+        var draftMode by remember(showTempProxyDialog) { mutableStateOf(effectiveProxy.modeEnum) }
+        var draftNodeId by remember(showTempProxyDialog) { mutableStateOf(effectiveProxy.selectedNodeId) }
+        var proxyApplying by remember { mutableStateOf(false) }
+
+        LiquidGlassDialog(
+            onDismissRequest = { if (!proxyApplying) showTempProxyDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = GlassIcons.Shield,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.player_temp_proxy_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // 临时生效提示说明
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cs.primary.copy(alpha = 0.10f))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.player_temp_scope_notice),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.primary,
+                        )
+                    }
+
+                    // 临时代理开关
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.player_temp_proxy_switch),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        LiquidGlassChip(
+                            text = stringResource(
+                                if (draftEnabled) R.string.proxy_switch_on_label else R.string.proxy_switch_off_label,
+                            ),
+                            selected = draftEnabled,
+                            backdrop = null,
+                            compact = true,
+                            onClick = {
+                                draftEnabled = !draftEnabled
+                                if (draftEnabled && draftMode == ProxyMode.DIRECT) {
+                                    draftMode = ProxyMode.MIHOMO
+                                }
+                            },
+                        )
+                    }
+
+                    if (draftEnabled) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                ProxyMode.HTTP to R.string.proxy_mode_http,
+                                ProxyMode.SOCKS5 to R.string.proxy_mode_socks5,
+                                ProxyMode.MIHOMO to R.string.proxy_mode_mihomo,
+                                ProxyMode.SINGBOX to R.string.proxy_mode_singbox,
+                            ).forEach { (m, labelRes) ->
+                                LiquidGlassChip(
+                                    text = stringResource(labelRes),
+                                    selected = draftMode == m,
+                                    backdrop = null,
+                                    compact = true,
+                                    onClick = { draftMode = m },
+                                )
+                            }
+                        }
+
+                        if (draftMode.isKernelMode) {
+                            val nodes = effectiveProxy.nodes
+                            if (nodes.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.player_temp_proxy_no_nodes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.player_temp_proxy_select_node, nodes.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurfaceVariant,
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    nodes.take(12).forEach { node ->
+                                        val isPicked = node.id == draftNodeId ||
+                                            (draftNodeId.isBlank() && node.id == effectiveProxy.selectedNode?.id)
+                                        val probe = nodeProbes[node.id]
+                                        val badge = when {
+                                            probe == null -> node.protocol.uppercase(Locale.US)
+                                            probe.isTesting -> "..."
+                                            probe.available && probe.latencyMs > 0 -> "${probe.latencyMs}ms"
+                                            else -> stringResource(R.string.proxy_node_unavailable)
+                                        }
+                                        val rowShape = RoundedCornerShape(14.dp)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .jellyClickable(isGlassExpand = false, clipShape = rowShape) {
+                                                    draftNodeId = node.id
+                                                }
+                                                .clip(rowShape)
+                                                .background(
+                                                    if (isPicked) cs.primary.copy(alpha = 0.14f)
+                                                    else cs.surfaceVariant.copy(alpha = 0.45f),
+                                                )
+                                                .border(
+                                                    width = if (isPicked) 1.2.dp else 0.6.dp,
+                                                    color = if (isPicked) cs.primary.copy(alpha = 0.7f) else cs.outlineVariant.copy(alpha = 0.35f),
+                                                    shape = rowShape,
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = node.name,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (isPicked) cs.primary else cs.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = badge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = when {
+                                                    probe?.available == true -> Color(0xFF2E9E5B)
+                                                    probe != null && !probe.isTesting -> cs.error
+                                                    else -> cs.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (draftMode == ProxyMode.HTTP || draftMode == ProxyMode.SOCKS5) {
+                            val hostPort = if (draftMode == ProxyMode.HTTP) {
+                                if (effectiveProxy.httpHost.isNotBlank()) "${effectiveProxy.httpHost}:${effectiveProxy.httpPort}" else "-"
+                            } else {
+                                if (effectiveProxy.socksHost.isNotBlank()) "${effectiveProxy.socksHost}:${effectiveProxy.socksPort}" else "-"
+                            }
+                            Text(
+                                text = stringResource(R.string.player_temp_proxy_addr_fmt, hostPort),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                if (tempProxyOverride != null) {
+                    LiquidGlassDialogButton(
+                        text = stringResource(R.string.player_temp_restore_global),
+                        onClick = {
+                            if (proxyApplying) return@LiquidGlassDialogButton
+                            scope.launch {
+                                proxyApplying = true
+                                prefs.clearTempProxyOverride()
+                                network.proxyManager.applyCurrentProxy()
+                                proxyApplying = false
+                                showTempProxyDialog = false
+                                reloadCurrentStreamAfterTempChange()
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.player_temp_restored_toast),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    )
+                } else {
+                    LiquidGlassDialogButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = { if (!proxyApplying) showTempProxyDialog = false },
+                    )
+                }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = if (proxyApplying) stringResource(R.string.loading_default) else stringResource(R.string.player_temp_apply_btn),
+                    primary = true,
+                    onClick = {
+                        if (proxyApplying) return@LiquidGlassDialogButton
+                        scope.launch {
+                            proxyApplying = true
+                            val nextTemp = effectiveProxy.copy(
+                                enabled = draftEnabled,
+                                mode = if (draftEnabled) draftMode.id else effectiveProxy.mode,
+                                selectedNodeId = draftNodeId.ifBlank { effectiveProxy.selectedNodeId },
+                            )
+                            prefs.setTempProxyOverride(nextTemp)
+                            val res = network.proxyManager.applyCurrentProxy()
+                            proxyApplying = false
+                            res.onSuccess {
+                                showTempProxyDialog = false
+                                reloadCurrentStreamAfterTempChange()
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.player_temp_proxy_applied_toast),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    err.message ?: context.getString(R.string.error_network_default),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                    },
+                )
+            },
+        )
+    }
+
+    // ==================== 3. 临时播放器内核切换弹窗卡片面板 ====================
+    if (showTempCoreDialog) {
+        val coreEntries = listOf(
+            Triple(PlayerCore.MPV, R.string.player_core_mpv_name, R.string.player_core_mpv_desc),
+            Triple(PlayerCore.EXOPLAYER, R.string.player_core_exo_name, R.string.player_core_exo_desc),
+            Triple(PlayerCore.SYSTEM, R.string.player_core_sys_name, R.string.player_core_sys_desc),
+        )
+        LiquidGlassDialog(
+            onDismissRequest = { showTempCoreDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = GlassIcons.Cpu,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.player_temp_core_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cs.primary.copy(alpha = 0.10f))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.player_temp_scope_notice),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.primary,
+                        )
+                    }
+                    coreEntries.forEach { (core, nameRes, descRes) ->
+                        val isCurrent = activeCore == core
+                        val isGlobalDefault = playerSettings.coreEnum == core
+                        val itemShape = RoundedCornerShape(16.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .jellyClickable(isGlassExpand = false, clipShape = itemShape) {
+                                    if (!isCurrent) {
+                                        tempCoreResumePosMs = engine.state.value.positionMs
+                                        tempPlayerCoreOverride = if (core == playerSettings.coreEnum) null else core
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.player_temp_core_switched_toast, context.getString(nameRes)),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                    showTempCoreDialog = false
+                                }
+                                .clip(itemShape)
+                                .background(
+                                    if (isCurrent) cs.primary.copy(alpha = 0.14f)
+                                    else cs.surfaceVariant.copy(alpha = 0.45f),
+                                )
+                                .border(
+                                    width = if (isCurrent) 1.3.dp else 0.6.dp,
+                                    color = if (isCurrent) cs.primary.copy(alpha = 0.72f) else cs.outlineVariant.copy(alpha = 0.35f),
+                                    shape = itemShape,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(nameRes),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isCurrent) cs.primary else cs.onSurface,
+                                )
+                                val tag = when {
+                                    isCurrent && !isGlobalDefault -> stringResource(R.string.player_temp_badge)
+                                    isCurrent -> stringResource(R.string.player_core_current_badge)
+                                    isGlobalDefault -> stringResource(R.string.player_core_global_badge)
+                                    else -> ""
+                                }
+                                if (tag.isNotBlank()) {
+                                    Text(
+                                        text = tag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isCurrent) cs.primary else cs.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(descRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_close),
+                    primary = true,
+                    onClick = { showTempCoreDialog = false },
+                )
+            },
+        )
+    }
+
+    // ==================== 4. 分享与直链下载弹窗卡片面板 ====================
+    if (showShareDialog && detail != null) {
+        val d = detail!!
+        val shareStreams = downloadableStreams.ifEmpty { activeStreams }
+        var shareStreamIdx by remember(showShareDialog, selectedStream) {
+            mutableIntStateOf(
+                shareStreams.indexOfFirst { it.url == selectedStream?.url }.coerceAtLeast(0),
+            )
+        }
+        val chosenShareStream = shareStreams.getOrNull(shareStreamIdx) ?: selectedStream
+        val officialUrl = d.webPageUrl.ifBlank { "${network.currentBaseUrl().trimEnd('/')}/watch?v=${d.videoCode}" }
+        val directUrl = chosenShareStream?.url?.let { network.rewriteMediaCdn(it) }.orEmpty()
+
+        LiquidGlassDialog(
+            onDismissRequest = { showShareDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = GlassIcons.Share,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.player_share_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // 官方原页链接区
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.player_share_official_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(cs.surfaceVariant.copy(alpha = 0.55f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = officialUrl,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LiquidGlassChip(
+                                text = stringResource(R.string.player_share_copy_official),
+                                selected = false,
+                                backdrop = null,
+                                compact = true,
+                                leadingIcon = GlassIcons.Copy,
+                                onClick = {
+                                    copyTextToClipboard(
+                                        "official_url",
+                                        officialUrl,
+                                        context.getString(R.string.player_share_official_copied),
+                                    )
+                                },
+                            )
+                            LiquidGlassChip(
+                                text = stringResource(R.string.player_share_system),
+                                selected = false,
+                                backdrop = null,
+                                compact = true,
+                                leadingIcon = GlassIcons.Share,
+                                onClick = { shareTextLink(d.title, "${d.title}\n$officialUrl") },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
+                    // 视频直链区（支持复制直链与外置下载器拉起下载）
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.player_share_direct_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        if (shareStreams.size > 1) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                shareStreams.forEachIndexed { idx, s ->
+                                    LiquidGlassChip(
+                                        text = s.quality,
+                                        selected = idx == shareStreamIdx,
+                                        backdrop = null,
+                                        compact = true,
+                                        onClick = { shareStreamIdx = idx },
+                                    )
+                                }
+                            }
+                        }
+                        if (directUrl.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(cs.surfaceVariant.copy(alpha = 0.55f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = directUrl,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.primary,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.player_share_direct_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                LiquidGlassChip(
+                                    text = stringResource(R.string.player_share_copy_direct),
+                                    selected = true,
+                                    backdrop = null,
+                                    compact = true,
+                                    leadingIcon = GlassIcons.Copy,
+                                    onClick = {
+                                        copyTextToClipboard(
+                                            "direct_url",
+                                            directUrl,
+                                            context.getString(R.string.toast_direct_url_copied),
+                                        )
+                                    },
+                                )
+                                LiquidGlassChip(
+                                    text = stringResource(R.string.player_share_ext_downloader),
+                                    selected = false,
+                                    backdrop = null,
+                                    compact = true,
+                                    leadingIcon = GlassIcons.Download,
+                                    onClick = { openUrlInExternalDownloader(directUrl, d.title) },
+                                )
+                                LiquidGlassChip(
+                                    text = stringResource(R.string.player_share_system),
+                                    selected = false,
+                                    backdrop = null,
+                                    compact = true,
+                                    leadingIcon = GlassIcons.Share,
+                                    onClick = { shareTextLink(d.title, directUrl) },
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.player_share_no_direct),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_close),
+                    primary = true,
+                    onClick = { showShareDialog = false },
+                )
+            },
+        )
     }
 
     // 加入官方播放列表液态玻璃弹窗

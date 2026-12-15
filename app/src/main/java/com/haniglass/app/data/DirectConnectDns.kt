@@ -130,7 +130,7 @@ class DirectConnectDns(
             return listOf(InetAddress.getByName(host))
         }
 
-        val net = prefs.networkSettings.value
+        val net = prefs.effectiveNetworkSettings
         val activeSiteSupported = prefs.activeSite.value.supportsDirectHost
         val mode = if (activeSiteSupported) {
             DirectConnectMode.fromId(net.directConnectMode)

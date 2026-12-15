@@ -108,6 +108,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
+import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.DisplaySettings
 import com.haniglass.app.data.DownloadRecord
 import com.haniglass.app.data.SearchFilter
@@ -812,7 +813,9 @@ class MainActivity : ComponentActivity() {
                             val csNotice = MaterialTheme.colorScheme
                             val dismissNotice = {
                                 if (dontShowCoverBlurNotice) {
-                                    app.prefs.updatePrivacySettings { it.copy(hideCoverBlurNotice = true) }
+                                    app.prefs.updatePrivacySettings {
+                                        it.copy(dismissedCoverBlurNoticeBuild = AppPrefs.currentBuildKey)
+                                    }
                                 }
                                 showCoverBlurNotice = false
                             }
@@ -921,7 +924,7 @@ class MainActivity : ComponentActivity() {
                                             blurCovers = nextBlur,
                                             coverBlurTapCount = nextTaps,
                                             coverBlurLongPressSec = nextHoldSec,
-                                            hideCoverBlurNotice = !nextShowNotice,
+                                            dismissedCoverBlurNoticeBuild = if (nextShowNotice) "" else AppPrefs.currentBuildKey,
                                         )
                                     }
                                     showCoverBlurConfigDialog = false

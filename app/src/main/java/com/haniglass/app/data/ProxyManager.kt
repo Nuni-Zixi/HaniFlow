@@ -421,7 +421,7 @@ class ProxyManager(
     private fun findFreeLocalPort(): Int = allocateUniqueLocalPorts(1).first()
 
     fun activeProxySpec(): Pair<Proxy, Pair<String, String>?>? {
-        val ps = prefs.proxySettings.value
+        val ps = prefs.effectiveProxySettings
         if (!ps.isProxyActive) return null
         return when (ps.modeEnum) {
             ProxyMode.DIRECT -> null
@@ -446,7 +446,7 @@ class ProxyManager(
     }
 
     fun activeProxySummary(): String {
-        val ps = prefs.proxySettings.value
+        val ps = prefs.effectiveProxySettings
         if (!ps.isProxyActive) return ""
         return when (ps.modeEnum) {
             ProxyMode.DIRECT -> ""
@@ -458,7 +458,7 @@ class ProxyManager(
     }
 
     fun currentDisplayNodeName(): String {
-        val ps = prefs.proxySettings.value
+        val ps = prefs.effectiveProxySettings
         return when (ps.modeEnum) {
             ProxyMode.DIRECT -> "Direct"
             ProxyMode.HTTP -> "HTTP (${ps.httpHost.ifBlank { "-" }})"
@@ -469,7 +469,7 @@ class ProxyManager(
     }
 
     fun currentDisplayServerPort(): String {
-        val ps = prefs.proxySettings.value
+        val ps = prefs.effectiveProxySettings
         return when (ps.modeEnum) {
             ProxyMode.DIRECT -> "-"
             ProxyMode.HTTP -> if (ps.httpHost.isNotBlank()) "${ps.httpHost}:${ps.httpPort}" else "-"
@@ -483,7 +483,7 @@ class ProxyManager(
 
     suspend fun applyCurrentProxy(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val ps = prefs.proxySettings.value
+            val ps = prefs.effectiveProxySettings
             if (!ps.isProxyActive) {
                 stopKernelInternal()
                 configureGlobalSocksAuth(ps)

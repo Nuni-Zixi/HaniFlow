@@ -2,6 +2,7 @@ package com.haniglass.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.haniglass.app.BuildConfig
 import com.haniglass.app.ui.glass.GlassConfig
 import com.haniglass.app.ui.glass.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,10 +36,13 @@ data class PrivacySettings(
     val hideUserId: Boolean = false,
     val blurAvatar: Boolean = false,
     val blurCovers: Boolean = true,
-    val hideCoverBlurNotice: Boolean = false,
+    val dismissedCoverBlurNoticeBuild: String = "",
     val coverBlurTapCount: Int = 5,
     val coverBlurLongPressSec: Int = 5,
-)
+) {
+    val hideCoverBlurNotice: Boolean
+        get() = dismissedCoverBlurNoticeBuild == AppPrefs.currentBuildKey
+}
 
 enum class PlayerCore(
     val id: String,
@@ -152,12 +156,12 @@ enum class UpdateChannel(val id: String) {
 
     companion object {
         fun fromId(id: String?): UpdateChannel =
-            entries.firstOrNull { it.id == id } ?: STABLE
+            entries.firstOrNull { it.id == id } ?: CI_BETA
     }
 }
 
 data class UpdateSettings(
-    val channel: String = UpdateChannel.STABLE.id,
+    val channel: String = UpdateChannel.CI_BETA.id,
     val githubToken: String = "",
     val autoCheckUpdate: Boolean = true,
 ) {
@@ -250,6 +254,38 @@ class AppPrefs(context: Context) {
 
     private val _networkSettings = MutableStateFlow(loadNetworkSettings(_activeSite.value))
     val networkSettings: StateFlow<NetworkSettings> = _networkSettings.asStateFlow()
+
+    // 播放页临时覆盖态（纯内存，不写入 SharedPreferences，退出当前播放视频即刻清除恢复全局设置）
+    private val _tempNetworkOverride = MutableStateFlow<NetworkSettings?>(null)
+    val tempNetworkOverride: StateFlow<NetworkSettings?> = _tempNetworkOverride.asStateFlow()
+    val effectiveNetworkSettings: NetworkSettings
+        get() = _tempNetworkOverride.value ?: _networkSettings.value
+
+    private val _tempProxyOverride = MutableStateFlow<ProxySettings?>(null)
+    val tempProxyOverride: StateFlow<ProxySettings?> = _tempProxyOverride.asStateFlow()
+    val effectiveProxySettings: ProxySettings
+        get() = _tempProxyOverride.value ?: _proxySettings.value
+
+    fun setTempNetworkOverride(settings: NetworkSettings?) {
+        _tempNetworkOverride.value = settings
+    }
+
+    fun clearTempNetworkOverride() {
+        _tempNetworkOverride.value = null
+    }
+
+    fun setTempProxyOverride(settings: ProxySettings?) {
+        _tempProxyOverride.value = settings
+    }
+
+    fun clearTempProxyOverride() {
+        _tempProxyOverride.value = null
+    }
+
+    companion object {
+        val currentBuildKey: String
+            get() = "${BuildConfig.VERSION_CODE}_${BuildConfig.GIT_SHA}"
+    }
 
     private val _privacySettings = MutableStateFlow(loadPrivacySettings())
     val privacySettings: StateFlow<PrivacySettings> = _privacySettings.asStateFlow()
@@ -514,7 +550,7 @@ class AppPrefs(context: Context) {
     }
 
     private fun loadUpdateSettings(): UpdateSettings = UpdateSettings(
-        channel = sp.getString("update_channel", UpdateChannel.STABLE.id) ?: UpdateChannel.STABLE.id,
+        channel = sp.getString("update_channel", UpdateChannel.CI_BETA.id) ?: UpdateChannel.CI_BETA.id,
         githubToken = sp.getString("update_github_token", "") ?: "",
         autoCheckUpdate = sp.getBoolean("update_auto_check", true),
     )
@@ -670,7 +706,7 @@ class AppPrefs(context: Context) {
         hideUserId = sp.getBoolean("privacy_hide_uid", false),
         blurAvatar = sp.getBoolean("privacy_blur_avatar", false),
         blurCovers = sp.getBoolean("privacy_blur_covers", true),
-        hideCoverBlurNotice = sp.getBoolean("privacy_hide_cover_blur_notice", false),
+        dismissedCoverBlurNoticeBuild = sp.getString("privacy_cover_blur_notice_build", "") ?: "",
         coverBlurTapCount = sp.getInt("privacy_cover_blur_taps", 5).coerceIn(2, 20),
         coverBlurLongPressSec = sp.getInt("privacy_cover_blur_hold_sec", 5).coerceIn(1, 15),
     )
@@ -686,7 +722,7 @@ class AppPrefs(context: Context) {
             .putBoolean("privacy_hide_uid", next.hideUserId)
             .putBoolean("privacy_blur_avatar", next.blurAvatar)
             .putBoolean("privacy_blur_covers", next.blurCovers)
-            .putBoolean("privacy_hide_cover_blur_notice", next.hideCoverBlurNotice)
+            .putString("privacy_cover_blur_notice_build", next.dismissedCoverBlurNoticeBuild)
             .putInt("privacy_cover_blur_taps", next.coverBlurTapCount)
             .putInt("privacy_cover_blur_hold_sec", next.coverBlurLongPressSec)
             .apply()

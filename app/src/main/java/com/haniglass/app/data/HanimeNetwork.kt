@@ -272,10 +272,10 @@ class HanimeNetwork(
     private var imageClient: OkHttpClient = buildClient(null, enableChallengeUi = false)
 
     private fun ensureClientsUpToDate() {
-        val net = prefs.networkSettings.value
-        val ps = prefs.proxySettings.value
+        val net = prefs.effectiveNetworkSettings
+        val ps = prefs.effectiveProxySettings
         val rev = proxyManager.proxyRevision
-        val key = "${ps.enabled}:${ps.mode}:${ps.httpHost}:${ps.httpPort}:${ps.socksHost}:${ps.socksPort}:${ps.kernelLocalPort}:$rev|${net.directConnectMode}|${net.preferredCfIp}|${prefs.activeSite.value.id}"
+        val key = "${ps.enabled}:${ps.mode}:${ps.selectedNodeId}:${ps.httpHost}:${ps.httpPort}:${ps.socksHost}:${ps.socksPort}:${ps.kernelLocalPort}:$rev|${net.directConnectMode}|${net.preferredCfIp}|${net.useBackupCdn}|${prefs.activeSite.value.id}"
         if (key != cachedNetKey) {
             synchronized(this) {
                 if (key != cachedNetKey) {
@@ -287,6 +287,14 @@ class HanimeNetwork(
                     cachedNetKey = key
                 }
             }
+        }
+    }
+
+    fun invalidateNetworkClients() {
+        synchronized(this) {
+            cachedNetKey = ""
+            directDns.clearCache()
+            localMediaProxy.invalidateClient()
         }
     }
 
@@ -341,12 +349,19 @@ class HanimeNetwork(
 
     fun rewriteMediaCdn(url: String): String {
         if (!activeSite().supportsBackupCdn) return url
-        if (!prefs.networkSettings.value.useBackupCdn) return url
-        return url.replace(
-            HanimeMirrors.PRIMARY_MEDIA_CDN,
-            HanimeMirrors.BACKUP_MEDIA_CDN,
-            ignoreCase = true,
-        )
+        return if (prefs.effectiveNetworkSettings.useBackupCdn) {
+            url.replace(
+                HanimeMirrors.PRIMARY_MEDIA_CDN,
+                HanimeMirrors.BACKUP_MEDIA_CDN,
+                ignoreCase = true,
+            )
+        } else {
+            url.replace(
+                HanimeMirrors.BACKUP_MEDIA_CDN,
+                HanimeMirrors.PRIMARY_MEDIA_CDN,
+                ignoreCase = true,
+            )
+        }
     }
 
     fun mediaHeaders(): Map<String, String> = mediaHeadersForUrl(currentBaseUrl())
@@ -374,8 +389,9 @@ class HanimeNetwork(
      * 生成 libmpv 可稳定拉流的 URL：对 HLS (.m3u8)、JavChu/DaraDara/PornBest 或直连 DoH/Hosts 场景自动经本地环回代理中继。
      */
     fun preparePlayableStreamUrl(streamUrl: String): Pair<String, Map<String, String>> {
-        val hdrs = mediaHeadersForUrl(streamUrl)
-        val lower = streamUrl.lowercase(Locale.US)
+        val effectiveUrl = rewriteMediaCdn(streamUrl)
+        val hdrs = mediaHeadersForUrl(effectiveUrl)
+        val lower = effectiveUrl.lowercase(Locale.US)
         val needsProxy = lower.contains(".m3u8") ||
             lower.contains("cdn2020.com") ||
             proxyManager.activeProxySpec() != null ||
@@ -383,12 +399,12 @@ class HanimeNetwork(
             activeSite() == SiteSource.DARADARA ||
             activeSite() == SiteSource.PORNBEST ||
             (activeSite().supportsDirectHost &&
-                DirectConnectMode.fromId(prefs.networkSettings.value.directConnectMode) != DirectConnectMode.SYSTEM)
-        return if (needsProxy && (streamUrl.startsWith("http://") || streamUrl.startsWith("https://"))) {
-            val relayed = localMediaProxy.proxyUrl(streamUrl, hdrs["Referer"])
+                DirectConnectMode.fromId(prefs.effectiveNetworkSettings.directConnectMode) != DirectConnectMode.SYSTEM)
+        return if (needsProxy && (effectiveUrl.startsWith("http://") || effectiveUrl.startsWith("https://"))) {
+            val relayed = localMediaProxy.proxyUrl(effectiveUrl, hdrs["Referer"])
             relayed to mapOf("User-Agent" to browserUserAgent)
         } else {
-            streamUrl to hdrs
+            effectiveUrl to hdrs
         }
     }
 
@@ -399,7 +415,7 @@ class HanimeNetwork(
         if (proxyManager.activeProxySpec() != null) {
             return ResolvedRouteInfo(ResolvedRouteKind.HTTP_PROXY, proxyManager.activeProxySummary())
         }
-        val net = prefs.networkSettings.value
+        val net = prefs.effectiveNetworkSettings
         val host = runCatching { mediaUrl.toHttpUrl().host }.getOrNull()
             ?: runCatching { currentBaseUrl().toHttpUrl().host }.getOrNull()
             ?: activeSite().displayHost

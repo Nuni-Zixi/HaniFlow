@@ -8,9 +8,13 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -66,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -106,6 +111,7 @@ import com.haniglass.app.ui.glass.LiquidGlassDropdownRow
 import com.haniglass.app.ui.glass.LiquidGlassIconButton
 import com.haniglass.app.ui.glass.LiquidGlassSectionHeader
 import com.haniglass.app.ui.glass.LiquidGlassSurface
+import com.haniglass.app.ui.glass.LiquidSprings
 import com.haniglass.app.ui.glass.LocalIsDarkTheme
 import com.haniglass.app.ui.glass.MONET_SEED_PRESETS
 import com.haniglass.app.ui.glass.MonetGlassCanvas
@@ -1953,8 +1959,9 @@ fun SettingsScreen(
                         }
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column {
                         LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_update))
+                        Spacer(Modifier.height(6.dp))
 
                         // 卡片一：选择更新通道（CI 测试版 / 稳定版）并在线检测最新版本
                         LiquidGlassSurface(
@@ -2160,7 +2167,30 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 卡片二：点击下载更新并安装（下载中显示实时进度、已下载大小/总大小与速度）
+                        // 卡片二：仅在检测到可用更新（或正在下载/待安装）时，从检测更新卡片底部向下液态分裂弹出
+                        val showDownloadUpdateCard = info?.hasUpdate == true ||
+                            updateState.isDownloading ||
+                            updateState.readyApkPath != null
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showDownloadUpdateCard,
+                            enter = expandVertically(
+                                animationSpec = LiquidSprings.SplitExpansion,
+                                expandFrom = Alignment.Top,
+                            ) + fadeIn(tween(180)) + scaleIn(
+                                initialScale = 0.94f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                animationSpec = LiquidSprings.SplitExpansion,
+                            ),
+                            exit = shrinkVertically(
+                                animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f),
+                                shrinkTowards = Alignment.Top,
+                            ) + fadeOut(tween(130)) + scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                            ),
+                        ) {
+                        Column {
+                            Spacer(Modifier.height(10.dp))
                         val dlCardShape = RoundedCornerShape(24.dp)
                         LiquidGlassSurface(
                             modifier = Modifier
@@ -2298,6 +2328,8 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                        }
+                        }
                         }
                     }
                 }

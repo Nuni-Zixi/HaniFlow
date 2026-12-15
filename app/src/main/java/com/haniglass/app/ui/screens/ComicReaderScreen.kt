@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -42,9 +44,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -150,6 +155,7 @@ fun ComicReaderScreen(
     var readerStartPage by remember(itemCode) { mutableIntStateOf(0) }
     var readerMode by remember { mutableStateOf(ReaderOrientationMode.LTR_PAGED) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
     var activeDownloadPageIdx by remember { mutableIntStateOf(0) }
 
     fun loadGallery() {
@@ -264,6 +270,7 @@ fun ComicReaderScreen(
 
     BackHandler {
         when {
+            showShareDialog -> showShareDialog = false
             showExportDialog -> showExportDialog = false
             readerOpen -> readerOpen = false
             else -> onBack()
@@ -578,6 +585,13 @@ fun ComicReaderScreen(
                         size = 48.dp,
                     )
                     LiquidGlassIconButton(
+                        icon = GlassIcons.Share,
+                        contentDescription = stringResource(R.string.player_quick_share),
+                        onClick = { showShareDialog = true },
+                        backdrop = null,
+                        size = 48.dp,
+                    )
+                    LiquidGlassIconButton(
                         icon = GlassIcons.Download,
                         contentDescription = stringResource(R.string.comic_download_whole),
                         onClick = {
@@ -623,6 +637,208 @@ fun ComicReaderScreen(
                 onClose = { readerOpen = false },
             )
         }
+    }
+
+    // 漫画/图集分享与图片直链弹窗（官方原页链接 + 单图/全部图片直链，支持外置下载器下载）
+    if (showShareDialog && detail != null) {
+        val d = detail!!
+        val officialUrl = d.webPageUrl.ifBlank { network.currentBaseUrl() }
+        val pIdx = activeDownloadPageIdx.coerceIn(0, (d.galleryImages.size - 1).coerceAtLeast(0))
+        val directImageUrl = d.galleryImages.getOrNull(pIdx).orEmpty().ifBlank { d.coverUrl }
+        val allImageUrlsText = d.galleryImages.joinToString("\n")
+        LiquidGlassDialog(
+            onDismissRequest = { showShareDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = GlassIcons.Share,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.player_share_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.player_share_official_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(cs.surfaceVariant.copy(alpha = 0.55f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = officialUrl,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LiquidGlassChip(
+                                text = stringResource(R.string.player_share_copy_official),
+                                selected = false,
+                                backdrop = null,
+                                compact = true,
+                                leadingIcon = GlassIcons.Copy,
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("official_url", officialUrl))
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.player_share_official_copied),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                            LiquidGlassChip(
+                                text = stringResource(R.string.player_share_system),
+                                selected = false,
+                                backdrop = null,
+                                compact = true,
+                                leadingIcon = GlassIcons.Share,
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, d.title)
+                                            putExtra(Intent.EXTRA_TEXT, "${d.title}\n$officialUrl")
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, d.title))
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.comic_share_direct_image_label, pIdx + 1),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        if (directImageUrl.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(cs.surfaceVariant.copy(alpha = 0.55f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = directImageUrl,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.primary,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.player_share_direct_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                LiquidGlassChip(
+                                    text = stringResource(R.string.player_share_copy_direct),
+                                    selected = true,
+                                    backdrop = null,
+                                    compact = true,
+                                    leadingIcon = GlassIcons.Copy,
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("direct_image_url", directImageUrl))
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.toast_direct_url_copied),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                )
+                                if (d.galleryImages.size > 1) {
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.comic_share_copy_all_urls, d.galleryImages.size),
+                                        selected = false,
+                                        backdrop = null,
+                                        compact = true,
+                                        leadingIcon = GlassIcons.Copy,
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("all_image_urls", allImageUrlsText))
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.comic_share_all_urls_copied, d.galleryImages.size),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        },
+                                    )
+                                }
+                                LiquidGlassChip(
+                                    text = stringResource(R.string.player_share_ext_downloader),
+                                    selected = false,
+                                    backdrop = null,
+                                    compact = true,
+                                    leadingIcon = GlassIcons.Download,
+                                    onClick = {
+                                        runCatching {
+                                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(directImageUrl.toUri(), "image/*")
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(
+                                                Intent.createChooser(
+                                                    intent,
+                                                    context.getString(R.string.player_share_ext_dl_chooser, d.title),
+                                                ),
+                                            )
+                                        }.onFailure {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, directImageUrl.toUri()))
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_close),
+                    primary = true,
+                    onClick = { showShareDialog = false },
+                )
+            },
+        )
     }
 
     // 整本下载 / 导出格式选择液态玻璃弹窗（PDF / ZIP / 单图）
