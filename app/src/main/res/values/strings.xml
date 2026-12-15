@@ -669,4 +669,10 @@
     <string name="proxy_node_test_single">Test</string>
     <string name="proxy_node_ok_fmt">OK · %1$dms</string>
     <string name="proxy_node_unavailable">Unavailable</string>
+    <string name="proxy_status_card_off_title">Proxy Off (Direct)</string>
+    <string name="proxy_switch_on_label">Proxy On</string>
+    <string name="proxy_switch_off_label">Proxy Off</string>
+    <string name="proxy_switched_on_toast">Proxy enabled: %1$s</string>
+    <string name="proxy_switched_off_toast">Proxy disabled (Direct)</string>
+    <string name="proxy_node_applied_off_toast">Node applied: %1$s (turn on the top switch to enable proxy)</string>
 </resources>

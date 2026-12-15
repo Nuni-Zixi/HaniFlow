@@ -275,7 +275,7 @@ class HanimeNetwork(
         val net = prefs.networkSettings.value
         val ps = prefs.proxySettings.value
         val rev = proxyManager.proxyRevision
-        val key = "${ps.mode}:${ps.httpHost}:${ps.httpPort}:${ps.socksHost}:${ps.socksPort}:${ps.kernelLocalPort}:$rev|${net.directConnectMode}|${net.preferredCfIp}|${prefs.activeSite.value.id}"
+        val key = "${ps.enabled}:${ps.mode}:${ps.httpHost}:${ps.httpPort}:${ps.socksHost}:${ps.socksPort}:${ps.kernelLocalPort}:$rev|${net.directConnectMode}|${net.preferredCfIp}|${prefs.activeSite.value.id}"
         if (key != cachedNetKey) {
             synchronized(this) {
                 if (key != cachedNetKey) {

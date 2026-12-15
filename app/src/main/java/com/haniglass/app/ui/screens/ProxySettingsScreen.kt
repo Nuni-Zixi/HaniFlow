@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -93,7 +94,9 @@ fun ProxySettingsScreen(
     val isTestingAllNodes by proxyManager.isTestingAllNodes.collectAsState()
     val currentCountry by app.network.currentCountry.collectAsState()
 
-    var selectedMode by remember(ps.mode) { mutableStateOf(ps.modeEnum) }
+    var selectedMode by remember(ps.mode) {
+        mutableStateOf(if (ps.modeEnum == ProxyMode.DIRECT) ProxyMode.MIHOMO else ps.modeEnum)
+    }
     var httpHost by remember(ps.httpHost) { mutableStateOf(ps.httpHost) }
     var httpPort by remember(ps.httpPort) { mutableStateOf(ps.httpPort.takeIf { it > 0 }?.toString() ?: "7890") }
     var httpUser by remember(ps.httpUsername) { mutableStateOf(ps.httpUsername) }
@@ -116,27 +119,31 @@ fun ProxySettingsScreen(
     var rawConfigInput by remember(ps.rawCustomConfig) { mutableStateOf(ps.rawCustomConfig) }
     var applying by remember { mutableStateOf(false) }
 
+    fun buildDraftSettings(enabledOverride: Boolean = ps.enabled) = ps.copy(
+        enabled = enabledOverride,
+        mode = selectedMode.id,
+        httpHost = httpHost.trim(),
+        httpPort = httpPort.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 7890,
+        httpUsername = httpUser.trim(),
+        httpPassword = httpPass,
+        socksHost = socksHost.trim(),
+        socksPort = socksPort.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 7891,
+        socksUsername = socksUser.trim(),
+        socksPassword = socksPass,
+        dnsServer = dnsInput.trim().ifBlank { "1.1.1.1" },
+        kernelLocalPort = localPortInput.trim().toIntOrNull()?.coerceIn(1024, 65000) ?: 17890,
+    )
+
     fun persistDraftFields() {
-        prefs.updateProxySettings {
-            it.copy(
-                mode = selectedMode.id,
-                httpHost = httpHost.trim(),
-                httpPort = httpPort.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 7890,
-                httpUsername = httpUser.trim(),
-                httpPassword = httpPass,
-                socksHost = socksHost.trim(),
-                socksPort = socksPort.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 7891,
-                socksUsername = socksUser.trim(),
-                socksPassword = socksPass,
-                dnsServer = dnsInput.trim().ifBlank { "1.1.1.1" },
-                kernelLocalPort = localPortInput.trim().toIntOrNull()?.coerceIn(1024, 65000) ?: 17890,
-            )
-        }
+        val draft = buildDraftSettings(enabledOverride = ps.enabled)
+        prefs.updateProxySettings { draft }
     }
 
-    fun applyProxyNow() {
+    // 顶部总开关：仅由此开关控制「开启代理 / 关闭代理」
+    fun toggleProxyMasterSwitch(turnOn: Boolean) {
         if (applying) return
-        persistDraftFields()
+        val next = buildDraftSettings(enabledOverride = turnOn)
+        prefs.updateProxySettings { next }
         applying = true
         scope.launch {
             val res = proxyManager.applyCurrentProxy()
@@ -145,7 +152,50 @@ fun ProxySettingsScreen(
             res.onSuccess {
                 Toast.makeText(
                     context,
-                    context.getString(R.string.proxy_applied_toast, proxyModeLabel(context, selectedMode)),
+                    if (turnOn) {
+                        context.getString(R.string.proxy_switched_on_toast, proxyModeLabel(context, selectedMode))
+                    } else {
+                        context.getString(R.string.proxy_switched_off_toast)
+                    },
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }.onFailure { err ->
+                // 启动失败自动回退开关为关闭状态
+                if (turnOn) {
+                    prefs.updateProxySettings { it.copy(enabled = false) }
+                }
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.proxy_apply_failed_toast, err.message.orEmpty()),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    // 「应用代理」仅应用/保存当前所选节点与配置（不自动开启代理；若代理已开启则热切换至该节点）
+    fun applyProxyNow() {
+        if (applying) return
+        val wasEnabled = ps.enabled
+        val next = buildDraftSettings(enabledOverride = wasEnabled)
+        prefs.updateProxySettings { next }
+        if (!wasEnabled) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.proxy_node_applied_off_toast, proxyManager.currentDisplayNodeName()),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        applying = true
+        scope.launch {
+            val res = proxyManager.applyCurrentProxy()
+            app.pageCache.clearAll()
+            applying = false
+            res.onSuccess {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.proxy_applied_toast, proxyManager.currentDisplayNodeName()),
                     Toast.LENGTH_SHORT,
                 ).show()
             }.onFailure { err ->
@@ -158,14 +208,12 @@ fun ProxySettingsScreen(
         }
     }
 
+    // 「一键测试代理」仅做独立隔离测试，绝不自动开启或修改全局代理状态
     fun runProxyTestNow() {
         if (isTesting) return
-        persistDraftFields()
+        val draft = buildDraftSettings(enabledOverride = false)
         scope.launch {
-            val res = proxyManager.testCurrentProxy()
-            if (res.success && res.countryDisplay.isNotBlank()) {
-                app.network.updateDetectedCountry(res.countryDisplay)
-            }
+            val res = proxyManager.testCurrentProxy(targetSettings = draft)
             Toast.makeText(
                 context,
                 if (res.success) {
@@ -193,50 +241,54 @@ fun ProxySettingsScreen(
                 contentPadding = PaddingValues(top = 104.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 1. 应用代理时的顶部实时状态卡片（节点名称 / IP国家 / IP:端口 / DNS / IP类型 + 一键打码按钮）
-                if (ps.modeEnum.isEnabled) {
-                    item(key = "proxy_active_status_card") {
-                        val masked = ps.maskStatusInfo
-                        val tr = testResult
-                        val nodeDisplay = if (masked) "••••••" else {
-                            tr?.nodeName?.takeIf { it.isNotBlank() } ?: proxyManager.currentDisplayNodeName()
+                // 1. 顶部常驻代理信息卡片（节点名称 / IP国家 / IP:端口 / DNS / IP类型；右侧提供「开启/关闭代理」总开关 + 下方「一键打码」按钮）
+                item(key = "proxy_active_status_card") {
+                    val masked = ps.maskStatusInfo
+                    val tr = testResult
+                    val isProxyOn = ps.isProxyActive
+                    val isActiveOk = isProxyOn && (!ps.modeEnum.isKernelMode || kernelRunning)
+                    val nodeDisplay = if (masked) "••••••" else {
+                        proxyManager.currentDisplayNodeName().ifBlank { tr?.nodeName.orEmpty() }
+                    }
+                    val countryDisplay = if (masked) "••••••" else {
+                        tr?.countryDisplay?.takeIf { it.isNotBlank() } ?: currentCountry
+                    }
+                    val ipPortDisplay = if (masked) "•••.•••.•••.•••:••••" else {
+                        if (tr != null && tr.success && tr.exitIp.isNotBlank()) {
+                            "${tr.exitIp}:${tr.exitPort}"
+                        } else {
+                            proxyManager.currentDisplayServerPort()
                         }
-                        val countryDisplay = if (masked) "••••••" else {
-                            tr?.countryDisplay?.takeIf { it.isNotBlank() } ?: currentCountry
-                        }
-                        val ipPortDisplay = if (masked) "•••.•••.•••.•••:••••" else {
-                            if (tr != null && tr.success && tr.exitIp.isNotBlank()) {
-                                "${tr.exitIp}:${tr.exitPort}"
-                            } else {
-                                proxyManager.currentDisplayServerPort()
-                            }
-                        }
-                        val dnsDisplay = if (masked) "••••••" else {
-                            tr?.dnsDisplay?.takeIf { it.isNotBlank() } ?: ps.dnsServer.ifBlank { "1.1.1.1" }
-                        }
-                        val ipTypeDisplay = if (masked) "••••••" else {
-                            tr?.ipTypeLabel?.takeIf { it.isNotBlank() } ?: stringResource(R.string.proxy_ip_type_untested)
-                        }
-                        val isActiveOk = if (ps.modeEnum.isKernelMode) kernelRunning else true
+                    }
+                    val dnsDisplay = if (masked) "••••••" else {
+                        tr?.dnsDisplay?.takeIf { it.isNotBlank() } ?: ps.dnsServer.ifBlank { "1.1.1.1" }
+                    }
+                    val ipTypeDisplay = if (masked) "••••••" else {
+                        tr?.ipTypeLabel?.takeIf { it.isNotBlank() } ?: stringResource(R.string.proxy_ip_type_untested)
+                    }
 
-                        LiquidGlassSurface(
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        backdrop = null,
+                        elevated = true,
+                    ) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            backdrop = null,
-                            elevated = true,
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -246,13 +298,31 @@ fun ProxySettingsScreen(
                                             modifier = Modifier
                                                 .size(9.dp)
                                                 .clip(CircleShape)
-                                                .background(if (isActiveOk) Color(0xFF22C55E) else cs.error),
+                                                .background(
+                                                    when {
+                                                        isActiveOk -> Color(0xFF22C55E)
+                                                        isProxyOn -> cs.error
+                                                        else -> cs.onSurfaceVariant.copy(alpha = 0.45f)
+                                                    },
+                                                ),
                                         )
                                         Text(
-                                            text = stringResource(R.string.proxy_status_card_title),
+                                            text = stringResource(
+                                                if (isProxyOn) R.string.proxy_status_card_title else R.string.proxy_status_card_off_title,
+                                            ),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = cs.onSurface,
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = proxyModeLabel(context, ps.modeEnum),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isProxyOn) cs.primary else cs.onSurfaceVariant,
                                         )
                                         if (tr != null && tr.success && tr.latencyMs > 0L) {
                                             Box(
@@ -270,8 +340,32 @@ fun ProxySettingsScreen(
                                             }
                                         }
                                     }
+                                }
 
-                                    // 一键打码隐藏按钮
+                                // 右侧垂直区：上方为「开启/关闭代理」开关，下方紧邻「一键打码」按钮
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                if (isProxyOn) R.string.proxy_switch_on_label else R.string.proxy_switch_off_label,
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isProxyOn) cs.primary else cs.onSurfaceVariant,
+                                        )
+                                        Switch(
+                                            checked = isProxyOn,
+                                            enabled = !applying,
+                                            onCheckedChange = { turnOn -> toggleProxyMasterSwitch(turnOn) },
+                                        )
+                                    }
+
                                     LiquidGlassChip(
                                         text = stringResource(
                                             if (masked) R.string.proxy_unmask_btn else R.string.proxy_mask_btn,
@@ -285,55 +379,55 @@ fun ProxySettingsScreen(
                                         },
                                     )
                                 }
+                            }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    ProxyInfoCell(
-                                        label = stringResource(R.string.proxy_field_node),
-                                        value = nodeDisplay,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    ProxyInfoCell(
-                                        label = stringResource(R.string.proxy_field_country),
-                                        value = countryDisplay,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    ProxyInfoCell(
-                                        label = stringResource(R.string.proxy_field_ip_port),
-                                        value = ipPortDisplay,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    ProxyInfoCell(
-                                        label = stringResource(R.string.proxy_field_dns),
-                                        value = dnsDisplay,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
                                 ProxyInfoCell(
-                                    label = stringResource(R.string.proxy_field_ip_type),
-                                    value = if (!masked && tr?.ispOrg?.isNotBlank() == true) {
-                                        "$ipTypeDisplay · ${tr.ispOrg}"
-                                    } else {
-                                        ipTypeDisplay
-                                    },
-                                    highlight = !masked && tr?.success == true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    label = stringResource(R.string.proxy_field_node),
+                                    value = nodeDisplay,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ProxyInfoCell(
+                                    label = stringResource(R.string.proxy_field_country),
+                                    value = countryDisplay,
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ProxyInfoCell(
+                                    label = stringResource(R.string.proxy_field_ip_port),
+                                    value = ipPortDisplay,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ProxyInfoCell(
+                                    label = stringResource(R.string.proxy_field_dns),
+                                    value = dnsDisplay,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+
+                            ProxyInfoCell(
+                                label = stringResource(R.string.proxy_field_ip_type),
+                                value = if (!masked && tr?.ispOrg?.isNotBlank() == true) {
+                                    "$ipTypeDisplay · ${tr.ispOrg}"
+                                } else {
+                                    ipTypeDisplay
+                                },
+                                highlight = !masked && tr?.success == true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
 
-                // 2. 代理模式与内核选择
+                // 2. 代理协议与内核选择（开启/关闭由顶部总开关独立控制）
                 item(key = "proxy_mode_section") {
                     Column {
                         LiquidGlassSectionHeader(title = stringResource(R.string.proxy_mode_section_title))
@@ -354,7 +448,12 @@ fun ProxySettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    ProxyMode.entries.forEach { mode ->
+                                    listOf(
+                                        ProxyMode.HTTP,
+                                        ProxyMode.SOCKS5,
+                                        ProxyMode.MIHOMO,
+                                        ProxyMode.SINGBOX,
+                                    ).forEach { mode ->
                                         LiquidGlassChip(
                                             text = proxyModeLabel(context, mode),
                                             selected = selectedMode == mode,

@@ -188,7 +188,8 @@ data class ProxyNode(
 )
 
 data class ProxySettings(
-    val mode: String = ProxyMode.DIRECT.id,
+    val enabled: Boolean = false,
+    val mode: String = ProxyMode.MIHOMO.id,
     val httpHost: String = "",
     val httpPort: Int = 7890,
     val httpUsername: String = "",
@@ -206,6 +207,7 @@ data class ProxySettings(
     val maskStatusInfo: Boolean = false,
 ) {
     val modeEnum: ProxyMode get() = ProxyMode.fromId(mode)
+    val isProxyActive: Boolean get() = enabled && modeEnum != ProxyMode.DIRECT
     val selectedNode: ProxyNode? get() = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
 }
 
@@ -527,11 +529,20 @@ class AppPrefs(context: Context) {
         val legacyHost = sp.getString("net_proxy_host", "") ?: ""
         val legacyPort = sp.getInt("net_proxy_port", 0)
         val savedMode = sp.getString("proxy_mode", null)
-        val mode = when {
+        val rawMode = when {
             !savedMode.isNullOrBlank() -> savedMode
             legacyHost.isNotBlank() && legacyPort in 1..65535 -> ProxyMode.HTTP.id
-            else -> ProxyMode.DIRECT.id
+            else -> ProxyMode.MIHOMO.id
         }
+        val enabled = if (sp.contains("proxy_enabled")) {
+            sp.getBoolean("proxy_enabled", false)
+        } else {
+            rawMode != ProxyMode.DIRECT.id && (
+                (rawMode == ProxyMode.HTTP.id && legacyHost.isNotBlank()) ||
+                    rawMode != ProxyMode.HTTP.id
+                )
+        }
+        val normalizedMode = if (rawMode == ProxyMode.DIRECT.id) ProxyMode.MIHOMO.id else rawMode
         val nodesRaw = sp.getString("proxy_nodes_json", "[]") ?: "[]"
         val parsedNodes = runCatching {
             val arr = JSONArray(nodesRaw)
@@ -557,7 +568,8 @@ class AppPrefs(context: Context) {
             }
         }.getOrDefault(emptyList())
         return ProxySettings(
-            mode = mode,
+            enabled = enabled,
+            mode = normalizedMode,
             httpHost = sp.getString("proxy_http_host", legacyHost) ?: legacyHost,
             httpPort = sp.getInt("proxy_http_port", if (legacyPort in 1..65535) legacyPort else 7890),
             httpUsername = sp.getString("proxy_http_user", "") ?: "",
@@ -595,6 +607,7 @@ class AppPrefs(context: Context) {
             )
         }
         sp.edit()
+            .putBoolean("proxy_enabled", next.enabled)
             .putString("proxy_mode", next.mode)
             .putString("proxy_http_host", next.httpHost)
             .putInt("proxy_http_port", next.httpPort)

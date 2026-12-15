@@ -668,4 +668,10 @@
     <string name="proxy_node_test_single">測定</string>
     <string name="proxy_node_ok_fmt">利用可 · %1$dms</string>
     <string name="proxy_node_unavailable">利用不可</string>
+    <string name="proxy_status_card_off_title">プロキシ無効（直接接続）</string>
+    <string name="proxy_switch_on_label">オン</string>
+    <string name="proxy_switch_off_label">オフ</string>
+    <string name="proxy_switched_on_toast">プロキシを有効化：%1$s</string>
+    <string name="proxy_switched_off_toast">プロキシを無効化（直接接続）</string>
+    <string name="proxy_node_applied_off_toast">ノードを適用：%1$s（上部のスイッチで有効化してください）</string>
 </resources>

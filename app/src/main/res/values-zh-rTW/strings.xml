@@ -668,4 +668,10 @@
     <string name="proxy_node_test_single">測速</string>
     <string name="proxy_node_ok_fmt">可用 · %1$dms</string>
     <string name="proxy_node_unavailable">不可用</string>
+    <string name="proxy_status_card_off_title">代理未開啟（直連）</string>
+    <string name="proxy_switch_on_label">已開啟</string>
+    <string name="proxy_switch_off_label">已關閉</string>
+    <string name="proxy_switched_on_toast">已開啟代理：%1$s</string>
+    <string name="proxy_switched_off_toast">已關閉代理（直連）</string>
+    <string name="proxy_node_applied_off_toast">已套用節點：%1$s（代理未開啟，點擊頂部開關啟用）</string>
 </resources>

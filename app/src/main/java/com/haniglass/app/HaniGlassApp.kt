@@ -50,7 +50,7 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
         updateManager = UpdateManager(this, prefs, network)
 
         appScope.launch {
-            if (prefs.proxySettings.value.modeEnum.isEnabled) {
+            if (prefs.proxySettings.value.isProxyActive) {
                 proxyManager.applyCurrentProxy()
             }
             network.refreshCurrentCountry()

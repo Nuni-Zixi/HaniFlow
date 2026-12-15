@@ -1574,7 +1574,7 @@ fun SettingsScreen(
                         LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_proxy))
                         val proxyCardShape = RoundedCornerShape(24.dp)
                         val modeLabel = proxyModeLabel(context, proxySettings.modeEnum)
-                        val proxySub = if (proxySettings.modeEnum.isEnabled) {
+                        val proxySub = if (proxySettings.isProxyActive) {
                             val summary = app.proxyManager.activeProxySummary().ifBlank { modeLabel }
                             val lat = proxyTestResult?.takeIf { it.success && it.latencyMs > 0L }?.let { " · ${it.latencyMs}ms" }.orEmpty()
                             "$summary$lat"
@@ -1620,7 +1620,7 @@ fun SettingsScreen(
                                         Text(
                                             text = proxySub,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (proxySettings.modeEnum.isEnabled) cs.primary else cs.onSurfaceVariant,
+                                            color = if (proxySettings.isProxyActive) cs.primary else cs.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )

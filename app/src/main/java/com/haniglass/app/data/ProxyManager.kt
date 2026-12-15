@@ -422,6 +422,7 @@ class ProxyManager(
 
     fun activeProxySpec(): Pair<Proxy, Pair<String, String>?>? {
         val ps = prefs.proxySettings.value
+        if (!ps.isProxyActive) return null
         return when (ps.modeEnum) {
             ProxyMode.DIRECT -> null
             ProxyMode.HTTP -> {
@@ -446,6 +447,7 @@ class ProxyManager(
 
     fun activeProxySummary(): String {
         val ps = prefs.proxySettings.value
+        if (!ps.isProxyActive) return ""
         return when (ps.modeEnum) {
             ProxyMode.DIRECT -> ""
             ProxyMode.HTTP -> "HTTP · ${ps.httpHost}:${ps.httpPort}"
@@ -482,6 +484,13 @@ class ProxyManager(
     suspend fun applyCurrentProxy(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val ps = prefs.proxySettings.value
+            if (!ps.isProxyActive) {
+                stopKernelInternal()
+                configureGlobalSocksAuth(ps)
+                _kernelError.value = null
+                _proxyRevision.incrementAndGet()
+                return@runCatching Unit
+            }
             configureGlobalSocksAuth(ps)
             when (ps.modeEnum) {
                 ProxyMode.DIRECT -> {
@@ -537,7 +546,7 @@ class ProxyManager(
     }
 
     private fun configureGlobalSocksAuth(ps: ProxySettings) {
-        if (ps.modeEnum == ProxyMode.SOCKS5 && ps.socksUsername.isNotBlank()) {
+        if (ps.isProxyActive && ps.modeEnum == ProxyMode.SOCKS5 && ps.socksUsername.isNotBlank()) {
             val user = ps.socksUsername
             val pass = ps.socksPassword.toCharArray()
             Authenticator.setDefault(
@@ -663,34 +672,117 @@ class ProxyManager(
         }.getOrDefault(false)
     }
 
-    suspend fun testCurrentProxy(): ProxyTestResult = withContext(Dispatchers.IO) {
+    /**
+     * 独立隔离测试指定代理配置（绝不开启、修改或影响全局运行中的代理状态）：
+     * - HTTP / SOCKS5：通过临时 OkHttpClient 直接连向目标代理测速；
+     * - Mihomo / Sing-box：启动独立临时一次性测速进程在随机空闲端口测完即销毁，绝不自动启用全局代理！
+     */
+    suspend fun testCurrentProxy(targetSettings: ProxySettings? = null): ProxyTestResult = withContext(Dispatchers.IO) {
         _isTesting.value = true
-        val ps = prefs.proxySettings.value
-        val nodeName = currentDisplayNodeName()
+        val ps = targetSettings ?: prefs.proxySettings.value
+        val nodeName = when (ps.modeEnum) {
+            ProxyMode.DIRECT -> "Direct"
+            ProxyMode.HTTP -> "HTTP (${ps.httpHost.ifBlank { "-" }})"
+            ProxyMode.SOCKS5 -> "SOCKS5 (${ps.socksHost.ifBlank { "-" }})"
+            ProxyMode.MIHOMO -> ps.selectedNode?.name ?: "Mihomo Custom"
+            ProxyMode.SINGBOX -> ps.selectedNode?.name ?: "Sing-box Custom"
+        }
         val dnsText = ps.dnsServer.ifBlank { "1.1.1.1" }
 
+        var tempProbeProcess: Process? = null
         val res = runCatching {
-            if (ps.modeEnum.isKernelMode && (!_kernelRunning.value || activeKernelMode != ps.modeEnum)) {
-                applyCurrentProxy().getOrThrow()
-            } else {
-                configureGlobalSocksAuth(ps)
+            val spec: Pair<Proxy, Pair<String, String>?> = when (ps.modeEnum) {
+                ProxyMode.DIRECT -> error("Please select a proxy mode first")
+                ProxyMode.HTTP -> {
+                    require(ps.httpHost.isNotBlank() && ps.httpPort in 1..65535) {
+                        "HTTP proxy host or port is invalid"
+                    }
+                    val auth = if (ps.httpUsername.isNotBlank()) ps.httpUsername to ps.httpPassword else null
+                    Proxy(Proxy.Type.HTTP, InetSocketAddress(ps.httpHost.trim(), ps.httpPort)) to auth
+                }
+                ProxyMode.SOCKS5 -> {
+                    require(ps.socksHost.isNotBlank() && ps.socksPort in 1..65535) {
+                        "SOCKS5 proxy host or port is invalid"
+                    }
+                    val auth = if (ps.socksUsername.isNotBlank()) ps.socksUsername to ps.socksPassword else null
+                    Proxy(Proxy.Type.SOCKS, InetSocketAddress(ps.socksHost.trim(), ps.socksPort)) to auth
+                }
+                ProxyMode.MIHOMO -> {
+                    val bin = mihomoBinary()
+                    require(bin.exists() && bin.length() > 100_000L) { "libmihomo.so not packaged in APK" }
+                    val workDir = File(context.filesDir, "proxy_single_probe_mihomo").apply { mkdirs() }
+                    val probePort = findFreeLocalPort()
+                    val yaml = if (ps.rawCustomConfig.trim().contains("proxies:")) {
+                        injectMihomoLocalPort(ps.rawCustomConfig, probePort)
+                    } else {
+                        val node = ps.selectedNode ?: error("Please import and select a proxy node first")
+                        buildMihomoYaml(node, dnsText, probePort)
+                    }
+                    val cfgFile = File(workDir, "single_probe.yaml")
+                    cfgFile.writeText(yaml, Charsets.UTF_8)
+                    val pb = ProcessBuilder(bin.absolutePath, "-d", workDir.absolutePath, "-f", cfgFile.absolutePath)
+                        .directory(workDir)
+                        .redirectErrorStream(true)
+                    pb.environment()["HOME"] = workDir.absolutePath
+                    val proc = pb.start()
+                    tempProbeProcess = proc
+                    var ready = false
+                    for (i in 0 until 32) {
+                        if (!proc.isAlive) break
+                        if (probeLocalPort(probePort)) {
+                            ready = true
+                            break
+                        }
+                        delay(100L)
+                    }
+                    require(ready && proc.isAlive) { "Mihomo probe instance failed to start" }
+                    Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", probePort)) to null
+                }
+                ProxyMode.SINGBOX -> {
+                    val bin = singboxBinary()
+                    require(bin.exists() && bin.length() > 100_000L) { "libsingbox.so not packaged in APK" }
+                    val workDir = File(context.filesDir, "proxy_single_probe_singbox").apply { mkdirs() }
+                    val probePort = findFreeLocalPort()
+                    val jsonText = if (ps.rawCustomConfig.trim().startsWith("{")) {
+                        injectSingboxLocalPort(ps.rawCustomConfig, probePort)
+                    } else {
+                        val node = ps.selectedNode ?: error("Please import and select a proxy node first")
+                        buildSingboxJson(node, dnsText, probePort)
+                    }
+                    val cfgFile = File(workDir, "single_probe.json")
+                    cfgFile.writeText(jsonText, Charsets.UTF_8)
+                    val pb = ProcessBuilder(bin.absolutePath, "run", "-c", cfgFile.absolutePath, "-D", workDir.absolutePath)
+                        .directory(workDir)
+                        .redirectErrorStream(true)
+                    pb.environment()["HOME"] = workDir.absolutePath
+                    val proc = pb.start()
+                    tempProbeProcess = proc
+                    var ready = false
+                    for (i in 0 until 32) {
+                        if (!proc.isAlive) break
+                        if (probeLocalPort(probePort)) {
+                            ready = true
+                            break
+                        }
+                        delay(100L)
+                    }
+                    require(ready && proc.isAlive) { "Sing-box probe instance failed to start" }
+                    Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", probePort)) to null
+                }
             }
 
-            val spec = activeProxySpec()
             val builder = OkHttpClient.Builder()
                 .dns(Dns.SYSTEM)
+                .proxy(spec.first)
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(12, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)
 
-            if (spec != null) {
-                builder.proxy(spec.first)
-                val auth = spec.second
-                if (auth != null && spec.first.type() == Proxy.Type.HTTP) {
-                    val cred = Credentials.basic(auth.first, auth.second)
-                    builder.proxyAuthenticator { _, response ->
-                        response.request.newBuilder().header("Proxy-Authorization", cred).build()
-                    }
+            val auth = spec.second
+            if (auth != null && spec.first.type() == Proxy.Type.HTTP) {
+                val cred = Credentials.basic(auth.first, auth.second)
+                builder.proxyAuthenticator { _, response ->
+                    response.request.newBuilder().header("Proxy-Authorization", cred).build()
                 }
             }
             val testClient = builder.build()
@@ -793,6 +885,10 @@ class ProxyManager(
                 error = err.message ?: "Proxy test failed",
             )
         }
+
+        // 销毁一次性临时测速进程，确保绝不残留或干扰全局代理状态
+        runCatching { tempProbeProcess?.destroy() }
+        runCatching { tempProbeProcess?.destroyForcibly() }
 
         _lastTestResult.value = res
         _isTesting.value = false
