@@ -10,6 +10,7 @@ import com.haniglass.app.data.AppPrefs
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PageCacheStore
 import com.haniglass.app.data.ProxyManager
+import com.haniglass.app.data.UpdateManager
 import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.player.Anime4KPluginManager
 import com.haniglass.app.player.MpvPlayerEngine
@@ -33,6 +34,8 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
         private set
     lateinit var downloader: VideoDownloader
         private set
+    lateinit var updateManager: UpdateManager
+        private set
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -44,6 +47,7 @@ class HaniGlassApp : Application(), ImageLoaderFactory {
         anime4kManager = Anime4KPluginManager(this, prefs)
         pageCache = PageCacheStore()
         downloader = VideoDownloader(this, prefs, network)
+        updateManager = UpdateManager(this, prefs, network)
 
         appScope.launch {
             if (prefs.proxySettings.value.modeEnum.isEnabled) {

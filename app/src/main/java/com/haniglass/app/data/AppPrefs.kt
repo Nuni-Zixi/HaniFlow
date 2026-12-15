@@ -142,6 +142,23 @@ data class GestureSettings(
     val pinchZoomEnabled: Boolean = true,
 )
 
+enum class UpdateChannel(val id: String) {
+    STABLE("stable"),
+    CI_BETA("ci_beta");
+
+    companion object {
+        fun fromId(id: String?): UpdateChannel =
+            entries.firstOrNull { it.id == id } ?: STABLE
+    }
+}
+
+data class UpdateSettings(
+    val channel: String = UpdateChannel.STABLE.id,
+    val githubToken: String = "",
+) {
+    val channelEnum: UpdateChannel get() = UpdateChannel.fromId(channel)
+}
+
 enum class ProxyMode(val id: String) {
     DIRECT("direct"),
     HTTP("http"),
@@ -236,6 +253,9 @@ class AppPrefs(context: Context) {
 
     private val _proxySettings = MutableStateFlow(loadProxySettings())
     val proxySettings: StateFlow<ProxySettings> = _proxySettings.asStateFlow()
+
+    private val _updateSettings = MutableStateFlow(loadUpdateSettings())
+    val updateSettings: StateFlow<UpdateSettings> = _updateSettings.asStateFlow()
 
     private val _userProfile = MutableStateFlow(loadUserProfile(_activeSite.value))
     val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
@@ -481,6 +501,20 @@ class AppPrefs(context: Context) {
             .putString("gesture_right_v", next.rightVerticalAction)
             .putBoolean("gesture_single_tap_hud", next.singleTapToggleHud)
             .putBoolean("gesture_pinch_zoom", next.pinchZoomEnabled)
+            .apply()
+    }
+
+    private fun loadUpdateSettings(): UpdateSettings = UpdateSettings(
+        channel = sp.getString("update_channel", UpdateChannel.STABLE.id) ?: UpdateChannel.STABLE.id,
+        githubToken = sp.getString("update_github_token", "") ?: "",
+    )
+
+    fun updateUpdateSettings(transform: (UpdateSettings) -> UpdateSettings) {
+        val next = transform(_updateSettings.value)
+        _updateSettings.value = next
+        sp.edit()
+            .putString("update_channel", next.channel)
+            .putString("update_github_token", next.githubToken)
             .apply()
     }
 

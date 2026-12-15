@@ -46,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -88,6 +89,9 @@ import com.haniglass.app.data.FrameSyncMode
 import com.haniglass.app.data.HanimeMirrors
 import com.haniglass.app.data.PlayerCore
 import com.haniglass.app.data.SiteSource
+import com.haniglass.app.data.UpdateChannel
+import com.haniglass.app.data.UpdateManager
+import com.haniglass.app.data.VideoDownloader
 import com.haniglass.app.player.Anime4KPluginManager
 import com.haniglass.app.player.ShaderPluginNode
 import com.haniglass.app.ui.CloudflareActivity
@@ -171,6 +175,8 @@ fun SettingsScreen(
     val networkSettings by prefs.networkSettings.collectAsState()
     val proxySettings by prefs.proxySettings.collectAsState()
     val proxyTestResult by app.proxyManager.lastTestResult.collectAsState()
+    val updateSettings by prefs.updateSettings.collectAsState()
+    val updateState by app.updateManager.state.collectAsState()
     val privacySettings by prefs.privacySettings.collectAsState()
     val displaySettings by prefs.displaySettings.collectAsState()
     val downloads by app.downloader.downloads.collectAsState()
@@ -189,6 +195,8 @@ fun SettingsScreen(
     var probingDirectIp by remember { mutableStateOf(false) }
     var pendingConfirm by remember { mutableStateOf<PendingSettingConfirm?>(null) }
     var pendingNetworkNotice by remember { mutableStateOf<PendingNetworkNotice?>(null) }
+    var showUpdateTokenDialog by remember { mutableStateOf(false) }
+    var updateTokenInput by remember(updateSettings.githubToken) { mutableStateOf(updateSettings.githubToken) }
     var cookieInput by remember { mutableStateOf("") }
     var cacheBytes by remember { mutableLongStateOf(app.computeCacheBytes()) }
     var settingsSearchQuery by remember { mutableStateOf("") }
@@ -554,11 +562,17 @@ fun SettingsScreen(
                             onJump = { scope.launch { listState.animateScrollToItem(10) } },
                         ),
                         SettingsSearchEntry(
+                            title = stringResource(R.string.settings_sec_update),
+                            subtitle = "${stringResource(R.string.update_channel_stable)} · ${stringResource(R.string.update_channel_ci)}",
+                            keywords = "更新 检查更新 在线更新 测试版 稳定版 ci release update apk",
+                            onJump = { scope.launch { listState.animateScrollToItem(11) } },
+                        ),
+                        SettingsSearchEntry(
                             title = stringResource(R.string.settings_about_title),
                             subtitle = "HaniFlow v${BuildConfig.VERSION_NAME}",
                             keywords = "关于 版本 协议 开源 免责声明 github about version license",
                             onJump = {
-                                scope.launch { listState.animateScrollToItem(11) }
+                                scope.launch { listState.animateScrollToItem(12) }
                                 showAboutDialog = true
                             },
                         ),
@@ -1888,6 +1902,397 @@ fun SettingsScreen(
                     }
                 }
 
+                // ============ 5.5 在线更新（两个独立卡片：通道与版本检测 + 点击下载更新，位于关于卡片正上方） ============
+                item(key = "online_update_section") {
+                    val activeChannel = updateSettings.channelEnum
+                    val info = updateState.latestInfo
+
+                    fun triggerCheckAndMaybeDownload(autoDownload: Boolean) {
+                        if (updateState.isChecking || updateState.isDownloading) return
+                        scope.launch {
+                            app.updateManager.checkForUpdate(activeChannel)
+                                .onSuccess { res ->
+                                    if (autoDownload) {
+                                        app.updateManager.startDownloadAndInstall(
+                                            info = res,
+                                            onNeedPermission = {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.update_need_install_perm_toast),
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            },
+                                            onError = { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.update_download_failed_toast, err),
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            },
+                                        )
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            if (res.hasUpdate) {
+                                                context.getString(R.string.update_found_toast, res.versionLabel)
+                                            } else {
+                                                context.getString(R.string.update_up_to_date_toast, res.versionLabel)
+                                            },
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                                .onFailure { err ->
+                                    val msg = if (err.message == "NO_STABLE_RELEASE") {
+                                        context.getString(R.string.update_no_stable_release)
+                                    } else {
+                                        err.message ?: context.getString(R.string.error_network_default)
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_update))
+
+                        // 卡片一：选择更新通道（CI 测试版 / 稳定版）并在线检测最新版本
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.update_channel_card_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.update_current_version_fmt,
+                                                BuildConfig.VERSION_NAME,
+                                                BuildConfig.GIT_SHA,
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.onSurfaceVariant,
+                                        )
+                                    }
+                                    LiquidGlassIconButton(
+                                        icon = GlassIcons.Shield,
+                                        contentDescription = stringResource(R.string.update_token_btn),
+                                        backdrop = null,
+                                        size = 38.dp,
+                                        iconSize = 18.dp,
+                                        highlighted = updateSettings.githubToken.isNotBlank(),
+                                        onClick = {
+                                            updateTokenInput = updateSettings.githubToken
+                                            showUpdateTokenDialog = true
+                                        },
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.update_channel_stable),
+                                        selected = activeChannel == UpdateChannel.STABLE,
+                                        backdrop = null,
+                                        compact = true,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            if (activeChannel != UpdateChannel.STABLE) {
+                                                prefs.updateUpdateSettings { it.copy(channel = UpdateChannel.STABLE.id) }
+                                                app.updateManager.clearResult()
+                                            }
+                                        },
+                                    )
+                                    LiquidGlassChip(
+                                        text = stringResource(R.string.update_channel_ci),
+                                        selected = activeChannel == UpdateChannel.CI_BETA,
+                                        backdrop = null,
+                                        compact = true,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            if (activeChannel != UpdateChannel.CI_BETA) {
+                                                prefs.updateUpdateSettings { it.copy(channel = UpdateChannel.CI_BETA.id) }
+                                                app.updateManager.clearResult()
+                                            }
+                                        },
+                                    )
+                                }
+
+                                Text(
+                                    text = stringResource(
+                                        if (activeChannel == UpdateChannel.CI_BETA) {
+                                            R.string.update_channel_ci_desc
+                                        } else {
+                                            R.string.update_channel_stable_desc
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+
+                                // 检测结果摘要
+                                if (info != null) {
+                                    val badgeShape = RoundedCornerShape(14.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(badgeShape)
+                                            .background(cs.primary.copy(alpha = 0.09f))
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = if (info.hasUpdate) {
+                                                stringResource(R.string.update_status_new_fmt, info.versionLabel)
+                                            } else {
+                                                stringResource(R.string.update_status_latest_fmt, info.versionLabel)
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.primary,
+                                        )
+                                        val metaLine = listOf(
+                                            info.publishedAt,
+                                            if (info.sizeBytes > 0L) VideoDownloader.formatBytes(info.sizeBytes) else "",
+                                            info.assetName,
+                                        ).filter { it.isNotBlank() }.joinToString(" · ")
+                                        if (metaLine.isNotBlank()) {
+                                            Text(
+                                                text = metaLine,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (info.notes.isNotBlank()) {
+                                            Text(
+                                                text = info.notes,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = cs.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                } else if (!updateState.errorMessage.isNullOrBlank()) {
+                                    Text(
+                                        text = if (updateState.errorMessage == "NO_STABLE_RELEASE") {
+                                            stringResource(R.string.update_no_stable_release)
+                                        } else if (updateState.needsAuthHint) {
+                                            stringResource(R.string.update_auth_required_hint, updateState.errorMessage.orEmpty())
+                                        } else {
+                                            updateState.errorMessage.orEmpty()
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.error,
+                                    )
+                                }
+
+                                LiquidGlassCapsule(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { triggerCheckAndMaybeDownload(autoDownload = false) },
+                                    backdrop = null,
+                                    elevated = false,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 44.dp)
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (updateState.isChecking) {
+                                            CircularProgressIndicator(
+                                                color = cs.primary,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        } else {
+                                            Icon(
+                                                imageVector = GlassIcons.Refresh,
+                                                contentDescription = null,
+                                                tint = cs.primary,
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                            Spacer(Modifier.width(7.dp))
+                                        }
+                                        Text(
+                                            text = stringResource(
+                                                if (updateState.isChecking) R.string.update_checking_btn else R.string.update_check_btn,
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 卡片二：点击下载更新并安装（下载中显示实时进度、已下载大小/总大小与速度）
+                        val dlCardShape = RoundedCornerShape(24.dp)
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .jellyClickable(isGlassExpand = false, clipShape = dlCardShape) {
+                                    when {
+                                        updateState.isDownloading -> Unit
+                                        updateState.readyApkPath != null -> {
+                                            app.updateManager.installReadyApk {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.update_need_install_perm_toast),
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            }
+                                        }
+                                        info != null -> {
+                                            app.updateManager.startDownloadAndInstall(
+                                                info = info,
+                                                onNeedPermission = {
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.update_need_install_perm_toast),
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                },
+                                                onError = { err ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.update_download_failed_toast, err),
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                },
+                                            )
+                                        }
+                                        else -> triggerCheckAndMaybeDownload(autoDownload = true)
+                                    }
+                                },
+                            shape = dlCardShape,
+                            backdrop = null,
+                            elevated = false,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 15.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(
+                                            imageVector = GlassIcons.Download,
+                                            contentDescription = null,
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(23.dp),
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column {
+                                            Text(
+                                                text = when {
+                                                    updateState.isDownloading -> stringResource(
+                                                        R.string.update_downloading_title,
+                                                        updateState.downloadProgress,
+                                                    )
+                                                    updateState.readyApkPath != null -> stringResource(R.string.update_tap_install_title)
+                                                    else -> stringResource(R.string.update_download_card_title)
+                                                },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = cs.onSurface,
+                                            )
+                                            val dlSub = when {
+                                                updateState.isDownloading -> {
+                                                    val dl = VideoDownloader.formatBytes(updateState.downloadedBytes)
+                                                    val tot = if (updateState.totalBytes > 0L) VideoDownloader.formatBytes(updateState.totalBytes) else "--"
+                                                    val spd = VideoDownloader.formatSpeed(updateState.speedBytesPerSec)
+                                                    "$dl / $tot · $spd"
+                                                }
+                                                updateState.readyApkPath != null -> stringResource(R.string.update_ready_install_desc)
+                                                info != null -> stringResource(
+                                                    R.string.update_download_target_fmt,
+                                                    info.versionLabel,
+                                                )
+                                                else -> stringResource(
+                                                    if (activeChannel == UpdateChannel.CI_BETA) {
+                                                        R.string.update_download_card_ci_hint
+                                                    } else {
+                                                        R.string.update_download_card_stable_hint
+                                                    },
+                                                )
+                                            }
+                                            Text(
+                                                text = dlSub,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (info?.hasUpdate == true || updateState.readyApkPath != null) cs.primary else cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (updateState.isDownloading) {
+                                        LiquidGlassIconButton(
+                                            icon = GlassIcons.Close,
+                                            contentDescription = stringResource(R.string.action_cancel),
+                                            backdrop = null,
+                                            size = 36.dp,
+                                            iconSize = 17.dp,
+                                            onClick = { app.updateManager.cancelDownload() },
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = GlassIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = cs.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+
+                                if (updateState.isDownloading) {
+                                    LinearProgressIndicator(
+                                        progress = { updateState.downloadProgress / 100f },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(CircleShape),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // ============ 6. 关于界面入口 ============
                 item(key = "about_section") {
                     Column {
@@ -2012,6 +2417,62 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    // 可选 GitHub Token 配置弹窗（用于私有仓库或拉取 CI Actions 产物时鉴权）
+    if (showUpdateTokenDialog) {
+        LiquidGlassDialog(
+            onDismissRequest = { showUpdateTokenDialog = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.update_token_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.update_token_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = updateTokenInput,
+                        onValueChange = { updateTokenInput = it },
+                        placeholder = { Text("ghp_... / github_pat_...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            dismissButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_clear),
+                    onClick = {
+                        updateTokenInput = ""
+                        prefs.updateUpdateSettings { it.copy(githubToken = "") }
+                        showUpdateTokenDialog = false
+                    },
+                )
+            },
+            confirmButton = {
+                LiquidGlassDialogButton(
+                    text = stringResource(R.string.action_save),
+                    primary = true,
+                    onClick = {
+                        prefs.updateUpdateSettings { it.copy(githubToken = updateTokenInput.trim()) }
+                        showUpdateTokenDialog = false
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.update_token_saved_toast),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            },
+        )
     }
 
     // 直连 CDN / Host 与备用 CDN 应用提醒弹窗（注明支持站点、是否需要重启，并提供一键重启按钮）
