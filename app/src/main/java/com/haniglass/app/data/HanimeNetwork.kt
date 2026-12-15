@@ -498,6 +498,9 @@ class HanimeNetwork(
                     val targetUrl = when {
                         filter.query.isNotBlank() ->
                             "${baseUrl}s/${android.net.Uri.encode(filter.query)}?page=$safePage"
+                        // 无标签端点：标签点击落到站内关键词搜索，避免假装按标签筛选却回首页
+                        filter.tag.isNotBlank() ->
+                            "${baseUrl}s/${android.net.Uri.encode(filter.tag)}?page=$safePage"
                         filter.genre.isNotBlank() ->
                             "${baseUrl}c/${filter.genre}?page=$safePage"
                         else ->
@@ -533,6 +536,8 @@ class HanimeNetwork(
                         val targetUrl = when {
                             filter.query.isNotBlank() ->
                                 "${baseUrl}search/?q=${android.net.Uri.encode(filter.query)}&page=$safePage"
+                            filter.tag.isNotBlank() ->
+                                "${baseUrl}search/?q=${android.net.Uri.encode(filter.tag)}&page=$safePage"
                             filter.genre == "r18" ->
                                 if (safePage <= 1) "${baseUrl}sort/r18.html" else "${baseUrl}sort/r18/$safePage.html"
                             filter.genre == "r15" ->

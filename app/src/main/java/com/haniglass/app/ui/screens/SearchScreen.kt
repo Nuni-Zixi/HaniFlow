@@ -102,29 +102,6 @@ import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SEARCH_GENRE_RES = listOf(
-    "" to R.string.genre_all,
-    "裏番" to R.string.genre_hentai,
-    "泡麵番" to R.string.genre_short,
-    "Motion Anime" to R.string.genre_motion,
-    "3DCG" to R.string.genre_3dcg,
-    "2.5D" to R.string.genre_25d,
-    "2D動畫" to R.string.genre_2d,
-    "AI生成" to R.string.genre_ai,
-    "MMD" to R.string.genre_mmd,
-    "Cosplay" to R.string.genre_cosplay,
-)
-
-private val JAVCHU_SEARCH_GENRE_RES = listOf(
-    "" to R.string.genre_all,
-    "日本AV" to R.string.genre_jav_jp,
-    "素人業餘" to R.string.genre_jav_amateur,
-    "高清無碼" to R.string.genre_jav_uncensored,
-    "AI解碼" to R.string.genre_jav_ai_decensor,
-    "國產AV" to R.string.genre_jav_cn,
-    "國產素人" to R.string.genre_jav_cn_amateur,
-)
-
 private val SEARCH_SORT_RES = listOf(
     "" to R.string.sort_default,
     "最新上市" to R.string.sort_latest_release,
@@ -153,13 +130,14 @@ fun SearchScreen(
     val storageSettings by prefs.storageSettings.collectAsState()
     val networkSettings by prefs.networkSettings.collectAsState()
     val genreOptions = remember(activeSite) { activeSite.searchGenres() }
-    val showSortBar = activeSite == SiteSource.HANIME1 || activeSite == SiteSource.JAVCHU
+    // 排序词表为 Hanime1 专用；JavChu 是否接受未验证，先隐藏避免点排序把列表打空
+    val showSortBar = activeSite == SiteSource.HANIME1
     val gridState = rememberLazyGridState()
 
     var queryText by remember(initialFilter) { mutableStateOf(initialFilter.query) }
-    var selectedGenre by remember(initialFilter) { mutableStateOf(initialFilter.genre) }
-    var selectedSort by remember(initialFilter) { mutableStateOf(initialFilter.sort) }
-    var selectedTag by remember(initialFilter) { mutableStateOf(initialFilter.tag) }
+    var selectedGenre by remember(initialFilter, activeSite) { mutableStateOf(initialFilter.genre) }
+    var selectedSort by remember(initialFilter, activeSite) { mutableStateOf(initialFilter.sort) }
+    var selectedTag by remember(initialFilter, activeSite) { mutableStateOf(initialFilter.tag) }
 
     val cacheHit = storageSettings.keepPageCache &&
         pageCache.lastSearchFilter == initialFilter &&
@@ -238,7 +216,7 @@ fun SearchScreen(
         label = "search_glass_split",
     )
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val hasSortRow = activeSite == SiteSource.HANIME1 || activeSite == SiteSource.JAVCHU
+    val hasSortRow = activeSite == SiteSource.HANIME1
     val animatedTopPad by animateDpAsState(
         targetValue = statusBarTop + when {
             !filtersExpanded -> 68.dp
@@ -530,6 +508,14 @@ fun SearchScreen(
                                     backdrop = null,
                                     onClick = {
                                         selectedGenre = param
+                                        // 路径式站点 query/tag 优先级高于 genre，不清会让胶囊静默失效
+                                        if (activeSite == SiteSource.PORNBEST ||
+                                            activeSite == SiteSource.HENTAICLUB ||
+                                            activeSite == SiteSource.HENTAICITY
+                                        ) {
+                                            queryText = ""
+                                            selectedTag = ""
+                                        }
                                         executeSearch(1, append = false)
                                     },
                                 )

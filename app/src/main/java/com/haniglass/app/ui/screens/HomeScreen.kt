@@ -670,7 +670,7 @@ private fun HomeFloatingGlassTopBar(
                                 rotationZ = lerp(0f, 180f, siteSplitProgressProvider().coerceIn(0f, 1f))
                             },
                     )
-                    if (activeSite == SiteSource.HANIME1 && activeSite.supportsAnime4K && activeAnime4KBadge != "OFF") {
+                    if (activeSite.supportsAnime4K && activeAnime4KBadge != "OFF") {
                         Spacer(Modifier.width(6.dp))
                         Box(
                             modifier = Modifier

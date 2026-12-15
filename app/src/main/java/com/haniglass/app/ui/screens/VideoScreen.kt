@@ -2713,6 +2713,8 @@ fun VideoScreen(
                                         enabled = true,
                                         mode = draftMode.id,
                                         selectedNodeId = draftNodeId.ifBlank { effectiveProxy.selectedNodeId },
+                                        // 弹窗内选了节点就以节点为准，避免 raw 自定义配置吞掉所选节点
+                                        rawCustomConfig = if (draftNodeId.isNotBlank()) "" else effectiveProxy.rawCustomConfig,
                                     )
                                     val res = network.proxyManager.testCurrentProxy(targetSettings = draft)
                                     proxyTesting = false
@@ -2794,7 +2796,7 @@ fun VideoScreen(
                                     color = cs.onSurfaceVariant,
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    nodes.take(12).forEach { node ->
+                                    nodes.forEach { node ->
                                         val isPicked = node.id == draftNodeId ||
                                             (draftNodeId.isBlank() && node.id == effectiveProxy.selectedNode?.id)
                                         val probe = nodeProbes[node.id]
@@ -2903,12 +2905,15 @@ fun VideoScreen(
                                 enabled = draftEnabled,
                                 mode = if (draftEnabled) draftMode.id else effectiveProxy.mode,
                                 selectedNodeId = draftNodeId.ifBlank { effectiveProxy.selectedNodeId },
+                                rawCustomConfig = if (draftNodeId.isNotBlank()) "" else effectiveProxy.rawCustomConfig,
                             )
                             prefs.setTempProxyOverride(nextTemp)
                             val res = network.proxyManager.applyCurrentProxy()
                             proxyApplying = false
                             res.onSuccess {
                                 showTempProxyDialog = false
+                                // 代理出口已变，刷新国家/地区，避免信息条滞后
+                                scope.launch { network.refreshCurrentCountry(force = true) }
                                 reloadCurrentStreamAfterTempChange()
                                 Toast.makeText(
                                     context,
