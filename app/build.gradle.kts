@@ -12,8 +12,8 @@ android {
         applicationId = "com.haniglass.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 32
-        versionName = "3.13.1"
+        versionCode = 33
+        versionName = "3.13.2"
         val gitSha = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
 

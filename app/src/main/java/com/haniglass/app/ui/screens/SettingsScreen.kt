@@ -1714,14 +1714,15 @@ fun SettingsScreen(
                                     enabled = backupCdnSupported,
                                     subtitleError = !backupCdnSupported,
                                     onCheckedChange = { v ->
+                                        // 立即同步落盘并刷新网络客户端，确保选项切换实时生效、绝不因关闭重启提醒而回退
+                                        prefs.updateNetworkSettings { it.copy(useBackupCdn = v) }
+                                        app.network.invalidateNetworkClients()
+                                        app.pageCache.clearAll()
                                         pendingNetworkNotice = PendingNetworkNotice(
                                             title = context.getString(R.string.settings_backup_cdn),
                                             body = context.getString(R.string.network_apply_backup_cdn_notice),
                                             needsRestart = true,
-                                            onApply = {
-                                                prefs.updateNetworkSettings { it.copy(useBackupCdn = v) }
-                                                app.pageCache.clearAll()
-                                            },
+                                            onApply = {},
                                         )
                                     },
                                 )
@@ -1754,15 +1755,15 @@ fun SettingsScreen(
                                     enabled = directHostSupported,
                                     onSelect = { modeId ->
                                         if (modeId == networkSettings.directConnectMode) return@LiquidGlassDropdownRow
+                                        // 选中即刻同步写入磁盘并重置 DNS / OkHttp 客户端，不再等待弹窗确认才切换选项
+                                        prefs.updateNetworkSettings { it.copy(directConnectMode = modeId) }
+                                        app.network.invalidateNetworkClients()
+                                        app.pageCache.clearAll()
                                         pendingNetworkNotice = PendingNetworkNotice(
                                             title = context.getString(R.string.settings_direct_connect),
                                             body = context.getString(R.string.network_apply_direct_host_notice),
                                             needsRestart = true,
-                                            onApply = {
-                                                prefs.updateNetworkSettings { it.copy(directConnectMode = modeId) }
-                                                app.network.invalidateNetworkClients()
-                                                app.pageCache.clearAll()
-                                            },
+                                            onApply = {},
                                         )
                                     },
                                 )

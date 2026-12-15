@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -402,6 +404,7 @@ fun LiquidGlassChip(
 /**
  * 统一全应用液态玻璃弹窗组件（替代默认不透明灰底 AlertDialog），自带晶透无色玻璃壳体、高光描边与大气按钮。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiquidGlassDialog(
     onDismissRequest: () -> Unit,
@@ -474,12 +477,12 @@ fun LiquidGlassDialog(
                 Box(modifier = Modifier.fillMaxWidth()) {
                     text()
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (dismissButton != null) {
                         dismissButton()

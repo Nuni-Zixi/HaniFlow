@@ -1,17 +1,13 @@
-# HaniFlow v3.13.1
+# HaniFlow v3.13.2
 
 **HaniFlow 是一个非官方第三方 Hanime1.me 客户端，本客户端结合多站点以及支持节点/订阅代理播放。**
 
 ---
 
-## 🛠️ v3.13.1 重点修复
+## 🛠️ v3.13.2 重点修复
 
-- **彻底修复「强制内置优选 Host / 公益 CDN」无法切换为其他选项**：将网络设置持久化由异步 `apply()` 改为同步落盘 `commit()`，根治点击「应用并重启」瞬间进程退出导致 `net_direct_mode` 未写入磁盘、重启后仍回退为「强制内置优选 Host」的问题；同步在应用时立即刷新 OkHttp / 本地代理实例，并优化长标签下拉胶囊宽度防止文字挤压。
-- **彻底修复 DaraDara 站点视频无法播放**：
-  - 针对非 Cloudflare 的 CDN77 媒体域名（`vdownload.hembed.com`），无论处于何种直连模式均优先尊重系统 TUN VPN（`198.18.x.x`），避免绕过 VPN 导致卡在加载；
-  - 未启用内置代理时，DaraDara / Hanime1 的 CDN77 直链 MP4 直接由播放器原生拉流（原生 HTTP/2 + 秒速 Range 拖动），不再强制经过本地环回中继；
-  - 启用内置代理（Mihomo / Sing-box / HTTP / SOCKS5）走本地中继时，立即刷新 HTTP 响应头并补齐 `Accept-Ranges: bytes`，消除首包挂起；
-  - 升级 DaraDara 关联检索策略，支持繁/简/括弧别称/短前缀多候选词自动匹配真实可播视频源。
+- **大陆直连加速（DoH / 优选 Host）选中即刻切换 & 永不回退**：改为在下拉菜单选中新选项的瞬间即刻同步落盘（`commit()`）并重建网络客户端，即使点弹窗外部或按返回键关闭重启提示也不会回弹为旧选项；同时将弹窗操作栏升级为自适应换行 `FlowRow`，彻底解决窄屏设备上按钮被裁切无法点击的问题。
+- **DaraDara 站点视频播放稳定性全面修复**：CDN77 媒体流（`vdownload.hembed.com`）优先尊重系统 TUN VPN 且未开内置代理时直连拉流，开启内置代理时响应头即时刷新，支持繁/简/括号别称多候选词智能匹配。
 
 ---
 
@@ -26,8 +22,8 @@
 
 ## 📦 安装包架构说明
 
-- `HaniFlow-v3.13.1-arm64-v8a-release.apk`：适用于绝大多数现代 64 位 Android 设备（**推荐**）。
-- `HaniFlow-v3.13.1-armeabi-v7a-release.apk`：适用于旧款 32 位 ARM Android 设备。
+- `HaniFlow-v3.13.2-arm64-v8a-release.apk`：适用于绝大多数现代 64 位 Android 设备（**推荐**）。
+- `HaniFlow-v3.13.2-armeabi-v7a-release.apk`：适用于旧款 32 位 ARM Android 设备。
 
 > 两个安装包均使用同一永久正式签名，支持旧版本平滑覆盖升级；需 Android 8.0 及以上系统。
 
