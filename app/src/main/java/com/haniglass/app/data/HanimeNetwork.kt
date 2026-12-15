@@ -430,7 +430,12 @@ class HanimeNetwork(
             ?: if (isCfHost) directDns.lastRouteForHost(activeSite().displayHost) else null
         if (recorded != null) return recorded
 
-        if (!activeSite().supportsDirectHost || !isCfHost) {
+        // 不支持直连 Host 的站点在 DirectConnectDns 层被强制系统 DNS，线路如实标注直连，
+        // 不能因为全局模式是 AUTO/DoH 就误报内置 DoH。
+        if (!activeSite().supportsDirectHost) {
+            return ResolvedRouteInfo(ResolvedRouteKind.DIRECT, "System")
+        }
+        if (!isCfHost) {
             return when (DirectConnectMode.fromId(net.directConnectMode)) {
                 DirectConnectMode.SYSTEM -> ResolvedRouteInfo(ResolvedRouteKind.DIRECT, "System")
                 else -> ResolvedRouteInfo(ResolvedRouteKind.BUILTIN_DOH, "DoH")
@@ -454,7 +459,7 @@ class HanimeNetwork(
             val html = executeGet(baseUrl)
             val data = when (site) {
                 SiteSource.HANIME1, SiteSource.JAVCHU ->
-                    HanimeParser.parseHomePage(html, baseUrl, ::rewriteMediaCdn)
+                    HanimeParser.parseHomePage(html, baseUrl, ::rewriteMediaCdn, site)
                 SiteSource.PORNBEST ->
                     MultiSiteParser.parsePornbestHome(html, baseUrl)
                 SiteSource.HENTAICLUB ->

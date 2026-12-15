@@ -400,6 +400,8 @@
 
     <!-- v3.3.0 Liquid Site Split, Display Modes, Auto-Cache & Built-in Offline Viewer -->
     <string name="route_http_proxy">HTTP 代理 (%1$s)</string>
+    <string name="route_proxy_mihomo">Mihomo 代理</string>
+    <string name="route_proxy_singbox">Sing-box 代理</string>
     <string name="route_vpn_proxy">VPN / 代理通道</string>
     <string name="route_builtin_hosts">內建優選 Host (%1$s)</string>
     <string name="route_builtin_doh">內建加密 DNS (DoH)</string>
@@ -628,6 +630,7 @@
     <string name="proxy_import_ok_toast">成功匯入 %1$d 個節點</string>
     <string name="proxy_apply_btn">套用代理</string>
     <string name="proxy_test_btn">一鍵測試代理</string>
+    <string name="proxy_test_short">測試</string>
     <string name="proxy_testing_btn">測試中…</string>
     <string name="proxy_applied_toast">已套用代理：%1$s</string>
     <string name="proxy_apply_failed_toast">代理啟動失敗：%1$s</string>

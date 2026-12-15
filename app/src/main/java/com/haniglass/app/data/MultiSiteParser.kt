@@ -30,10 +30,10 @@ object MultiSiteParser {
         }
         val sections = buildList {
             if (items.isNotEmpty()) {
-                add(HomeSection("pb_latest", "最新影片", "23", items.take(18)))
+                add(HomeSection("pb_latest", "最新影片", "", items.take(18)))
             }
             if (items.size > 18) {
-                add(HomeSection("pb_hot", "热门推荐", "9", items.drop(18)))
+                add(HomeSection("pb_hot", "热门推荐", null, items.drop(18)))
             }
         }
         return HomePageData(banner = banner, sections = sections, userProfile = null)
@@ -150,7 +150,7 @@ object MultiSiteParser {
         val r15 = items.filter { it.artist.equals("R-15", ignoreCase = true) }
         val r18 = items.filter { it.artist.equals("R-18", ignoreCase = true) }
         val sections = buildList {
-            if (items.isNotEmpty()) add(HomeSection("hc_latest", "最新写真图集", "r15", items.take(18)))
+            if (items.isNotEmpty()) add(HomeSection("hc_latest", "最新写真图集", "", items.take(18)))
             if (r15.isNotEmpty()) add(HomeSection("hc_r15", "R-15 精选", "r15", r15.take(18)))
             if (r18.isNotEmpty()) add(HomeSection("hc_r18", "R-18 精选", "r18", r18.take(18)))
         }
@@ -264,7 +264,7 @@ object MultiSiteParser {
         doc.select("h2").forEach { heading ->
             val rawTitle = heading.text().trim()
             val (title, genreQuery) = when (rawTitle) {
-                "New Hentai Releases" -> "最新发布" to null
+                "New Hentai Releases" -> "最新发布" to "all-recent"
                 "Most Popular Videos" -> "最受欢迎" to "all-popular"
                 "Recent Videos" -> "最近更新" to "all-recent"
                 else -> return@forEach

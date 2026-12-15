@@ -401,6 +401,8 @@
 
     <!-- v3.3.0 Liquid Site Split, Display Modes, Auto-Cache & Built-in Offline Viewer -->
     <string name="route_http_proxy">HTTP Proxy (%1$s)</string>
+    <string name="route_proxy_mihomo">Mihomo Proxy</string>
+    <string name="route_proxy_singbox">Sing-box Proxy</string>
     <string name="route_vpn_proxy">VPN / Proxy Tunnel</string>
     <string name="route_builtin_hosts">Built-in Host/CDN (%1$s)</string>
     <string name="route_builtin_doh">Built-in Encrypted DoH</string>
@@ -629,6 +631,7 @@
     <string name="proxy_import_ok_toast">Imported %1$d node(s)</string>
     <string name="proxy_apply_btn">Apply Proxy</string>
     <string name="proxy_test_btn">Test Proxy</string>
+    <string name="proxy_test_short">Test</string>
     <string name="proxy_testing_btn">Testing…</string>
     <string name="proxy_applied_toast">Proxy applied: %1$s</string>
     <string name="proxy_apply_failed_toast">Failed to apply proxy: %1$s</string>

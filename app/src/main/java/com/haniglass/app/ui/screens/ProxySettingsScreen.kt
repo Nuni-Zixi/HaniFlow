@@ -351,6 +351,17 @@ fun ProxySettingsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        // 开关左侧：测试当前所选代理可用性（隔离测试，不改变开关状态）
+                                        LiquidGlassChip(
+                                            text = stringResource(
+                                                if (isTesting) R.string.proxy_testing_btn else R.string.proxy_test_short,
+                                            ),
+                                            selected = isTesting,
+                                            enabled = !isTesting && !applying,
+                                            backdrop = null,
+                                            compact = true,
+                                            onClick = { runProxyTestNow() },
+                                        )
                                         Text(
                                             text = stringResource(
                                                 if (isProxyOn) R.string.proxy_switch_on_label else R.string.proxy_switch_off_label,

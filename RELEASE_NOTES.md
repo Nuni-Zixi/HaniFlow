@@ -1,8 +1,15 @@
-# HaniFlow v3.14.0
+# HaniFlow v3.14.1
 
 **HaniFlow 是一个非官方第三方 Hanime1.me 客户端，本客户端结合多站点以及支持节点/订阅代理播放。**
 
 ---
+
+## 🛠️ v3.14.1 重点更新
+
+- **首页分区「更多」修复**：JavChu 首页不再套用 Hanime1 分区表，分区标题与「更多」目标改为从站内页面解析；PornBest / HentaiClub「最新」分区更多直达全站列表，HentaiCity「最新发布」补上更多入口，杜绝点进空结果页。
+- **播放页能力隐藏**：不支持直连 Host / 备用 CDN 的站点隐藏「CDN优选」入口；不支持评论的站点隐藏评论 tab；非直连站点线路不再误报内置 DoH。
+- **代理测试按钮**：播放页临时代理弹窗与全局代理页开关左侧新增「测试」，隔离测试当前所选模式/节点并内联显示延迟与出口国家。
+- **播放线路标签**：只标注内核/模式（Sing-box / Mihomo / HTTP / SOCKS5 代理）+ 国家/地区 + 延迟，不再显示节点名。
 
 ## 🛠️ v3.14.0 重点更新
 
@@ -22,8 +29,8 @@
 
 ## 📦 安装包架构说明
 
-- `HaniFlow-v3.14.0-arm64-v8a-release.apk`：适用于绝大多数现代 64 位 Android 设备（**推荐**）。
-- `HaniFlow-v3.14.0-armeabi-v7a-release.apk`：适用于旧款 32 位 ARM Android 设备。
+- `HaniFlow-v3.14.1-arm64-v8a-release.apk`：适用于绝大多数现代 64 位 Android 设备（**推荐**）。
+- `HaniFlow-v3.14.1-armeabi-v7a-release.apk`：适用于旧款 32 位 ARM Android 设备。
 
 > 两个安装包均使用同一永久正式签名，支持旧版本平滑覆盖升级；需 Android 8.0 及以上系统。
 

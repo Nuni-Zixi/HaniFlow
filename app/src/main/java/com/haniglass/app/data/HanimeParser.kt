@@ -33,6 +33,7 @@ object HanimeParser {
         html: String,
         baseUrl: String,
         cdnRewrite: (String) -> String,
+        site: SiteSource = SiteSource.HANIME1,
     ): HomePageData {
         val doc = Jsoup.parse(html, baseUrl)
         val body = doc.body()
@@ -105,7 +106,43 @@ object HanimeParser {
         )
 
         val sections = mutableListOf<HomeSection>()
-        for ((index, title, genre) in sectionDefs) {
+        if (site == SiteSource.JAVCHU) {
+            // JavChu 与 Hanime1 共用模板但分区完全不同：标题与「更多」目标必须从 DOM 本身解析，
+            // 绝不能套用下方 Hanime1 的硬编码分区表（genre 发错站词表必然搜出空结果）。
+            rows.forEachIndexed { index, rowEl ->
+                val items = extractHorizontalCards(rowEl, cdnRewrite)
+                if (items.isEmpty()) return@forEachIndexed
+                // 分区「更多」链接形如 search?genre=日本AV（或带 query/sort），直接取站内参数
+                val moreLink = rowEl.select("a[href*=search]").firstOrNull { a ->
+                    a.attr("href").contains("genre=") || a.attr("href").contains("query=")
+                }
+                val genre = moreLink?.attr("href")?.let { href ->
+                    Regex("[?&]genre=([^&#]+)").find(href)?.groupValues?.getOrNull(1)
+                        ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+                }?.takeIf { it.isNotBlank() }
+                val heading = rowEl.select("h1, h2, h3, h4, h5, .home-rows-title, .section-title")
+                    .firstOrNull { el ->
+                        val t = el.text().trim()
+                        // 排除卡片标题（位于 watch 链接内或过长），只取分区标题
+                        t.isNotBlank() && t.length <= 30 &&
+                            el.parents().none { it.tagName() == "a" && it.attr("href").contains("watch") }
+                    }
+                    ?.text()?.trim()
+                val title = heading?.takeIf { it.isNotBlank() }
+                    ?: genre
+                    ?: return@forEachIndexed
+                sections.add(
+                    HomeSection(
+                        id = "javchu_row_$index",
+                        title = title,
+                        // 解析不到站内 genre 时不展示「更多」，避免点进空结果页
+                        genreQuery = genre,
+                        items = items,
+                    ),
+                )
+            }
+        }
+        for ((index, title, genre) in if (site == SiteSource.JAVCHU) emptyList() else sectionDefs) {
             val rowEl = rows.getOrNull(index) ?: continue
             val items = extractHorizontalCards(rowEl, cdnRewrite)
             if (items.isNotEmpty()) {

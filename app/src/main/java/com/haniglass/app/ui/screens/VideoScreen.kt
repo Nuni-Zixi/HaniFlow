@@ -275,6 +275,7 @@ fun VideoScreen(
     val tempProxyOverride by prefs.tempProxyOverride.collectAsState()
     val effectiveProxy = tempProxyOverride ?: globalProxySettings
     val nodeProbes by network.proxyManager.nodeProbeResults.collectAsState()
+    val proxyTestResult by network.proxyManager.lastTestResult.collectAsState()
 
     var tempPlayerCoreOverride by remember(launchTarget) { mutableStateOf<PlayerCore?>(null) }
     var tempCoreResumePosMs by remember(launchTarget) { mutableLongStateOf(0L) }
@@ -399,12 +400,34 @@ fun VideoScreen(
     fun formatRouteLabel(streamUrl: String): String {
         val route = network.resolvePlaybackRoute(streamUrl)
         return when (route.kind) {
-            ResolvedRouteKind.HTTP_PROXY -> context.getString(R.string.route_http_proxy, route.detail)
+            // 代理线路只标注内核/模式（Sing-box / Mihomo / HTTP / SOCKS5），不暴露节点名
+            ResolvedRouteKind.HTTP_PROXY -> context.getString(
+                when (effectiveProxy.modeEnum) {
+                    ProxyMode.MIHOMO -> R.string.route_proxy_mihomo
+                    ProxyMode.SINGBOX -> R.string.route_proxy_singbox
+                    ProxyMode.HTTP -> R.string.proxy_mode_http
+                    ProxyMode.SOCKS5 -> R.string.proxy_mode_socks5
+                    ProxyMode.DIRECT -> R.string.route_direct
+                },
+            )
             ResolvedRouteKind.VPN_TUN -> context.getString(R.string.route_vpn_proxy)
             ResolvedRouteKind.BUILTIN_HOSTS -> context.getString(R.string.route_builtin_hosts, route.detail)
             ResolvedRouteKind.BUILTIN_DOH -> context.getString(R.string.route_builtin_doh)
             ResolvedRouteKind.DIRECT -> context.getString(R.string.route_direct)
         }
+    }
+
+    // 当前代理延迟：优先节点测速结果，其次与当前配置匹配的代理测试结果；未知则不展示
+    fun proxyLatencySuffix(): String {
+        if (!effectiveProxy.isProxyActive) return ""
+        val probeMs = effectiveProxy.selectedNode?.id?.let { nodeProbes[it] }
+            ?.takeIf { it.available && it.latencyMs > 0 }?.latencyMs
+        val testMs = proxyTestResult?.takeIf {
+            it.success && it.latencyMs > 0 &&
+                it.nodeName == network.proxyManager.currentDisplayNodeName()
+        }?.latencyMs
+        val ms = probeMs ?: testMs ?: return ""
+        return " · ${ms}ms"
     }
 
     fun prepareOnlineStream(stream: VideoStream, startPositionMs: Long) {
@@ -421,7 +444,7 @@ fun VideoScreen(
             }
             Toast.makeText(
                 context,
-                context.getString(R.string.toast_playback_route_fmt, routeText, countryText),
+                context.getString(R.string.toast_playback_route_fmt, routeText, countryText + proxyLatencySuffix()),
                 Toast.LENGTH_LONG,
             ).show()
             engine.prepare(playableUrl, headers, startPositionMs = startPositionMs)
@@ -1682,7 +1705,7 @@ fun VideoScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                             ) {
                                                 Text(
-                                                    text = "$routeDisplay  ·  $countryDisplay",
+                                                    text = "$routeDisplay  ·  $countryDisplay${proxyLatencySuffix()}",
                                                     fontSize = 11.5.sp,
                                                     color = cs.onSurfaceVariant.copy(alpha = 0.85f),
                                                     maxLines = 1,
@@ -1806,13 +1829,16 @@ fun VideoScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                                     ) {
-                                                        LiquidGlassChip(
-                                                            text = stringResource(R.string.player_quick_cdn),
-                                                            selected = tempNetworkOverride != null,
-                                                            backdrop = null,
-                                                            leadingIcon = GlassIcons.Globe,
-                                                            onClick = { showTempCdnDialog = true },
-                                                        )
+                                                        // 临时 CDN 优选仅在支持直连 Host 或备用 CDN 的站点展示，不支持的站点直接隐藏
+                                                        if (activeSite.supportsDirectHost || activeSite.supportsBackupCdn) {
+                                                            LiquidGlassChip(
+                                                                text = stringResource(R.string.player_quick_cdn),
+                                                                selected = tempNetworkOverride != null,
+                                                                backdrop = null,
+                                                                leadingIcon = GlassIcons.Globe,
+                                                                onClick = { showTempCdnDialog = true },
+                                                            )
+                                                        }
                                                         LiquidGlassChip(
                                                             text = if (effectiveProxy.isProxyActive) {
                                                                 stringResource(R.string.player_quick_proxy_on)
@@ -2162,16 +2188,19 @@ fun VideoScreen(
                                             backdrop = null,
                                             onClick = { selectedInfoTab = 0 },
                                         )
-                                        LiquidGlassChip(
-                                            text = if (d.commentCount > 0) {
-                                                stringResource(R.string.video_tab_comments_count, d.commentCount)
-                                            } else {
-                                                stringResource(R.string.video_tab_comments)
-                                            },
-                                            selected = selectedInfoTab == 1,
-                                            backdrop = null,
-                                            onClick = { selectedInfoTab = 1 },
-                                        )
+                                        // 不支持评论的站点直接隐藏评论 tab，避免点进空列表
+                                        if (activeSite.supportsComments) {
+                                            LiquidGlassChip(
+                                                text = if (d.commentCount > 0) {
+                                                    stringResource(R.string.video_tab_comments_count, d.commentCount)
+                                                } else {
+                                                    stringResource(R.string.video_tab_comments)
+                                                },
+                                                selected = selectedInfoTab == 1,
+                                                backdrop = null,
+                                                onClick = { selectedInfoTab = 1 },
+                                            )
+                                        }
                                     }
                                 }
 
@@ -2396,7 +2425,7 @@ fun VideoScreen(
     }
 
     // ==================== 1. 临时 CDN 优选弹窗卡片面板 ====================
-    if (showTempCdnDialog) {
+    if (showTempCdnDialog && (activeSite.supportsDirectHost || activeSite.supportsBackupCdn)) {
         var draftMode by remember(showTempCdnDialog) {
             mutableStateOf(DirectConnectMode.fromId(effectiveNetwork.directConnectMode))
         }
@@ -2603,6 +2632,9 @@ fun VideoScreen(
         var draftMode by remember(showTempProxyDialog) { mutableStateOf(effectiveProxy.modeEnum) }
         var draftNodeId by remember(showTempProxyDialog) { mutableStateOf(effectiveProxy.selectedNodeId) }
         var proxyApplying by remember { mutableStateOf(false) }
+        var proxyTesting by remember { mutableStateOf(false) }
+        var proxyTestMsg by remember { mutableStateOf<String?>(null) }
+        var proxyTestOk by remember { mutableStateOf(false) }
 
         LiquidGlassDialog(
             onDismissRequest = { if (!proxyApplying) showTempProxyDialog = false },
@@ -2659,6 +2691,46 @@ fun VideoScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = cs.onSurface,
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                        // 测试当前所选代理模式/节点可用性（隔离测试，不影响正在播放的线路）
+                        LiquidGlassChip(
+                            text = stringResource(
+                                if (proxyTesting) R.string.proxy_testing_btn else R.string.proxy_test_short,
+                            ),
+                            selected = proxyTesting,
+                            enabled = !proxyTesting && !proxyApplying,
+                            backdrop = null,
+                            compact = true,
+                            onClick = {
+                                if (proxyTesting) return@LiquidGlassChip
+                                proxyTesting = true
+                                proxyTestMsg = null
+                                scope.launch {
+                                    val draft = effectiveProxy.copy(
+                                        enabled = true,
+                                        mode = draftMode.id,
+                                        selectedNodeId = draftNodeId.ifBlank { effectiveProxy.selectedNodeId },
+                                    )
+                                    val res = network.proxyManager.testCurrentProxy(targetSettings = draft)
+                                    proxyTesting = false
+                                    proxyTestOk = res.success
+                                    proxyTestMsg = if (res.success) {
+                                        listOf(
+                                            context.getString(R.string.proxy_test_ok_toast, res.latencyMs),
+                                            res.countryDisplay.takeIf { it.isNotBlank() },
+                                        ).filterNotNull().joinToString(" · ")
+                                    } else {
+                                        context.getString(
+                                            R.string.proxy_test_fail_toast,
+                                            res.error.orEmpty(),
+                                        )
+                                    }
+                                }
+                            },
+                        )
                         LiquidGlassChip(
                             text = stringResource(
                                 if (draftEnabled) R.string.proxy_switch_on_label else R.string.proxy_switch_off_label,
@@ -2672,6 +2744,16 @@ fun VideoScreen(
                                     draftMode = ProxyMode.MIHOMO
                                 }
                             },
+                        )
+                        }
+                    }
+
+                    // 代理测试结果内联展示（成功显示延迟与出口国家，失败显示原因）
+                    proxyTestMsg?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (proxyTestOk) Color(0xFF2E9E5B) else cs.error,
                         )
                     }
 

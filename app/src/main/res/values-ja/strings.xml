@@ -400,6 +400,8 @@
 
     <!-- v3.3.0 Liquid Site Split, Display Modes, Auto-Cache & Built-in Offline Viewer -->
     <string name="route_http_proxy">HTTP プロキシ (%1$s)</string>
+    <string name="route_proxy_mihomo">Mihomo プロキシ</string>
+    <string name="route_proxy_singbox">Sing-box プロキシ</string>
     <string name="route_vpn_proxy">VPN / プロキシ経由</string>
     <string name="route_builtin_hosts">内蔵最適化 Host (%1$s)</string>
     <string name="route_builtin_doh">内蔵暗号化 DNS (DoH)</string>
@@ -628,6 +630,7 @@
     <string name="proxy_import_ok_toast">%1$d 件のノードをインポートしました</string>
     <string name="proxy_apply_btn">プロキシを適用</string>
     <string name="proxy_test_btn">接続テスト</string>
+    <string name="proxy_test_short">テスト</string>
     <string name="proxy_testing_btn">テスト中…</string>
     <string name="proxy_applied_toast">プロキシ適用済み：%1$s</string>
     <string name="proxy_apply_failed_toast">プロキシ起動失敗：%1$s</string>
