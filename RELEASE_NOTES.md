@@ -1,4 +1,4 @@
-# HaniFlow v3.12.0
+# HaniFlow v3.12.1
 
 **HaniFlow 是一个非官方第三方 Hanime1.me 客户端，本客户端结合多站点以及支持节点/订阅代理播放。**
 
@@ -15,8 +15,8 @@
 
 ## 📦 安装包架构说明
 
-- `HaniFlow-v3.12.0-arm64-v8a-release.apk`：适用于绝大多数现代 64 位 Android 设备（**推荐**）。
-- `HaniFlow-v3.12.0-armeabi-v7a-release.apk`：适用于旧款 32 位 ARM Android 设备。
+- `HaniFlow-v3.12.1-arm64-v8a-release.apk`：适用于绝大多数现代 64 位 Android 设备（**推荐**）。
+- `HaniFlow-v3.12.1-armeabi-v7a-release.apk`：适用于旧款 32 位 ARM Android 设备。
 
 > 两个安装包均使用同一永久正式签名，支持旧版本平滑覆盖升级；需 Android 8.0 及以上系统。
 

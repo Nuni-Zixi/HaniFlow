@@ -2883,8 +2883,9 @@ fun SettingsScreen(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
-                        painter = painterResource(R.drawable.ic_launcher_fg),
+                        painter = painterResource(R.drawable.ic_launcher_about),
                         contentDescription = null,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp)),
