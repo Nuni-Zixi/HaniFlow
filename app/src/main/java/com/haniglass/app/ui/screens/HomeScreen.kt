@@ -471,132 +471,143 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp),
             )
 
-            // 点击软件名胶囊后：120Hz 液态玻璃向下拉丝分裂出 5 大站点快捷切换胶囊
-            if (siteSplitProgress > 0.01f) {
-                val p = siteSplitProgress.coerceIn(0f, 1.15f)
-                val clampedP = p.coerceIn(0f, 1f)
-                val pullDownPx = with(density) { (-44.dp).toPx() }
-                Box(
-                    modifier = Modifier
-                        .zIndex(2f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                ) {
-                    // 液态拉丝连接颈（在展开 0.02..0.82 区间拉丝拉伸并在分裂点收细断开）
-                    val bridgeStrength = when {
-                        clampedP < 0.45f -> (clampedP / 0.45f)
-                        clampedP < 0.86f -> (1f - (clampedP - 0.45f) / 0.41f)
-                        else -> 0f
-                    }.coerceIn(0f, 1f)
-                    if (bridgeStrength > 0.02f) {
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(22.dp)
-                                .align(Alignment.TopStart),
-                        ) {
-                            val cx = (size.width * 0.34f).coerceIn(90.dp.toPx(), size.width * 0.52f)
-                            val topHalfW = lerp(36.dp.toPx(), 16.dp.toPx(), clampedP)
-                            val waistHalfW = lerp(24.dp.toPx(), 2.5.dp.toPx(), clampedP) * bridgeStrength
-                            val h = size.height * lerp(0.35f, 1.0f, clampedP)
-                            val neckPath = Path().apply {
-                                moveTo(cx - topHalfW, 0f)
-                                cubicTo(
-                                    cx - topHalfW * 0.7f, h * 0.45f,
-                                    cx - waistHalfW, h * 0.55f,
-                                    cx - topHalfW * 0.85f, h,
-                                )
-                                lineTo(cx + topHalfW * 0.85f, h)
-                                cubicTo(
-                                    cx + waistHalfW, h * 0.55f,
-                                    cx + topHalfW * 0.7f, h * 0.45f,
-                                    cx + topHalfW, 0f,
-                                )
-                                close()
-                            }
-                            val fillBrush = Brush.verticalGradient(
-                                colors = if (isDark) {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.16f * bridgeStrength),
-                                        Color.White.copy(alpha = 0.07f * bridgeStrength),
-                                        Color.White.copy(alpha = 0.14f * bridgeStrength),
-                                    )
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.82f * bridgeStrength),
-                                        Color.White.copy(alpha = 0.52f * bridgeStrength),
-                                        Color.White.copy(alpha = 0.76f * bridgeStrength),
-                                    )
-                                },
-                            )
-                            drawPath(neckPath, brush = fillBrush)
-                            drawPath(
-                                neckPath,
-                                color = Color.White.copy(alpha = (if (isDark) 0.28f else 0.92f) * bridgeStrength),
-                                style = Stroke(width = 1.dp.toPx()),
-                            )
-                        }
-                    }
+            // 站点切换面板与分类胶囊栏共用同一锚点 Box（严禁在 Column 中上下堆叠），
+            // 实现丝滑无跳变的渐隐渐显：站点收回上推渐隐的同时，分类栏直接从顶栏正下方下弹渐显，绝不先冒出再上跳。
+            val siteP = siteSplitProgress.coerceIn(0f, 1f)
+            val siteAlpha = ((siteP - 0.08f) / 0.92f).coerceIn(0f, 1f)
+            val catSiteClear = (((1f - siteP) - 0.22f) / 0.78f).coerceIn(0f, 1f)
+            val catP = (splitProgress.coerceIn(0f, 1f) * catSiteClear).coerceIn(0f, 1f)
 
-                    FlowRow(
+            Box(
+                modifier = Modifier
+                    .zIndex(2f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopStart,
+            ) {
+                // 分类胶囊栏：站点收回或向下滑时，从顶栏正下方柔滑下弹渐显；展开站点或上滑时平滑上收渐隐
+                if (catP > 0.008f) {
+                    val catDropPx = with(density) { (-26.dp).toPx() }
+                    LazyRow(
                         modifier = Modifier
+                            .zIndex(1f)
                             .fillMaxWidth()
                             .padding(top = 10.dp)
                             .graphicsLayer {
-                                translationY = lerp(pullDownPx, 0f, clampedP)
-                                scaleX = lerp(0.84f, 1f, clampedP)
-                                scaleY = lerp(0.76f, 1f, clampedP)
-                                transformOrigin = TransformOrigin(0.32f, 0f)
-                                alpha = clampedP
+                                translationY = lerp(catDropPx, 0f, catP)
+                                scaleX = lerp(0.94f, 1f, catP)
+                                scaleY = lerp(0.86f, 1f, catP)
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                                alpha = catP
                             },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
-                        SiteSource.entries.forEachIndexed { idx, site ->
-                            val fanOffsetPx = with(density) { ((idx - 1.5f) * 18.dp.toPx()) }
+                        items(quickGenres, key = { "${activeSite.id}_${it.first}" }) { (genreParam, labelRes) ->
                             LiquidGlassChip(
-                                text = site.displayName,
-                                selected = activeSite == site,
-                                leadingIcon = GlassIcons.Globe,
+                                text = stringResource(labelRes),
+                                selected = false,
                                 backdrop = pageBackdrop,
-                                modifier = Modifier.graphicsLayer {
-                                    translationX = lerp(-fanOffsetPx, 0f, clampedP)
-                                },
-                                onClick = {
-                                    siteMenuExpanded = false
-                                    onSwitchSite(site)
-                                },
+                                onClick = { onOpenGenreSearch(genreParam) },
                             )
                         }
                     }
                 }
-            }
 
-            val clampedAlpha = (splitProgress * (1f - siteSplitProgress.coerceIn(0f, 1f))).coerceIn(0f, 1f)
-            if (clampedAlpha > 0.008f) {
-                val mergeOffsetPx = with(density) { (-38.dp).toPx() }
-                LazyRow(
-                    modifier = Modifier
-                        .zIndex(1f)
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                        .graphicsLayer {
-                            translationY = lerp(mergeOffsetPx, 0f, clampedAlpha)
-                            scaleX = lerp(0.92f, 1f, clampedAlpha)
-                            scaleY = lerp(0.80f, 1f, clampedAlpha)
-                            transformOrigin = TransformOrigin(0.5f, 0f)
-                            alpha = clampedAlpha
-                        },
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    items(quickGenres, key = { "${activeSite.id}_${it.first}" }) { (genreParam, labelRes) ->
-                        LiquidGlassChip(
-                            text = stringResource(labelRes),
-                            selected = false,
-                            backdrop = pageBackdrop,
-                            onClick = { onOpenGenreSearch(genreParam) },
-                        )
+                // 站点切换面板：点击软件名胶囊后从正下方拉丝下弹渐显，收回时上推渐隐（与分类栏交错渐隐渐显）
+                if (siteAlpha > 0.008f) {
+                    val pullDownPx = with(density) { (-28.dp).toPx() }
+                    Box(
+                        modifier = Modifier
+                            .zIndex(2f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        val bridgeStrength = when {
+                            siteP < 0.45f -> (siteP / 0.45f)
+                            siteP < 0.85f -> (1f - (siteP - 0.45f) / 0.40f)
+                            else -> 0f
+                        }.coerceIn(0f, 1f)
+                        if (bridgeStrength > 0.02f) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(20.dp)
+                                    .align(Alignment.TopStart),
+                            ) {
+                                val cx = (size.width * 0.34f).coerceIn(90.dp.toPx(), size.width * 0.52f)
+                                val topHalfW = lerp(32.dp.toPx(), 14.dp.toPx(), siteP)
+                                val waistHalfW = lerp(20.dp.toPx(), 2.5.dp.toPx(), siteP) * bridgeStrength
+                                val h = size.height * lerp(0.35f, 1.0f, siteP)
+                                val neckPath = Path().apply {
+                                    moveTo(cx - topHalfW, 0f)
+                                    cubicTo(
+                                        cx - topHalfW * 0.7f, h * 0.45f,
+                                        cx - waistHalfW, h * 0.55f,
+                                        cx - topHalfW * 0.85f, h,
+                                    )
+                                    lineTo(cx + topHalfW * 0.85f, h)
+                                    cubicTo(
+                                        cx + waistHalfW, h * 0.55f,
+                                        cx + topHalfW * 0.7f, h * 0.45f,
+                                        cx + topHalfW, 0f,
+                                    )
+                                    close()
+                                }
+                                val fillBrush = Brush.verticalGradient(
+                                    colors = if (isDark) {
+                                        listOf(
+                                            Color.White.copy(alpha = 0.14f * bridgeStrength),
+                                            Color.White.copy(alpha = 0.06f * bridgeStrength),
+                                            Color.White.copy(alpha = 0.12f * bridgeStrength),
+                                        )
+                                    } else {
+                                        listOf(
+                                            Color.White.copy(alpha = 0.78f * bridgeStrength),
+                                            Color.White.copy(alpha = 0.48f * bridgeStrength),
+                                            Color.White.copy(alpha = 0.72f * bridgeStrength),
+                                        )
+                                    },
+                                )
+                                drawPath(neckPath, brush = fillBrush)
+                                drawPath(
+                                    neckPath,
+                                    color = Color.White.copy(alpha = (if (isDark) 0.24f else 0.88f) * bridgeStrength),
+                                    style = Stroke(width = 1.dp.toPx()),
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .graphicsLayer {
+                                    translationY = lerp(pullDownPx, 0f, siteAlpha)
+                                    scaleX = lerp(0.92f, 1f, siteAlpha)
+                                    scaleY = lerp(0.86f, 1f, siteAlpha)
+                                    transformOrigin = TransformOrigin(0.32f, 0f)
+                                    alpha = siteAlpha
+                                },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SiteSource.entries.forEachIndexed { idx, site ->
+                                val fanOffsetPx = with(density) { ((idx - 1.5f) * 12.dp.toPx()) }
+                                LiquidGlassChip(
+                                    text = site.displayName,
+                                    selected = activeSite == site,
+                                    leadingIcon = GlassIcons.Globe,
+                                    backdrop = pageBackdrop,
+                                    modifier = Modifier.graphicsLayer {
+                                        translationX = lerp(-fanOffsetPx, 0f, siteAlpha)
+                                    },
+                                    onClick = {
+                                        siteMenuExpanded = false
+                                        onSwitchSite(site)
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }

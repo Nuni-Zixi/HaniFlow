@@ -479,190 +479,198 @@ fun SearchScreen(
                 )
             }
 
-            // 实时站点匹配联想下拉列表（最多 10 条带缩略图封面与标题，点击直达播放页；响应优先级高于分类筛选栏）
+            // 联想下拉与分类筛选栏共用同一锚点 Box，关闭联想时分类栏直接原地平滑渐显，绝不跳动
             val suggestionsActive = showSuggestions && queryText.isNotBlank()
-            AnimatedVisibility(
-                visible = suggestionsActive,
-                enter = fadeIn(),
-                exit = fadeOut(),
+            val clampedAlpha = splitProgress.coerceIn(0f, 1f)
+            Box(
                 modifier = Modifier
-                    .zIndex(3f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .zIndex(2f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopStart,
             ) {
-                val isDark = LocalIsDarkTheme.current
-                val panelShape = RoundedCornerShape(22.dp)
-                val panelBg = if (isDark) Color(0xFF141820).copy(alpha = 0.90f) else Color(0xFFF7F9FC).copy(alpha = 0.94f)
-                val panelBorder = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .clip(panelShape)
-                        .background(panelBg)
-                        .border(1.dp, panelBorder, panelShape)
-                        .padding(vertical = 8.dp),
-                ) {
-                    Row(
+                if (clampedAlpha > 0.008f && !suggestionsActive) {
+                    val mergeOffsetPx = with(density) { (-26.dp).toPx() }
+                    Column(
                         modifier = Modifier
+                            .zIndex(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(top = 6.dp)
+                            .graphicsLayer {
+                                translationY = lerp(mergeOffsetPx, 0f, clampedAlpha)
+                                scaleX = lerp(0.94f, 1f, clampedAlpha)
+                                scaleY = lerp(0.86f, 1f, clampedAlpha)
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                                alpha = clampedAlpha
+                            },
                     ) {
-                        Text(
-                            text = stringResource(R.string.search_suggestions_header, activeSite.displayName, suggestions.size),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.primary,
-                        )
-                        if (suggestionsLoading) {
-                            CircularProgressIndicator(
-                                color = cs.primary,
-                                strokeWidth = 1.8.dp,
-                                modifier = Modifier.size(14.dp),
-                            )
+                        if (selectedTag.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                LiquidGlassChip(
+                                    text = "# $selectedTag  ×",
+                                    selected = true,
+                                    backdrop = pageBackdrop,
+                                    onClick = {
+                                        selectedTag = ""
+                                        executeSearch(1, append = false)
+                                    },
+                                )
+                            }
                         }
-                    }
 
-                    if (suggestions.isEmpty() && !suggestionsLoading) {
-                        Text(
-                            text = stringResource(R.string.search_suggestions_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(suggestions.take(10), key = { "sug_${it.videoCode}" }) { item ->
-                                val rowShape = RoundedCornerShape(14.dp)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .jellyClickable(isGlassExpand = false, clipShape = rowShape) {
-                                            showSuggestions = false
-                                            keyboard?.hide()
-                                            onOpenVideo(item.videoCode)
-                                        }
-                                        .clip(rowShape)
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    AsyncImage(
-                                        model = item.coverUrl,
-                                        contentDescription = item.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .width(68.dp)
-                                            .aspectRatio(16f / 10f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(cs.surfaceVariant),
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = cs.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val meta = listOf(item.artist, item.duration, item.views)
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" · ")
-                                        if (meta.isNotBlank()) {
-                                            Text(
-                                                text = meta,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = cs.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    Icon(
-                                        imageVector = GlassIcons.ChevronRight,
-                                        contentDescription = null,
-                                        tint = cs.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp),
+                            items(genreOptions, key = { "g_${it.first}" }) { (param, labelRes) ->
+                                LiquidGlassChip(
+                                    text = stringResource(labelRes),
+                                    selected = selectedGenre == param,
+                                    backdrop = pageBackdrop,
+                                    onClick = {
+                                        selectedGenre = param
+                                        executeSearch(1, append = false)
+                                    },
+                                )
+                            }
+                        }
+
+                        if (showSortBar) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(SEARCH_SORT_RES, key = { "s_${it.first}" }) { (param, labelRes) ->
+                                    LiquidGlassChip(
+                                        text = stringResource(labelRes),
+                                        selected = selectedSort == param,
+                                        backdrop = pageBackdrop,
+                                        onClick = {
+                                            selectedSort = param
+                                            executeSearch(1, append = false)
+                                        },
                                     )
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            val clampedAlpha = splitProgress.coerceIn(0f, 1f)
-            if (clampedAlpha > 0.008f && !suggestionsActive) {
-                val mergeOffsetPx = with(density) { (-42.dp).toPx() }
-                Column(
+                // 实时站点匹配联想下拉列表（最多 10 条带缩略图封面与标题，点击直达播放页；响应优先级高于分类筛选栏）
+                AnimatedVisibility(
+                    visible = suggestionsActive,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
                     modifier = Modifier
-                        .zIndex(1f)
+                        .zIndex(3f)
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .graphicsLayer {
-                            translationY = lerp(mergeOffsetPx, 0f, clampedAlpha)
-                            scaleX = lerp(0.92f, 1f, clampedAlpha)
-                            scaleY = lerp(0.80f, 1f, clampedAlpha)
-                            transformOrigin = TransformOrigin(0.5f, 0f)
-                            alpha = clampedAlpha
-                        },
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    if (selectedTag.isNotBlank()) {
+                    val isDark = LocalIsDarkTheme.current
+                    val panelShape = RoundedCornerShape(22.dp)
+                    val panelBg = if (isDark) Color(0xFF141820).copy(alpha = 0.90f) else Color(0xFFF7F9FC).copy(alpha = 0.94f)
+                    val panelBorder = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .clip(panelShape)
+                            .background(panelBg)
+                            .border(1.dp, panelBorder, panelShape)
+                            .padding(vertical = 8.dp),
+                    ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            LiquidGlassChip(
-                                text = "# $selectedTag  ×",
-                                selected = true,
-                                backdrop = pageBackdrop,
-                                onClick = {
-                                    selectedTag = ""
-                                    executeSearch(1, append = false)
-                                },
+                            Text(
+                                text = stringResource(R.string.search_suggestions_header, activeSite.displayName, suggestions.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.primary,
                             )
-                        }
-                    }
-
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(genreOptions, key = { "g_${it.first}" }) { (param, labelRes) ->
-                            LiquidGlassChip(
-                                text = stringResource(labelRes),
-                                selected = selectedGenre == param,
-                                backdrop = pageBackdrop,
-                                onClick = {
-                                    selectedGenre = param
-                                    executeSearch(1, append = false)
-                                },
-                            )
-                        }
-                    }
-
-                    if (showSortBar) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(SEARCH_SORT_RES, key = { "s_${it.first}" }) { (param, labelRes) ->
-                                LiquidGlassChip(
-                                    text = stringResource(labelRes),
-                                    selected = selectedSort == param,
-                                    backdrop = pageBackdrop,
-                                    onClick = {
-                                        selectedSort = param
-                                        executeSearch(1, append = false)
-                                    },
+                            if (suggestionsLoading) {
+                                CircularProgressIndicator(
+                                    color = cs.primary,
+                                    strokeWidth = 1.8.dp,
+                                    modifier = Modifier.size(14.dp),
                                 )
+                            }
+                        }
+
+                        if (suggestions.isEmpty() && !suggestionsLoading) {
+                            Text(
+                                text = stringResource(R.string.search_suggestions_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                items(suggestions.take(10), key = { "sug_${it.videoCode}" }) { item ->
+                                    val rowShape = RoundedCornerShape(14.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .jellyClickable(isGlassExpand = false, clipShape = rowShape) {
+                                                showSuggestions = false
+                                                keyboard?.hide()
+                                                onOpenVideo(item.videoCode)
+                                            }
+                                            .clip(rowShape)
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        AsyncImage(
+                                            model = item.coverUrl,
+                                            contentDescription = item.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .width(68.dp)
+                                                .aspectRatio(16f / 10f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(cs.surfaceVariant),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = cs.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            val meta = listOf(item.artist, item.duration, item.views)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · ")
+                                            if (meta.isNotBlank()) {
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = cs.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = GlassIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = cs.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
