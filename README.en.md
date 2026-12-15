@@ -49,7 +49,7 @@ Multi-Site Adapters · Manga Reader · Built-in Mihomo / Sing-box Proxy · Multi
 - **CI Beta (Default, Latest Non-Debug Signed Release)**: [ci-latest Pre-release](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) or [GitHub Actions Artifacts](https://github.com/Nuni-Zixi/HaniFlow/actions)
 - **Stable Releases**: [GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
 
-> Requires Android 8.0+ (`arm64-v8a`).
+> Requires Android 8.0+ (`arm64-v8a` / `armeabi-v7a` split APKs).
 
 ---
 

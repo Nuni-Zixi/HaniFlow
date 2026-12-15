@@ -188,14 +188,14 @@
     <!-- About -->
     <string name="settings_sec_about">アプリについて</string>
     <string name="settings_about_entry">HaniFlow について</string>
-    <string name="about_tagline">hanime1.me 向けの軽量 Liquid Glass Android クライアント。libmpv と Anime4K リアルタイムプラグイン注入に対応。</string>
+    <string name="about_tagline">hanime1.me をはじめ複数サイト（JavChu / PornBest / HentaiClub / DaraDara）に対応した軽量 Liquid Glass Android クライアント。ノード・サブスクリプション代理再生、libmpv マルチコア、Anime4K リアルタイムプラグイン注入を内蔵。</string>
     <string name="about_repo">プロジェクトリポジトリ (GitHub)</string>
     <string name="about_license_title">オープンソースライセンス</string>
-    <string name="about_license_body">Apache License 2.0 · オープンソースソフトウェア</string>
+    <string name="about_license_body">Apache License 2.0 · オープンソース</string>
     <string name="about_credits_title">参考・謝辞プロジェクト</string>
-    <string name="about_credits_body">• misaka10032w/Han1meViewer &amp; YenalyLiew/Han1meViewer（DOM解析・軽量MPV・アカウント/コメントAPI参考、Apache-2.0）\n• Kyant0/AndroidLiquidGlass（Backdrop 光学 Liquid Glass 屈折エンジン、Apache-2.0）\n• bloc97/Anime4K（リアルタイム超解像 GLSL シェーダー、MIT）\n• mpv-android / libmpv / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
+    <string name="about_credits_body">• misaka10032w/Han1meViewer &amp; YenalyLiew/Han1meViewer（DOM解析・軽量MPV・アカウント/コメントAPI参考、Apache-2.0）\n• Kyant0/AndroidLiquidGlass（Backdrop 光学 Liquid Glass 屈折エンジン、Apache-2.0）\n• bloc97/Anime4K（リアルタイム超解像 GLSL シェーダー、MIT）\n• MetaCubeX/mihomo &amp; SagerNet/sing-box（内蔵ネイティブプロキシコア）\n• mpv-android / libmpv / Media3 / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
     <string name="about_disclaimer_title">免責事項</string>
-    <string name="about_disclaimer_body">HaniFlow は独立したオープンソースのサードパーティクライアントであり、hanime1.me およびその運営元とは一切の提携・関連・公式認可関係にありません。すべての動画・画像・テキストの著作権は権利者に帰属します。本アプリはメディアファイルを保存・再配布せず、技術研究とモバイル視聴体験向上を目的としています。18歳以上のみご利用ください。</string>
+    <string name="about_disclaimer_body">HaniFlow は独立したオープンソースのサードパーティクライアントであり、hanime1.me・javchu.com・pornbest.org・hentaiclub.net・daradara.me を含むすべての対応サイトおよび運営元とは一切の提携・関連・公式認可関係にありません。すべての動画・漫画・画像・テキストの著作権は権利者に帰属します。本アプリはメディアファイルを保存・再配布せず、技術研究とモバイル視聴体験向上を目的としています。18歳以上のみご利用ください。</string>
 
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare セキュリティ認証</string>

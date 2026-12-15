@@ -49,7 +49,7 @@
 - **CI 測試版（預設，最新非 Debug 正式簽章包）**：[ci-latest 預發布頁](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) 或 [GitHub Actions 建置產物](https://github.com/Nuni-Zixi/HaniFlow/actions)
 - **正式穩定版**：[GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
 
-> 執行需求：Android 8.0 及以上系統（`arm64-v8a`）。
+> 執行需求：Android 8.0 及以上系統（提供 `arm64-v8a` / `armeabi-v7a` 雙架構安裝包）。
 
 ---
 

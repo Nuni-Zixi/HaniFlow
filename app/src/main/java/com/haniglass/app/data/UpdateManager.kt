@@ -420,16 +420,29 @@ class UpdateManager(
     }
 
     private fun pickNonDebugApkAsset(assets: JSONArray): JSONObject? {
+        val preferredAbi = Build.SUPPORTED_ABIS.firstOrNull {
+            it.equals("arm64-v8a", ignoreCase = true) || it.equals("armeabi-v7a", ignoreCase = true)
+        } ?: "arm64-v8a"
+        var abiRelease: JSONObject? = null
+        var abiAny: JSONObject? = null
+        var anyRelease: JSONObject? = null
         var fallbackApk: JSONObject? = null
         for (i in 0 until assets.length()) {
             val a = assets.optJSONObject(i) ?: continue
             val name = a.optString("name")
             if (!name.endsWith(".apk", ignoreCase = true)) continue
             if (name.contains("debug", ignoreCase = true)) continue
-            if (name.contains("release", ignoreCase = true)) return a
+            val matchesAbi = name.contains(preferredAbi, ignoreCase = true)
+            val isRelease = name.contains("release", ignoreCase = true)
+            if (matchesAbi && isRelease) {
+                abiRelease = a
+                break
+            }
+            if (matchesAbi && abiAny == null) abiAny = a
+            if (isRelease && anyRelease == null) anyRelease = a
             if (fallbackApk == null) fallbackApk = a
         }
-        return fallbackApk
+        return abiRelease ?: abiAny ?: anyRelease ?: fallbackApk
     }
 
     private suspend fun downloadFileWithProgress(
@@ -486,6 +499,9 @@ class UpdateManager(
      * 从 GitHub Actions 产物 ZIP 中精确提取非 Debug 的 Release APK（自动跳过所有 debug APK）。
      */
     private fun extractNonDebugApkFromZip(zipFile: File, destDir: File): File {
+        val preferredAbi = Build.SUPPORTED_ABIS.firstOrNull {
+            it.equals("arm64-v8a", ignoreCase = true) || it.equals("armeabi-v7a", ignoreCase = true)
+        } ?: "arm64-v8a"
         var extracted: File? = null
         ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
             while (true) {
@@ -495,12 +511,15 @@ class UpdateManager(
                     name.endsWith(".apk", ignoreCase = true) &&
                     !name.contains("debug", ignoreCase = true)
                 if (isNonDebugApk) {
-                    val outFile = File(destDir, name)
-                    FileOutputStream(outFile).use { out ->
-                        zis.copyTo(out, 32 * 1024)
+                    val matchesAbi = name.contains(preferredAbi, ignoreCase = true)
+                    if (extracted == null || matchesAbi) {
+                        val outFile = File(destDir, name)
+                        FileOutputStream(outFile).use { out ->
+                            zis.copyTo(out, 32 * 1024)
+                        }
+                        extracted = outFile
+                        if (matchesAbi && name.contains("release", ignoreCase = true)) break
                     }
-                    extracted = outFile
-                    if (name.contains("release", ignoreCase = true)) break
                 }
                 zis.closeEntry()
             }

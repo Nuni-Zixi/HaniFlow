@@ -188,14 +188,14 @@
     <!-- About -->
     <string name="settings_sec_about">About</string>
     <string name="settings_about_entry">About HaniFlow</string>
-    <string name="about_tagline">Lightweight Liquid Glass Android client for hanime1.me with libmpv &amp; Anime4K GLSL plugin injection.</string>
+    <string name="about_tagline">Lightweight Liquid Glass Android client supporting hanime1.me and multiple sites (JavChu, PornBest, HentaiClub, DaraDara), with node/subscription proxy playback, trimmed libmpv multi-core player &amp; Anime4K plugin hot-injection.</string>
     <string name="about_repo">Project Repository (GitHub)</string>
     <string name="about_license_title">Open Source License</string>
-    <string name="about_license_body">Apache License 2.0 · Free &amp; Open Source Software</string>
+    <string name="about_license_body">Apache License 2.0 · Open Source</string>
     <string name="about_credits_title">Acknowledgements &amp; Tributes</string>
-    <string name="about_credits_body">• misaka10032w/Han1meViewer &amp; YenalyLiew/Han1meViewer (DOM parser, trimmed MPV &amp; API reference, Apache-2.0)\n• Kyant0/AndroidLiquidGlass (Real optical Backdrop Liquid Glass refraction engine, Apache-2.0)\n• bloc97/Anime4K (Real-time anime upscaling GLSL shaders, MIT)\n• mpv-android / libmpv / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
+    <string name="about_credits_body">• misaka10032w/Han1meViewer &amp; YenalyLiew/Han1meViewer (DOM parser, trimmed MPV &amp; API reference, Apache-2.0)\n• Kyant0/AndroidLiquidGlass (Real optical Backdrop Liquid Glass refraction engine, Apache-2.0)\n• bloc97/Anime4K (Real-time anime upscaling GLSL shaders, MIT)\n• MetaCubeX/mihomo &amp; SagerNet/sing-box (Built-in native proxy kernels)\n• mpv-android / libmpv / Media3 / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
     <string name="about_disclaimer_title">Disclaimer</string>
-    <string name="about_disclaimer_body">HaniFlow is an independent open-source third-party client and has NO affiliation, partnership, or authorization with hanime1.me or its operators. All media, artwork, and copyrights belong to their respective owners. This app does not host or redistribute media content and is strictly for technical study and mobile viewing optimization. Adults (18+) only; please comply with local laws.</string>
+    <string name="about_disclaimer_body">HaniFlow is an independent open-source third-party client and has NO affiliation, partnership, or authorization with hanime1.me, javchu.com, pornbest.org, hentaiclub.net, daradara.me, or any adapted third-party sites and their operators. All videos, comics, artwork, and copyrights belong to their respective owners. This app does not host or redistribute media content and is strictly for technical study and mobile viewing optimization. Adults (18+) only; please comply with local laws.</string>
 
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare Verification</string>

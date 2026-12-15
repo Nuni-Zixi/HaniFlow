@@ -49,7 +49,7 @@
 - **CI テスト版（既定・最新非 Debug 正式署名 APK）**：[ci-latest プレリリース](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) または [GitHub Actions](https://github.com/Nuni-Zixi/HaniFlow/actions)
 - **安定版リリース**：[GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
 
-> 対応環境：Android 8.0 以上（`arm64-v8a`）。
+> 対応環境：Android 8.0 以上（`arm64-v8a` / `armeabi-v7a` 両対応 APK）。
 
 ---
 

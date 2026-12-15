@@ -188,14 +188,14 @@
     <!-- About -->
     <string name="settings_sec_about">關於</string>
     <string name="settings_about_entry">關於 HaniFlow</string>
-    <string name="about_tagline">輕量級液態玻璃 Android 用戶端，適配 hanime1.me，內建精簡 libmpv 與 Anime4K 外掛熱注入。</string>
+    <string name="about_tagline">輕量級液態玻璃 Android 用戶端，適配 hanime1.me 等多站點（含 JavChu / PornBest / HentaiClub / DaraDara），支援節點/訂閱代理播放，內建精簡 libmpv 多核心與 Anime4K 外掛熱注入。</string>
     <string name="about_repo">專案開源網址 (GitHub)</string>
     <string name="about_license_title">開源授權條款</string>
-    <string name="about_license_body">Apache License 2.0 · 自由開源軟體</string>
+    <string name="about_license_body">Apache License 2.0 · 開源</string>
     <string name="about_credits_title">借鑑與致謝專案</string>
-    <string name="about_credits_body">• misaka10032w/Han1meViewer 與 YenalyLiew/Han1meViewer（頁面解析、精簡 MPV、登入與評論介面參考，Apache-2.0）\n• Kyant0/AndroidLiquidGlass（Backdrop 真實光學液態玻璃折射引擎，Apache-2.0）\n• bloc97/Anime4K（即時動漫超解析度 GLSL 著色器，MIT）\n• mpv-android / libmpv / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
+    <string name="about_credits_body">• misaka10032w/Han1meViewer 與 YenalyLiew/Han1meViewer（頁面解析、精簡 MPV、登入與評論介面參考，Apache-2.0）\n• Kyant0/AndroidLiquidGlass（Backdrop 真實光學液態玻璃折射引擎，Apache-2.0）\n• bloc97/Anime4K（即時動漫超解析度 GLSL 著色器，MIT）\n• MetaCubeX/mihomo 與 SagerNet/sing-box（內建原生代理核心）\n• mpv-android / libmpv / Media3 / FFmpeg / OkHttp / Jsoup / Coil / Jetpack Compose</string>
     <string name="about_disclaimer_title">免責聲明</string>
-    <string name="about_disclaimer_body">HaniFlow 為獨立開源第三方用戶端，與 hanime1.me 及其營運方無任何隸屬、合作或官方授權關係。所有影片、封面及文字版權均歸原網站及原作者所有。本軟體不儲存、不分發任何版權媒體內容，僅供技術研究與行動端播放體驗最佳化。僅限年滿 18 歲成年人使用，請自覺遵守當地法律法規。</string>
+    <string name="about_disclaimer_body">HaniFlow 為獨立開源第三方用戶端，與 hanime1.me、javchu.com、pornbest.org、hentaiclub.net、daradara.me 等所有適配站點及其營運方均無任何隸屬、合作或官方授權關係。所有影片、漫畫、封面及文字版權均歸原網站及原作者所有。本軟體不儲存、不分發任何版權媒體內容，僅供技術研究與行動端播放體驗最佳化。僅限年滿 18 歲成年人使用，請自覺遵守當地法律法規。</string>
 
     <!-- Cloudflare -->
     <string name="cf_title">Cloudflare 安全驗證</string>

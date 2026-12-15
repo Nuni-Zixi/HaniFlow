@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -25,24 +27,36 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Fetch Native ARM64 Proxy Cores (Mihomo & Sing-box)
+      - name: Fetch Native Proxy Cores (arm64-v8a & armeabi-v7a)
         run: |
-          mkdir -p app/src/main/jniLibs/arm64-v8a /tmp/proxy-cores
-          # 1. Official MetaCubeX/mihomo Android ARM64v8 binary
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a /tmp/proxy-cores
+
+          # 1. Official MetaCubeX/mihomo v1.19.35 (arm64-v8a & armeabi-v7a)
           curl -fSL "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-android-arm64-v8-v1.19.35.gz" \
-            -o /tmp/proxy-cores/mihomo.gz
-          gunzip -c /tmp/proxy-cores/mihomo.gz > app/src/main/jniLibs/arm64-v8a/libmihomo.so
+            -o /tmp/proxy-cores/mihomo-arm64.gz
+          gunzip -c /tmp/proxy-cores/mihomo-arm64.gz > app/src/main/jniLibs/arm64-v8a/libmihomo.so
           chmod 755 app/src/main/jniLibs/arm64-v8a/libmihomo.so
 
-          # 2. Official SagerNet/sing-box Android ARM64 binary
+          curl -fSL "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-android-armv7-v1.19.35.gz" \
+            -o /tmp/proxy-cores/mihomo-armv7.gz
+          gunzip -c /tmp/proxy-cores/mihomo-armv7.gz > app/src/main/jniLibs/armeabi-v7a/libmihomo.so
+          chmod 755 app/src/main/jniLibs/armeabi-v7a/libmihomo.so
+
+          # 2. Official SagerNet/sing-box v1.14.9 (arm64-v8a & armeabi-v7a)
           curl -fSL "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-android-arm64.tar.gz" \
-            -o /tmp/proxy-cores/sing-box.tar.gz
-          tar -xzf /tmp/proxy-cores/sing-box.tar.gz -C /tmp/proxy-cores
+            -o /tmp/proxy-cores/sing-box-arm64.tar.gz
+          tar -xzf /tmp/proxy-cores/sing-box-arm64.tar.gz -C /tmp/proxy-cores
           cp /tmp/proxy-cores/sing-box-1.14.9-android-arm64/sing-box app/src/main/jniLibs/arm64-v8a/libsingbox.so
           chmod 755 app/src/main/jniLibs/arm64-v8a/libsingbox.so
 
-          file app/src/main/jniLibs/arm64-v8a/libmihomo.so app/src/main/jniLibs/arm64-v8a/libsingbox.so
-          ls -lh app/src/main/jniLibs/arm64-v8a/
+          curl -fSL "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-android-arm.tar.gz" \
+            -o /tmp/proxy-cores/sing-box-arm.tar.gz
+          tar -xzf /tmp/proxy-cores/sing-box-arm.tar.gz -C /tmp/proxy-cores
+          cp /tmp/proxy-cores/sing-box-1.14.9-android-arm/sing-box app/src/main/jniLibs/armeabi-v7a/libsingbox.so
+          chmod 755 app/src/main/jniLibs/armeabi-v7a/libsingbox.so
+
+          file app/src/main/jniLibs/arm64-v8a/*.so app/src/main/jniLibs/armeabi-v7a/*.so
+          ls -lh app/src/main/jniLibs/arm64-v8a/ app/src/main/jniLibs/armeabi-v7a/
 
       - name: Decode Permanent Release Keystore
         env:
@@ -53,7 +67,7 @@ jobs:
             ls -lh /tmp/haniflow-release.p12
           fi
 
-      - name: Build Debug & Release APK
+      - name: Build Debug & Release APKs (arm64-v8a & armeabi-v7a)
         env:
           HANIFLOW_KEYSTORE_FILE: /tmp/haniflow-release.p12
           HANIFLOW_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -62,7 +76,11 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
-          keytool -printcert -jarfile app/build/outputs/apk/release/*.apk | grep -E "Owner:|SHA256:" || true
+          ls -lh app/build/outputs/apk/release/
+          for apk in app/build/outputs/apk/release/*.apk; do
+            echo "=== $apk ==="
+            keytool -printcert -jarfile "$apk" | grep -E "Owner:|SHA256:" || true
+          done
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
@@ -72,30 +90,57 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
 
-      - name: Upload Non-Debug Release APK Artifact
+      - name: Upload Non-Debug Release APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: HaniFlow-Release-APK
           path: app/build/outputs/apk/release/*.apk
 
-      - name: Publish Rolling CI Beta Release Asset (Non-Debug)
+      - name: Publish Rolling CI Beta & Tagged Stable Release (arm64-v8a & armeabi-v7a)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          REL_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          ASSET_NAME="HaniFlow-ci-${SHORT_SHA}-release.apk"
-          cp "$REL_APK" "/tmp/${ASSET_NAME}"
+          ARM64_APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)
+          ARMV7_APK=$(ls app/build/outputs/apk/release/*armeabi-v7a*.apk | head -n 1)
+
+          CI_ARM64="/tmp/HaniFlow-ci-${SHORT_SHA}-arm64-v8a-release.apk"
+          CI_ARMV7="/tmp/HaniFlow-ci-${SHORT_SHA}-armeabi-v7a-release.apk"
+          cp "$ARM64_APK" "$CI_ARM64"
+          cp "$ARMV7_APK" "$CI_ARMV7"
+
           if gh release view ci-latest >/dev/null 2>&1; then
-            # 清理旧的 ci-latest 安装包并上传本次最新非 Debug 包
             OLD_ASSETS=$(gh release view ci-latest --json assets --jq '.assets[].name')
             for a in $OLD_ASSETS; do
               gh release delete-asset ci-latest "$a" -y || true
             done
-            gh release upload ci-latest "/tmp/${ASSET_NAME}" --clobber
-            gh release edit ci-latest --title "HaniFlow CI #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" --notes "Latest CI non-debug build from commit ${SHORT_SHA}"
+            gh release upload ci-latest "$CI_ARM64" "$CI_ARMV7" --clobber
+            gh release edit ci-latest --title "HaniFlow CI #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" --notes "Latest CI non-debug builds (arm64-v8a & armeabi-v7a) from commit ${SHORT_SHA}"
           else
-            gh release create ci-latest "/tmp/${ASSET_NAME}" --prerelease --title "HaniFlow CI #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" --notes "Latest CI non-debug build from commit ${SHORT_SHA}"
+            gh release create ci-latest "$CI_ARM64" "$CI_ARMV7" --prerelease --title "HaniFlow CI #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" --notes "Latest CI non-debug builds (arm64-v8a & armeabi-v7a) from commit ${SHORT_SHA}"
+          fi
+
+          # 若当前提交带有 v* 正式版本标签，则同步推送正式 GitHub Release（含 arm64-v8a 与 armeabi-v7a 双安装包）
+          git fetch --tags --force || true
+          RELEASE_TAG=$(git tag --points-at HEAD | grep -E '^v[0-9]' | sort -V | tail -n 1 || true)
+          if [ -n "$RELEASE_TAG" ]; then
+            echo "Publishing formal release for tag: $RELEASE_TAG"
+            REL_ARM64="/tmp/HaniFlow-${RELEASE_TAG}-arm64-v8a-release.apk"
+            REL_ARMV7="/tmp/HaniFlow-${RELEASE_TAG}-armeabi-v7a-release.apk"
+            cp "$ARM64_APK" "$REL_ARM64"
+            cp "$ARMV7_APK" "$REL_ARMV7"
+
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              gh release upload "$RELEASE_TAG" "$REL_ARM64" "$REL_ARMV7" --clobber
+              if [ -f RELEASE_NOTES.md ]; then
+                gh release edit "$RELEASE_TAG" --title "HaniFlow ${RELEASE_TAG}" --notes-file RELEASE_NOTES.md --prerelease=false
+              fi
+            else
+              if [ -f RELEASE_NOTES.md ]; then
+                gh release create "$RELEASE_TAG" "$REL_ARM64" "$REL_ARMV7" --title "HaniFlow ${RELEASE_TAG}" --notes-file RELEASE_NOTES.md --latest
+              else
+                gh release create "$RELEASE_TAG" "$REL_ARM64" "$REL_ARMV7" --title "HaniFlow ${RELEASE_TAG}" --notes "HaniFlow ${RELEASE_TAG} Release" --latest
+              fi
+            fi
           fi

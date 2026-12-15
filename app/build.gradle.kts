@@ -12,15 +12,21 @@ android {
         applicationId = "com.haniglass.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "3.11.1"
+        versionCode = 28
+        versionName = "3.12.0"
         val gitSha = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
 
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
         resourceConfigurations += listOf("en", "zh-rCN", "zh-rTW", "ja")
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
     }
 
     signingConfigs {
