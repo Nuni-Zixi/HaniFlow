@@ -1,10 +1,29 @@
 package com.haniglass.app
 
+import android.Manifest
+import android.app.AppOpsManager
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.drawable.Icon as AndroidIcon
+import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.provider.Settings
+import android.util.Rational
+import android.view.Display
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.File
@@ -176,12 +195,44 @@ private enum class MainTab(val labelRes: Int, val icon: ImageVector) {
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        private const val ACTION_PIP_CONTROL = "com.haniglass.app.action.PIP_CONTROL"
+        private const val EXTRA_PIP_CMD = "pip_cmd"
+        private const val PIP_CMD_TOGGLE_PLAY = "toggle_play"
+        private const val PIP_CMD_REWIND = "rewind"
+        private const val PIP_CMD_FORWARD = "forward"
+    }
+
+    private val isInPipModeState = mutableStateOf(false)
+    private val permissionRefreshNonce = mutableIntStateOf(0)
+
+    private var pipPlaybackCallback: ((String) -> Unit)? = null
+    private var pipActiveVideoPlaying: Boolean = false
+    private var pipActiveAspectW: Int = 16
+    private var pipActiveAspectH: Int = 9
+
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_PIP_CONTROL) return
+            val cmd = intent.getStringExtra(EXTRA_PIP_CMD).orEmpty()
+            if (cmd.isNotBlank()) {
+                pipPlaybackCallback?.invoke(cmd)
+            }
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrapContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ContextCompat.registerReceiver(
+            this,
+            pipReceiver,
+            IntentFilter(ACTION_PIP_CONTROL),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         requestMaxDisplayRefreshRate()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(
@@ -196,8 +247,11 @@ class MainActivity : ComponentActivity() {
 
         val app = application as HaniGlassApp
         applyDisplaySettings(app.prefs.displaySettings.value)
+        window.decorView.post { applyDisplaySettings(app.prefs.displaySettings.value) }
 
         setContent {
+            val isInPipMode = isInPipModeState.value
+            val permNonce = permissionRefreshNonce.intValue
             val glassConfig by app.prefs.glassConfig.collectAsState()
             val pluginState by app.anime4kManager.state.collectAsState()
             val activeSite by app.prefs.activeSite.collectAsState()
@@ -253,6 +307,31 @@ class MainActivity : ComponentActivity() {
                 var dontShowCoverBlurNotice by remember { mutableStateOf(false) }
                 var showCoverBlurConfigDialog by remember { mutableStateOf(false) }
                 val updateState by app.updateManager.state.collectAsState()
+
+                // 首次启动权限状态检查（存储 + 通知 + 小窗画中画）
+                val storagePerms = remember { requiredStoragePermissions() }
+                val notifPerms = remember { requiredNotificationPermissions() }
+                val storageGranted = remember(permNonce) {
+                    storagePerms.all {
+                        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+                    }
+                }
+                val notifGranted = remember(permNonce) {
+                    notifPerms.all {
+                        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+                    }
+                }
+                val pipGranted = remember(permNonce) { isPipPermissionAllowed() }
+                var showStartupPermissions by remember {
+                    mutableStateOf(
+                        !app.prefs.initialPermissionsPrompted && (!storageGranted || !notifGranted || !pipGranted),
+                    )
+                }
+                val runtimePermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestMultiplePermissions(),
+                ) {
+                    permissionRefreshNonce.intValue++
+                }
 
                 // 每次冷启动自动检测在线更新（可在设置 -> 在线更新中手动关闭）
                 LaunchedEffect(Unit) {
@@ -565,8 +644,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            // 底部无色真液态玻璃悬浮导航胶囊（仅主页面可见，覆盖层开启时暂停渲染省 GPU）
-                            if (!hasFullOverlay) {
+                            // 底部无色真液态玻璃悬浮导航胶囊（仅主页面可见，覆盖层/画中画开启时暂停渲染省 GPU）
+                            if (!hasFullOverlay && !isInPipMode) {
                                 FloatingLiquidGlassNavBar(
                                     backdrop = sharedContentBackdrop,
                                     pagerState = pagerState,
@@ -758,6 +837,19 @@ class MainActivity : ComponentActivity() {
                                 prefs = app.prefs,
                                 anime4kManager = app.anime4kManager,
                                 downloader = app.downloader,
+                                isInPipMode = isInPipMode,
+                                onEnterPip = { w, h, playing ->
+                                    enterVideoPipMode(w, h, playing)
+                                },
+                                onPipStateChanged = { w, h, playing ->
+                                    updatePipPlaybackState(w, h, playing)
+                                },
+                                onRegisterPipController = { controller ->
+                                    pipPlaybackCallback = controller
+                                    if (controller == null) {
+                                        pipActiveVideoPlaying = false
+                                    }
+                                },
                                 onBack = {
                                     if (videoBackStack.isNotEmpty()) {
                                         videoBackStack.removeAt(videoBackStack.lastIndex)
@@ -807,8 +899,100 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        // 首次启动权限引导弹窗（存储权限 + 通知权限 + 小窗画中画权限）
+                        if (showStartupPermissions && !isInPipMode) {
+                            val csPerm = MaterialTheme.colorScheme
+                            val allGranted = storageGranted && notifGranted && pipGranted
+                            val closePermDialog = {
+                                app.prefs.initialPermissionsPrompted = true
+                                showStartupPermissions = false
+                            }
+                            LiquidGlassDialog(
+                                onDismissRequest = closePermDialog,
+                                title = {
+                                    Text(
+                                        text = stringResource(R.string.perm_startup_title),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = csPerm.onSurface,
+                                    )
+                                },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.perm_startup_subtitle),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = csPerm.onSurfaceVariant,
+                                        )
+                                        PermissionItemRow(
+                                            icon = GlassIcons.Folder,
+                                            title = stringResource(R.string.perm_storage_title),
+                                            desc = stringResource(R.string.perm_storage_desc),
+                                            granted = storageGranted,
+                                            onGrant = {
+                                                if (!storageGranted && storagePerms.isNotEmpty()) {
+                                                    runtimePermLauncher.launch(storagePerms.toTypedArray())
+                                                }
+                                            },
+                                        )
+                                        PermissionItemRow(
+                                            icon = GlassIcons.Sparkles,
+                                            title = stringResource(R.string.perm_notif_title),
+                                            desc = stringResource(R.string.perm_notif_desc),
+                                            granted = notifGranted,
+                                            onGrant = {
+                                                if (!notifGranted && notifPerms.isNotEmpty()) {
+                                                    runtimePermLauncher.launch(notifPerms.toTypedArray())
+                                                }
+                                            },
+                                        )
+                                        PermissionItemRow(
+                                            icon = GlassIcons.PictureInPicture,
+                                            title = stringResource(R.string.perm_pip_title),
+                                            desc = stringResource(R.string.perm_pip_desc),
+                                            granted = pipGranted,
+                                            onGrant = {
+                                                if (!pipGranted) {
+                                                    openPipPermissionSettings()
+                                                }
+                                            },
+                                        )
+                                    }
+                                },
+                                dismissButton = {
+                                    LiquidGlassDialogButton(
+                                        text = stringResource(R.string.perm_btn_later),
+                                        onClick = closePermDialog,
+                                    )
+                                },
+                                confirmButton = {
+                                    LiquidGlassDialogButton(
+                                        text = stringResource(
+                                            if (allGranted) R.string.perm_btn_done else R.string.perm_btn_grant_all,
+                                        ),
+                                        primary = true,
+                                        onClick = {
+                                            if (allGranted) {
+                                                closePermDialog()
+                                            } else {
+                                                val missingRuntime = buildList {
+                                                    if (!storageGranted) addAll(storagePerms)
+                                                    if (!notifGranted) addAll(notifPerms)
+                                                }
+                                                if (missingRuntime.isNotEmpty()) {
+                                                    runtimePermLauncher.launch(missingRuntime.toTypedArray())
+                                                } else if (!pipGranted) {
+                                                    openPipPermissionSettings()
+                                                }
+                                            }
+                                        },
+                                    )
+                                },
+                            )
+                        }
+
                         // 每次进入软件的全局封面模糊防社死提醒弹窗（支持勾选不再显示该提醒）
-                        if (showCoverBlurNotice) {
+                        if (showCoverBlurNotice && !showStartupPermissions && !isInPipMode) {
                             val csNotice = MaterialTheme.colorScheme
                             val dismissNotice = {
                                 if (dontShowCoverBlurNotice) {
@@ -940,13 +1124,24 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // 启动自动检测发现新版本：液态玻璃更新弹窗（支持取消更新或一键在线下载安装）
+                        // 启动自动检测发现新版本：液态玻璃更新弹窗（支持取消更新、一键在线更新或转入后台下载升级）
                         val popupInfo = startupUpdateInfo
-                        if (popupInfo != null && !showCoverBlurNotice && !showCoverBlurConfigDialog) {
+                        if (popupInfo != null && !showStartupPermissions && !showCoverBlurNotice && !showCoverBlurConfigDialog && !isInPipMode) {
                             val csDialog = MaterialTheme.colorScheme
+                            val moveUpdateToBg = {
+                                app.updateManager.moveDownloadToBackground()
+                                startupUpdateInfo = null
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.update_moved_to_bg_toast),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
                             LiquidGlassDialog(
                                 onDismissRequest = {
-                                    if (!updateState.isDownloading) {
+                                    if (updateState.isDownloading) {
+                                        moveUpdateToBg()
+                                    } else {
                                         startupUpdateInfo = null
                                     }
                                 },
@@ -1018,6 +1213,37 @@ class MainActivity : ComponentActivity() {
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = csDialog.primary,
                                             )
+                                        } else {
+                                            Spacer(Modifier.height(2.dp))
+                                            LiquidGlassDialogButton(
+                                                text = stringResource(R.string.update_popup_background_btn),
+                                                onClick = {
+                                                    app.updateManager.startDownloadAndInstall(
+                                                        info = popupInfo,
+                                                        inBackground = true,
+                                                        onNeedPermission = {
+                                                            Toast.makeText(
+                                                                context,
+                                                                context.getString(R.string.update_need_install_perm_toast),
+                                                                Toast.LENGTH_LONG,
+                                                            ).show()
+                                                        },
+                                                        onError = { err ->
+                                                            Toast.makeText(
+                                                                context,
+                                                                context.getString(R.string.update_download_failed_toast, err),
+                                                                Toast.LENGTH_LONG,
+                                                            ).show()
+                                                        },
+                                                    )
+                                                    startupUpdateInfo = null
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.update_moved_to_bg_toast),
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                },
+                                            )
                                         }
                                     }
                                 },
@@ -1035,13 +1261,16 @@ class MainActivity : ComponentActivity() {
                                 confirmButton = {
                                     LiquidGlassDialogButton(
                                         text = when {
-                                            updateState.isDownloading -> stringResource(R.string.update_downloading_title, updateState.downloadProgress)
+                                            updateState.isDownloading -> stringResource(R.string.update_popup_hide_to_bg_btn)
                                             updateState.readyApkPath != null -> stringResource(R.string.update_tap_install_title)
                                             else -> stringResource(R.string.update_popup_online_btn)
                                         },
                                         primary = true,
                                         onClick = {
-                                            if (updateState.isDownloading) return@LiquidGlassDialogButton
+                                            if (updateState.isDownloading) {
+                                                moveUpdateToBg()
+                                                return@LiquidGlassDialogButton
+                                            }
                                             if (updateState.readyApkPath != null) {
                                                 app.updateManager.installReadyApk {
                                                     Toast.makeText(
@@ -1053,6 +1282,7 @@ class MainActivity : ComponentActivity() {
                                             } else {
                                                 app.updateManager.startDownloadAndInstall(
                                                     info = popupInfo,
+                                                    inBackground = false,
                                                     onNeedPermission = {
                                                         Toast.makeText(
                                                             context,
@@ -1081,8 +1311,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipReceiver) }
+        pipPlaybackCallback = null
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
+        permissionRefreshNonce.intValue++
         applyDisplaySettings((application as HaniGlassApp).prefs.displaySettings.value)
     }
 
@@ -1093,14 +1330,163 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeState.value = isInPictureInPictureMode
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (pipPlaybackCallback != null && pipActiveVideoPlaying && isPipPermissionAllowed()) {
+            enterVideoPipMode(pipActiveAspectW, pipActiveAspectH, isPlaying = true)
+        }
+    }
+
+    private fun requiredStoragePermissions(): List<String> = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> listOf(
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_IMAGES,
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> listOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+        )
+        else -> listOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        )
+    }
+
+    private fun requiredNotificationPermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            listOf(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            emptyList()
+        }
+
+    private fun isPipPermissionAllowed(): Boolean {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        return runCatching {
+            val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                    Process.myUid(),
+                    packageName,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                    Process.myUid(),
+                    packageName,
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(true)
+    }
+
+    private fun openPipPermissionSettings() {
+        val pipIntent = Intent(
+            "android.settings.PICTURE_IN_PICTURE_SETTINGS",
+            Uri.parse("package:$packageName"),
+        )
+        runCatching { startActivity(pipIntent) }.onFailure {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun buildPipRemoteActions(isPlaying: Boolean): List<RemoteAction> {
+        fun makeAction(reqCode: Int, cmd: String, iconRes: Int, titleRes: Int): RemoteAction {
+            val intent = Intent(ACTION_PIP_CONTROL).apply {
+                setPackage(packageName)
+                putExtra(EXTRA_PIP_CMD, cmd)
+            }
+            val pi = PendingIntent.getBroadcast(
+                this,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val label = getString(titleRes)
+            return RemoteAction(AndroidIcon.createWithResource(this, iconRes), label, label, pi)
+        }
+        return listOf(
+            makeAction(3131, PIP_CMD_REWIND, android.R.drawable.ic_media_rew, R.string.player_pip_action_rewind),
+            makeAction(
+                3132,
+                PIP_CMD_TOGGLE_PLAY,
+                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                R.string.player_pip_action_play_pause,
+            ),
+            makeAction(3133, PIP_CMD_FORWARD, android.R.drawable.ic_media_ff, R.string.player_pip_action_forward),
+        )
+    }
+
+    private fun buildSafePipParams(aspectW: Int, aspectH: Int, isPlaying: Boolean): PictureInPictureParams {
+        val w = aspectW.takeIf { it > 0 } ?: 16
+        val h = aspectH.takeIf { it > 0 } ?: 9
+        val ratio = (w.toFloat() / h.toFloat()).coerceIn(0.45f, 2.35f)
+        val safeRational = Rational((ratio * 1000f).roundToInt().coerceAtLeast(450), 1000)
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(safeRational)
+            .setActions(buildPipRemoteActions(isPlaying))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun enterVideoPipMode(aspectW: Int, aspectH: Int, isPlaying: Boolean) {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, getString(R.string.player_pip_unsupported), Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!isPipPermissionAllowed()) {
+            Toast.makeText(this, getString(R.string.player_pip_permission_needed), Toast.LENGTH_LONG).show()
+            openPipPermissionSettings()
+            return
+        }
+        pipActiveAspectW = aspectW
+        pipActiveAspectH = aspectH
+        pipActiveVideoPlaying = isPlaying
+        runCatching {
+            enterPictureInPictureMode(buildSafePipParams(aspectW, aspectH, isPlaying))
+        }.onFailure {
+            Toast.makeText(this, getString(R.string.player_pip_unsupported), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun updatePipPlaybackState(aspectW: Int, aspectH: Int, isPlaying: Boolean) {
+        pipActiveAspectW = aspectW
+        pipActiveAspectH = aspectH
+        pipActiveVideoPlaying = isPlaying
+        if (isInPipModeState.value) {
+            runCatching {
+                setPictureInPictureParams(buildSafePipParams(aspectW, aspectH, isPlaying))
+            }
+        }
+    }
+
     /**
-     * 按用户所选硬件分辨率与刷新率应用对应 Display.Mode（为 0 时自动采用满帧最高模式），
-     * 同时锁定 preferredRefreshRate 与触摸升频，确保 90/120/144Hz 满帧流畅运行不被系统降频回 60Hz。
+     * 自动识别当前设备屏幕支持的最高刷新率（遍历 Display.Mode 与 Android 12+ alternativeRefreshRates）
+     * 并动态锁定 preferredDisplayModeId 与 preferredRefreshRate，跑满硬件最高帧率。
      */
     @Suppress("DEPRECATION")
     private fun applyDisplaySettings(ds: DisplaySettings) {
         runCatching {
-            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+            val disp = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else null)
+                ?: getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+                ?: windowManager.defaultDisplay
             val modes = disp?.supportedModes?.toList().orEmpty()
             if (modes.isEmpty()) return
             val currentMode = disp?.mode
@@ -1116,19 +1502,33 @@ class MainActivity : ComponentActivity() {
                 modes
             }
 
+            fun maxRateForMode(mode: Display.Mode): Float {
+                val altMax = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    mode.alternativeRefreshRates.maxOrNull() ?: 0f
+                } else {
+                    0f
+                }
+                return maxOf(mode.refreshRate, altMax)
+            }
+
             val best = if (ds.preferredRefreshHz > 0) {
                 resFiltered.minByOrNull { abs(it.refreshRate - ds.preferredRefreshHz.toFloat()) }
             } else {
-                resFiltered.maxByOrNull { it.refreshRate }
+                resFiltered.maxByOrNull { maxRateForMode(it) }
             }
 
             if (best != null) {
+                val targetHz = if (ds.preferredRefreshHz > 0) {
+                    ds.preferredRefreshHz.toFloat()
+                } else {
+                    maxRateForMode(best)
+                }
                 val lp = window.attributes
                 val changed = lp.preferredDisplayModeId != best.modeId ||
-                    abs(lp.preferredRefreshRate - best.refreshRate) > 0.5f
+                    abs(lp.preferredRefreshRate - targetHz) > 0.5f
                 if (changed) {
                     lp.preferredDisplayModeId = best.modeId
-                    lp.preferredRefreshRate = best.refreshRate
+                    lp.preferredRefreshRate = targetHz
                     window.attributes = lp
                 }
             }
@@ -1140,6 +1540,70 @@ class MainActivity : ComponentActivity() {
 
     private fun requestMaxDisplayRefreshRate() {
         applyDisplaySettings(DisplaySettings())
+    }
+}
+
+@Composable
+private fun PermissionItemRow(
+    icon: ImageVector,
+    title: String,
+    desc: String,
+    granted: Boolean,
+    onGrant: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val rowShape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .jellyClickable(isGlassExpand = false, clipShape = rowShape) {
+                if (!granted) onGrant()
+            }
+            .clip(rowShape)
+            .background(cs.onSurface.copy(alpha = 0.05f))
+            .border(
+                width = 0.8.dp,
+                color = if (granted) cs.primary.copy(alpha = 0.45f) else cs.onSurface.copy(alpha = 0.12f),
+                shape = rowShape,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (granted) cs.primary else cs.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface,
+            )
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(
+                    if (granted) cs.primary.copy(alpha = 0.16f) else cs.primary,
+                )
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        ) {
+            Text(
+                text = stringResource(if (granted) R.string.perm_status_granted else R.string.perm_status_grant),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (granted) cs.primary else cs.onPrimary,
+            )
+        }
     }
 }
 

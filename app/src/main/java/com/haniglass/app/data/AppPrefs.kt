@@ -290,6 +290,12 @@ class AppPrefs(context: Context) {
     private val _privacySettings = MutableStateFlow(loadPrivacySettings())
     val privacySettings: StateFlow<PrivacySettings> = _privacySettings.asStateFlow()
 
+    var initialPermissionsPrompted: Boolean
+        get() = sp.getBoolean("initial_permissions_prompted", false)
+        set(value) {
+            sp.edit().putBoolean("initial_permissions_prompted", value).apply()
+        }
+
     private val _displaySettings = MutableStateFlow(loadDisplaySettings())
     val displaySettings: StateFlow<DisplaySettings> = _displaySettings.asStateFlow()
 

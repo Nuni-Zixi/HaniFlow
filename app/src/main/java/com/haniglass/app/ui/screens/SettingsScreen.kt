@@ -814,12 +814,21 @@ fun SettingsScreen(
                         } else {
                             supportedModes
                         }
-                        filtered
-                            .map { kotlin.math.round(it.refreshRate).toInt() }
+                        buildList {
+                            filtered.forEach { m ->
+                                add(kotlin.math.round(m.refreshRate).toInt())
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    m.alternativeRefreshRates.forEach { alt ->
+                                        add(kotlin.math.round(alt).toInt())
+                                    }
+                                }
+                            }
+                        }
                             .filter { it > 0 }
                             .distinct()
                             .sortedDescending()
                     }
+                    val maxDetectedHz = uniqueRates.firstOrNull() ?: activeMode?.refreshRate?.let { kotlin.math.round(it).toInt() } ?: 60
 
                     Column {
                         LiquidGlassSectionHeader(title = stringResource(R.string.settings_sec_display))
@@ -868,8 +877,9 @@ fun SettingsScreen(
                                     },
                                 )
 
+                                val autoHzLabel = stringResource(R.string.settings_display_auto_hz_detected, maxDetectedHz)
                                 val hzOptions = buildList {
-                                    add(0 to stringResource(R.string.settings_display_auto_hz))
+                                    add(0 to autoHzLabel)
                                     uniqueRates.forEach { hz ->
                                         add(hz to "$hz Hz")
                                     }
@@ -877,7 +887,7 @@ fun SettingsScreen(
                                 val selectedHzLabel = if (displaySettings.preferredRefreshHz > 0) {
                                     "${displaySettings.preferredRefreshHz} Hz"
                                 } else {
-                                    stringResource(R.string.settings_display_auto_hz)
+                                    autoHzLabel
                                 }
                                 LiquidGlassDropdownRow(
                                     title = stringResource(R.string.settings_display_refresh_rate),

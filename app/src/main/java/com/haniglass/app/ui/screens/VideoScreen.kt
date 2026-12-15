@@ -242,6 +242,10 @@ fun VideoScreen(
     prefs: AppPrefs,
     anime4kManager: Anime4KPluginManager,
     downloader: VideoDownloader,
+    isInPipMode: Boolean = false,
+    onEnterPip: (aspectW: Int, aspectH: Int, isPlaying: Boolean) -> Unit = { _, _, _ -> },
+    onPipStateChanged: (aspectW: Int, aspectH: Int, isPlaying: Boolean) -> Unit = { _, _, _ -> },
+    onRegisterPipController: (((String) -> Unit)?) -> Unit = {},
     onBack: () -> Unit,
     onOpenVideo: (String) -> Unit,
     onOpenArtist: (VideoArtist, String) -> Unit = { _, _ -> },
@@ -558,12 +562,30 @@ fun VideoScreen(
     var commentsLoaded by remember(launchTarget) { mutableStateOf(false) }
     var commentsLoadingMore by remember(launchTarget) { mutableStateOf(false) }
 
+    // 注册画中画小窗远程播控回调（播放/暂停、快退 10s、快进 10s），并同步实时播放状态与视频宽高比
+    DisposableEffect(engine) {
+        onRegisterPipController { cmd ->
+            when (cmd) {
+                "toggle_play" -> engine.togglePlayPause()
+                "rewind" -> engine.seekRelative(-10_000L)
+                "forward" -> engine.seekRelative(10_000L)
+            }
+        }
+        onDispose {
+            onRegisterPipController(null)
+        }
+    }
+
+    LaunchedEffect(playerState.videoWidth, playerState.videoHeight, playerState.isPlaying) {
+        onPipStateChanged(playerState.videoWidth, playerState.videoHeight, playerState.isPlaying)
+    }
+
     // 自动识别竖版/横版视频并支持手动切换横竖屏全屏
     val isPortraitVideo = playerState.videoWidth > 0 && playerState.videoHeight > playerState.videoWidth
     val effectiveFullscreenPortrait = fullscreenForcePortrait ?: isPortraitVideo
 
-    DisposableEffect(isFullscreen, effectiveFullscreenPortrait) {
-        if (activity != null) {
+    DisposableEffect(isFullscreen, effectiveFullscreenPortrait, isInPipMode) {
+        if (activity != null && !isInPipMode) {
             val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
             if (isFullscreen) {
                 activity.requestedOrientation = if (effectiveFullscreenPortrait) {
@@ -1015,7 +1037,20 @@ fun VideoScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     val blurCovers = LocalBlurCovers.current
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    if (isInPipMode) {
+        // 画中画小窗模式：纯净全窗仅渲染视频画面，复用同一底层 SurfaceView 零卡顿无缝衔接
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            movableVideoSurface()
+        }
+        return
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
                         CoverAsyncImage(
                             model = coverUrl,
                             contentDescription = detail?.title,
@@ -1202,6 +1237,11 @@ fun VideoScreen(
                         onToggleFullscreen = { isFullscreen = !isFullscreen },
                         onToggleOrientation = {
                             fullscreenForcePortrait = !effectiveFullscreenPortrait
+                        },
+                        onEnterPip = {
+                            activeDrawer = PlayerDrawer.NONE
+                            showControls = false
+                            onEnterPip(playerState.videoWidth, playerState.videoHeight, playerState.isPlaying)
                         },
                         onOpenAnime4K = { activeDrawer = PlayerDrawer.ANIME4K },
                         onOpenFrameSync = { activeDrawer = PlayerDrawer.FRAME_SYNC },
@@ -2307,6 +2347,19 @@ fun VideoScreen(
                         }
                     }
                 }
+    }
+
+    if (isInPipMode) {
+        // 画中画小窗模式：纯净全窗仅渲染视频画面，复用同一底层 SurfaceView 零卡顿无缝衔接
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            movableVideoSurface()
+        }
+        return
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -3470,6 +3523,7 @@ private fun PlayerLiquidGlassHud(
     onSeekRelative: (Long) -> Unit,
     onToggleFullscreen: () -> Unit,
     onToggleOrientation: () -> Unit,
+    onEnterPip: () -> Unit,
     onOpenAnime4K: () -> Unit,
     onOpenFrameSync: () -> Unit,
     onOpenLayout: () -> Unit,
@@ -3741,6 +3795,13 @@ private fun PlayerLiquidGlassHud(
                     size = 38.dp,
                 )
             }
+            // 小窗画中画按钮：紧贴旋转屏幕按钮正下方，全屏与非全屏均支持一键开启悬浮小窗
+            PlayerGlassCircleButton(
+                icon = GlassIcons.PictureInPicture,
+                contentDescription = stringResource(R.string.player_pip_mode),
+                onClick = onEnterPip,
+                size = 38.dp,
+            )
         }
 
         Column(

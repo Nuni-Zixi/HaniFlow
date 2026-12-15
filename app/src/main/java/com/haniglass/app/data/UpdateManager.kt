@@ -1,12 +1,20 @@
 package com.haniglass.app.data
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.haniglass.app.BuildConfig
+import com.haniglass.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +52,7 @@ data class UpdateCheckInfo(
 data class UpdateUiState(
     val isChecking: Boolean = false,
     val isDownloading: Boolean = false,
+    val isBackgroundDownload: Boolean = false,
     val downloadProgress: Int = 0,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
@@ -71,19 +80,139 @@ class UpdateManager(
         private const val API_BASE = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME"
         const val RELEASES_WEB_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
         const val ACTIONS_WEB_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/actions"
+        private const val NOTIF_CHANNEL_PROGRESS = "haniflow_update_progress"
+        private const val NOTIF_CHANNEL_DONE = "haniflow_update_done"
+        private const val NOTIF_ID_UPDATE = 31301
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeDownloadJob: Job? = null
+    @Volatile
+    private var activeVersionLabel: String = ""
+    @Volatile
+    private var lastNotifMs: Long = 0L
 
     private val _state = MutableStateFlow(UpdateUiState())
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
+    private fun notificationManager(): NotificationManager? =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+
+    private fun canPostNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
+
+    private fun ensureNotificationChannels() {
+        val nm = notificationManager() ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (nm.getNotificationChannel(NOTIF_CHANNEL_PROGRESS) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        NOTIF_CHANNEL_PROGRESS,
+                        context.getString(R.string.update_notif_channel_name),
+                        NotificationManager.IMPORTANCE_LOW,
+                    ).apply {
+                        setShowBadge(false)
+                    },
+                )
+            }
+            if (nm.getNotificationChannel(NOTIF_CHANNEL_DONE) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        NOTIF_CHANNEL_DONE,
+                        context.getString(R.string.update_notif_channel_done),
+                        NotificationManager.IMPORTANCE_DEFAULT,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun postProgressNotification(versionLabel: String, progress: Int, downloaded: Long, total: Long, speed: Long) {
+        if (!canPostNotifications()) return
+        runCatching {
+            ensureNotificationChannels()
+            val nm = notificationManager() ?: return
+            val dlText = VideoDownloader.formatBytes(downloaded)
+            val totText = if (total > 0L) VideoDownloader.formatBytes(total) else "--"
+            val spdText = VideoDownloader.formatSpeed(speed)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, NOTIF_CHANNEL_PROGRESS)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            builder
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle(context.getString(R.string.update_notif_downloading_title, versionLabel))
+                .setContentText("$progress% · $dlText / $totText · $spdText")
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setProgress(100, progress.coerceIn(0, 100), total <= 0L)
+            nm.notify(NOTIF_ID_UPDATE, builder.build())
+        }
+    }
+
+    private fun postReadyNotification(versionLabel: String, apkFile: File) {
+        if (!canPostNotifications()) return
+        runCatching {
+            ensureNotificationChannels()
+            val nm = notificationManager() ?: return
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pi = PendingIntent.getActivity(context, NOTIF_ID_UPDATE, installIntent, flags)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, NOTIF_CHANNEL_DONE)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            builder
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(context.getString(R.string.update_notif_ready_title, versionLabel))
+                .setContentText(context.getString(R.string.update_notif_ready_text))
+                .setAutoCancel(true)
+                .setOngoing(false)
+                .setContentIntent(pi)
+            nm.notify(NOTIF_ID_UPDATE, builder.build())
+        }
+    }
+
+    private fun cancelUpdateNotification() {
+        runCatching { notificationManager()?.cancel(NOTIF_ID_UPDATE) }
+    }
+
+    fun moveDownloadToBackground() {
+        if (!_state.value.isDownloading) return
+        _state.value = _state.value.copy(isBackgroundDownload = true)
+        val st = _state.value
+        postProgressNotification(
+            versionLabel = activeVersionLabel.ifBlank { st.latestInfo?.versionLabel.orEmpty() },
+            progress = st.downloadProgress,
+            downloaded = st.downloadedBytes,
+            total = st.totalBytes,
+            speed = st.speedBytesPerSec,
+        )
+    }
+
     fun cancelDownload() {
         activeDownloadJob?.cancel()
         activeDownloadJob = null
+        cancelUpdateNotification()
         _state.value = _state.value.copy(
             isDownloading = false,
+            isBackgroundDownload = false,
             speedBytesPerSec = 0L,
         )
     }
@@ -133,14 +262,21 @@ class UpdateManager(
 
     fun startDownloadAndInstall(
         info: UpdateCheckInfo,
+        inBackground: Boolean = false,
         onNeedPermission: () -> Unit,
         onError: (String) -> Unit,
     ) {
-        if (_state.value.isDownloading) return
+        if (_state.value.isDownloading) {
+            if (inBackground) moveDownloadToBackground()
+            return
+        }
         activeDownloadJob?.cancel()
+        activeVersionLabel = info.versionLabel
+        lastNotifMs = 0L
         activeDownloadJob = scope.launch {
             _state.value = _state.value.copy(
                 isDownloading = true,
+                isBackgroundDownload = inBackground,
                 downloadProgress = 0,
                 downloadedBytes = 0L,
                 totalBytes = info.sizeBytes.coerceAtLeast(0L),
@@ -148,6 +284,7 @@ class UpdateManager(
                 errorMessage = null,
                 readyApkPath = null,
             )
+            postProgressNotification(info.versionLabel, 0, 0L, info.sizeBytes.coerceAtLeast(0L), 0L)
 
             runCatching {
                 val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -177,22 +314,30 @@ class UpdateManager(
 
                 _state.value = _state.value.copy(
                     isDownloading = false,
+                    isBackgroundDownload = false,
                     downloadProgress = 100,
                     speedBytesPerSec = 0L,
                     readyApkPath = apkFile.absolutePath,
                 )
 
+                postReadyNotification(info.versionLabel, apkFile)
                 withContext(Dispatchers.Main) {
                     launchApkInstaller(apkFile, onNeedPermission)
                 }
             }.onFailure { err ->
+                cancelUpdateNotification()
                 if (err is kotlinx.coroutines.CancellationException) {
-                    _state.value = _state.value.copy(isDownloading = false, speedBytesPerSec = 0L)
+                    _state.value = _state.value.copy(
+                        isDownloading = false,
+                        isBackgroundDownload = false,
+                        speedBytesPerSec = 0L,
+                    )
                 } else {
                     val msg = err.message ?: "Download failed"
                     val authHint = msg.contains("HTTP 401") || msg.contains("HTTP 403") || msg.contains("HTTP 404")
                     _state.value = _state.value.copy(
                         isDownloading = false,
+                        isBackgroundDownload = false,
                         speedBytesPerSec = 0L,
                         errorMessage = msg,
                         needsAuthHint = authHint,
@@ -487,6 +632,10 @@ class UpdateManager(
                                 totalBytes = total,
                                 speedBytesPerSec = smoothedSpeed,
                             )
+                            if (now - lastNotifMs >= 650L) {
+                                lastNotifMs = now
+                                postProgressNotification(activeVersionLabel, pct, downloaded, total, smoothedSpeed)
+                            }
                         }
                     }
                     out.flush()

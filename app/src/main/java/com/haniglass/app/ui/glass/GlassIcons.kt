@@ -868,4 +868,28 @@ object GlassIcons {
             }
         }
     }
+
+    val PictureInPicture: ImageVector by lazy {
+        icon("PictureInPicture") {
+            strokePath {
+                // 外层主屏边框
+                moveTo(3.5f, 6.5f)
+                verticalLineTo(17.5f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 5f, 19f)
+                horizontalLineTo(19f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 20.5f, 17.5f)
+                verticalLineTo(6.5f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 19f, 5f)
+                horizontalLineTo(5f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 3.5f, 6.5f)
+                close()
+                // 右下角悬浮小窗框
+                moveTo(12f, 11.5f)
+                horizontalLineTo(18f)
+                verticalLineTo(16.5f)
+                horizontalLineTo(12f)
+                close()
+            }
+        }
+    }
 }

@@ -8,9 +8,9 @@ Multi-Site Adapters · Manga Reader · Built-in Mihomo / Sing-box Proxy · Multi
 
 [简体中文](README.md) · **English** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
-[![Build HaniFlow APK](https://github.com/Nuni-Zixi/HaniFlow/actions/workflows/build.yml/badge.svg)](https://github.com/Nuni-Zixi/HaniFlow/actions/workflows/build.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/Nuni-Zixi/HaniFlow?label=Release&color=blue)](https://github.com/Nuni-Zixi/HaniFlow/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(ARM64)-3DDC84.svg)](https://github.com/Nuni-Zixi/HaniFlow/releases)
+[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(ARM64%20%7C%20ARMv7)-3DDC84.svg)](https://github.com/Nuni-Zixi/HaniFlow/releases/latest)
 
 </div>
 
@@ -31,23 +31,23 @@ Multi-Site Adapters · Manga Reader · Built-in Mihomo / Sing-box Proxy · Multi
 
 ### 3. 🎬 Multi-Core Player & Anime4K Real-Time Upscaling
 - **3 Switchable Player Cores**: Choose between **libmpv** (full GLSL upscaling, frame interpolation, and debanding), **ExoPlayer (Media3)** (low-power fast hardware decoding), and **Android System Player**—with temporary per-video core switching that preserves playback progress and restores your global default on exit.
-- **Anime4K v4.0.1 & Frame Sync**: Includes curated anti-aliasing shader presets, custom `.glsl` shader chains, frame-sync / interpolation controls, and full hardware refresh-rate locking (`90Hz / 120Hz / 144Hz`).
+- **Anime4K v4.0.1 & Adaptive Max Refresh Rate**: Includes curated anti-aliasing shader presets, custom `.glsl` shader chains, frame-sync / interpolation controls, and automatic detection & locking of the highest hardware refresh rate supported by your device's screen.
 - **Colorless Liquid Glass & Privacy Protection**:
   - Real optical refraction powered by **Kyant0/AndroidLiquidGlass**, Material You Monet dynamic colors + custom Monet palette, Light/Dark themes, and 4 languages (Simplified Chinese, Traditional Chinese, English, Japanese).
   - **Global Cover Privacy Blur**: Enabled by default with zero per-frame GPU blur overhead via cached Coil transformation; toggle discreetly via **rapid multi-tap (off)** or **long-press (on)** on the Home tab, customizable from the side drawer card.
-  - **Refined Controls**: Collapsible player action bar, customizable gesture settings, real-time `↑/↓` network speed HUD, clean UI-free video screenshots, cutout-safe controls, and **tablet landscape split-screen playback**.
+  - **Refined Controls & Picture-in-Picture**: Supports floating **Picture-in-Picture (PiP) mini-window playback** (one-tap PiP button right below Rotate Screen + remote play/pause/seek actions), collapsible player action bar, customizable gesture settings, real-time `↑/↓` network speed HUD, clean UI-free video screenshots, cutout-safe controls, and **tablet landscape split-screen playback**.
 
 ### 4. ⬇️ Direct MP4, Sniffed HLS & External Downloader Handoff
 - **Versatile Download Engine**: Supports both **Direct MP4** and **Sniffed HLS (`.m3u8` + AES-128 decryption)** streaming and downloading with live `downloaded / total · speed` metrics, per-site save folders, batch select/delete (with optional local file deletion), and built-in or external viewer playback.
 - **Official & Direct Link Sharing**: Share dialog on both video and gallery screens exposes both the **official page URL** and **direct media URLs** (per quality or all gallery pages) to copy or hand off directly to **ADM, 1DM, IDM+, or browser downloaders**.
-- **Direct Acceleration & In-App Updater**: Built-in encrypted DoH, preferred Cloudflare Host, and Backup Media CDN (with temporary per-video CDN override in the player); built-in **CI Beta (default)** and **Stable Release** update checker with split-out download card and consistent release signing for seamless upgrades.
+- **Direct Acceleration & Background In-App Updates**: Built-in encrypted DoH, preferred Cloudflare Host, and Backup Media CDN (with temporary per-video CDN override in the player); in-app updater supports **background downloading** with live notification progress and automatic install prompt, using permanent release signing for seamless upgrades.
 
 ---
 
 ## 📦 Download & Install
 
-- **CI Beta (Default, Latest Non-Debug Signed Release)**: [ci-latest Pre-release](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) or [GitHub Actions Artifacts](https://github.com/Nuni-Zixi/HaniFlow/actions)
-- **Stable Releases**: [GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
+- **Latest Official Release (Recommended)**: Download `arm64-v8a` (64-bit) or `armeabi-v7a` (32-bit) signed APKs from [GitHub Releases (Latest)](https://github.com/Nuni-Zixi/HaniFlow/releases/latest).
+- **All Releases**: Browse [GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases).
 
 > Requires Android 8.0+ (`arm64-v8a` / `armeabi-v7a` split APKs).
 

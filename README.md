@@ -8,9 +8,9 @@
 
 **简体中文** · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
-[![Build HaniFlow APK](https://github.com/Nuni-Zixi/HaniFlow/actions/workflows/build.yml/badge.svg)](https://github.com/Nuni-Zixi/HaniFlow/actions/workflows/build.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/Nuni-Zixi/HaniFlow?label=Release&color=blue)](https://github.com/Nuni-Zixi/HaniFlow/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(ARM64)-3DDC84.svg)](https://github.com/Nuni-Zixi/HaniFlow/releases)
+[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(ARM64%20%7C%20ARMv7)-3DDC84.svg)](https://github.com/Nuni-Zixi/HaniFlow/releases/latest)
 
 </div>
 
@@ -31,23 +31,23 @@
 
 ### 3. 🎬 多内核播放器 & Anime4K 实时超分
 - **三内核自由切换**：集成 **libmpv**（完整支持 GLSL 超分、补帧与去色带）、**ExoPlayer (Media3)**（原生低功耗硬解快启）与 **Android 系统播放器**；播放页支持**仅针对当前视频临时切换内核并无缝续播**，退出自动恢复全局默认内核。
-- **Anime4K v4.0.1 插件注入与插帧**：内置多档精调无锯齿超分管线及自定义 `.glsl` 插件链热切换，支持实时帧率同步 / 插帧调节，结合硬件显示模式锁定跑满 `90Hz / 120Hz / 144Hz` 高刷档位。
+- **Anime4K v4.0.1 插件注入与高刷自适应**：内置多档精调无锯齿超分管线及自定义 `.glsl` 插件链热切换，支持实时帧率同步 / 插帧调节，并自动识别设备屏幕支持的最高刷新率动态锁定满帧运行。
 - **纯净液态玻璃 & 防社死隐私保护**：
   - 基于 **Kyant0/AndroidLiquidGlass** 打造的纯净无色光学液态玻璃界面，支持莫奈动态取色、自定义莫奈调色板、深浅色主题与中简 / 中繁 / 英 / 日四国语言。
   - **全局封面默认模糊遮罩**：采用零逐帧 GPU 开销的预缓存模糊机制，默认开启防社死保护；支持底栏「首页」按键**快速多次点击关闭 / 长按开启**，并可在左侧边栏小卡片自由定制点击次数与长按时长。
-  - **精细化播控**：支持播放页功能按钮一键折叠隐藏、自定义手势面板、实时 `↑/↓` 网速显示、无 UI 纯净截图、右侧防挖孔安全距边控件，以及**平板横屏左右双栏分屏播放**。
+  - **精细化播控与画中画小窗**：支持**画中画（PiP）悬浮小窗播放**（播放页旋转按钮下方一键开启，支持小窗播控与切回桌面无缝续播）、功能按钮一键折叠、自定义手势面板、实时 `↑/↓` 网速显示、无 UI 纯净截图、右侧防挖孔安全距边控件，以及**平板横屏左右双栏分屏播放**。
 
 ### 4. ⬇️ 直链 MP4、嗅探 HLS 与高速下载
 - **全格式下载引擎**：原生支持 **直链 MP4** 与 **嗅探 HLS（`.m3u8` 自动解析与 AES-128 解密）** 播放与离线下载；下载任务实时显示 `已下载 / 总大小 · 下载速度`，支持分站点自定义保存目录、全选批量删除（可选同步删除本地文件）以及内置 / 第三方播放器与图库打开。
 - **官方链接与直链外置下载**：播放页与漫画页内置分享卡片，同时提供**官方原页链接**与**多画质媒体直链**，支持一键复制、系统分享，或直接调用 **ADM / 1DM / IDM+ / 浏览器** 等外置下载器下载视频与图片。
-- **智能直连与在线更新**：支持内置加密 DoH、Cloudflare 优选 Host 与备用媒体 CDN（播放页内可针对单视频临时调整线路，退出自动恢复全局设置）；应用内支持 **CI 测试版（默认）** 与 **稳定版** 双通道检测更新，检测到新版本自动分裂弹出下载卡片，全程保持固定正式签名平滑覆盖安装。
+- **智能直连与后台在线更新**：支持内置加密 DoH、Cloudflare 优选 Host 与备用媒体 CDN（播放页内可针对单视频临时调整线路，退出自动恢复全局设置）；应用内支持 **CI 测试版（默认）** 与 **正式 Release 稳定版** 检测更新，更新弹窗支持**一键后台静默下载升级**（通知栏实时进度，下载完成自动唤起安装），全程保持固定正式签名平滑覆盖安装。
 
 ---
 
 ## 📦 下载安装
 
-- **CI 测试版（默认，最新非 Debug 正式签名包）**：[ci-latest 预发布页](https://github.com/Nuni-Zixi/HaniFlow/releases/tag/ci-latest) 或 [GitHub Actions 构建产物](https://github.com/Nuni-Zixi/HaniFlow/actions)
-- **正式稳定版**：[GitHub Releases](https://github.com/Nuni-Zixi/HaniFlow/releases)
+- **正式发行版（推荐）**：前往 [GitHub Releases 最新版本](https://github.com/Nuni-Zixi/HaniFlow/releases/latest) 下载 `arm64-v8a`（主流 64 位）或 `armeabi-v7a`（32 位）正式签名安装包。
+- **全部历史版本**：查看 [GitHub Releases 列表](https://github.com/Nuni-Zixi/HaniFlow/releases)。
 
 > 运行要求：Android 8.0 及以上系统（提供 `arm64-v8a` / `armeabi-v7a` 双架构安装包）。
 
