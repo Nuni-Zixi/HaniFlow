@@ -193,6 +193,7 @@ class ProxyManager(
                     _proxyRevision.incrementAndGet()
                 }
             }
+            Unit
         }.onFailure { err ->
             _kernelError.value = err.message ?: "Proxy start failed"
         }
