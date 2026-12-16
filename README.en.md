@@ -1,6 +1,6 @@
 <div align="center">
 
-# HaniFlow
+<img src="docs/assets/header.svg" alt="HaniFlow" width="100%">
 
 **HaniFlow is an unofficial third-party multi-site client with a built-in node/subscription proxy and a multi-core player featuring real-time Anime4K picture enhancement.**
 

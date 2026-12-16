@@ -1,6 +1,6 @@
 <div align="center">
 
-# HaniFlow
+<img src="docs/assets/header.svg" alt="HaniFlow" width="100%">
 
 **HaniFlow は非公式のサードパーティ製マルチサイトクライアントです。ノード／サブスクリプション対応プロキシと、Anime4K リアルタイム画質向上に対応したマルチコアプレーヤーを内蔵しています。**
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-# HaniFlow
+<img src="docs/assets/header.svg" alt="HaniFlow" width="100%">
 
 **HaniFlow 是一个非官方第三方多站点客户端，内置节点/订阅代理与多内核播放器，支持 Anime4K 实时画质增强。**
 
