@@ -51,7 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.haniglass.app.HaniGlassApp
 import com.haniglass.app.R
+import com.haniglass.app.data.ProxyManager
 import com.haniglass.app.data.ProxyMode
+import com.haniglass.app.data.ProxyNode
 import com.haniglass.app.ui.glass.GlassIcons
 import com.haniglass.app.ui.glass.LiquidGlassCapsule
 import com.haniglass.app.ui.glass.LiquidGlassChip
@@ -113,15 +115,22 @@ fun ProxySettingsScreen(
     var showImportNodesDialog by remember { mutableStateOf(false) }
     var importNodesText by remember { mutableStateOf("") }
     var showSubDialog by remember { mutableStateOf(false) }
-    var subUrlInput by remember(ps.subscriptionUrl) { mutableStateOf(ps.subscriptionUrl) }
+    var subUrlInput by remember(selectedMode, ps.dataFor(selectedMode).subscriptionUrl) {
+        mutableStateOf(ps.dataFor(selectedMode).subscriptionUrl)
+    }
     var fetchingSub by remember { mutableStateOf(false) }
     var showRawConfigDialog by remember { mutableStateOf(false) }
-    var rawConfigInput by remember(ps.rawCustomConfig) { mutableStateOf(ps.rawCustomConfig) }
+    var rawConfigInput by remember(selectedMode, ps.dataFor(selectedMode).rawCustomConfig) {
+        mutableStateOf(ps.dataFor(selectedMode).rawCustomConfig)
+    }
     var applying by remember { mutableStateOf(false) }
 
-    fun buildDraftSettings(enabledOverride: Boolean = ps.enabled) = ps.copy(
+    fun buildDraftSettings(
+        enabledOverride: Boolean = ps.enabled,
+        modeOverride: ProxyMode = selectedMode,
+    ) = ps.copy(
         enabled = enabledOverride,
-        mode = selectedMode.id,
+        mode = modeOverride.id,
         httpHost = httpHost.trim(),
         httpPort = httpPort.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 7890,
         httpUsername = httpUser.trim(),
@@ -135,7 +144,9 @@ fun ProxySettingsScreen(
     )
 
     fun persistDraftFields() {
-        val draft = buildDraftSettings(enabledOverride = ps.enabled)
+        // 仅保存草稿字段（DNS/端口/HTTP/SOCKS5），不切换当前生效模式：
+        // 切到另一内核页签浏览/测速不应悄悄把全局模式换过去，切换只发生在「应用/开启」时。
+        val draft = buildDraftSettings(enabledOverride = ps.enabled, modeOverride = ps.modeEnum)
         prefs.updateProxySettings { draft }
     }
 
@@ -634,6 +645,8 @@ fun ProxySettingsScreen(
                     }
 
                     ProxyMode.MIHOMO, ProxyMode.SINGBOX -> {
+                        // 两内核数据完全隔离：本卡片只展示/操作当前所选内核的节点与订阅
+                        val kernelData = ps.dataFor(selectedMode)
                         item(key = "proxy_kernel_nodes_card") {
                             LiquidGlassSurface(
                                 modifier = Modifier
@@ -652,24 +665,24 @@ fun ProxySettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        val testedCount = ps.nodes.count { nodeProbeResults[it.id]?.let { r -> !r.isTesting } == true }
-                                        val okCount = ps.nodes.count { nodeProbeResults[it.id]?.let { r -> !r.isTesting && r.available } == true }
+                                        val testedCount = kernelData.nodes.count { nodeProbeResults[ProxyManager.probeKey(selectedMode, it.id)]?.let { r -> !r.isTesting } == true }
+                                        val okCount = kernelData.nodes.count { nodeProbeResults[ProxyManager.probeKey(selectedMode, it.id)]?.let { r -> !r.isTesting && r.available } == true }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = stringResource(R.string.proxy_nodes_section_title, ps.nodes.size),
+                                                text = stringResource(R.string.proxy_nodes_section_title, kernelData.nodes.size),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = cs.onSurface,
                                             )
                                             if (testedCount > 0) {
                                                 Text(
-                                                    text = stringResource(R.string.proxy_nodes_tested_summary, okCount, ps.nodes.size),
+                                                    text = stringResource(R.string.proxy_nodes_tested_summary, okCount, kernelData.nodes.size),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = if (okCount > 0) Color(0xFF16A34A) else cs.error,
                                                 )
                                             }
                                         }
-                                        if (ps.nodes.isNotEmpty()) {
+                                        if (kernelData.nodes.isNotEmpty()) {
                                             LiquidGlassChip(
                                                 text = stringResource(
                                                     if (isTestingAllNodes) R.string.proxy_testing_all_btn else R.string.proxy_test_all_btn,
@@ -682,7 +695,7 @@ fun ProxySettingsScreen(
                                                     if (!isTestingAllNodes) {
                                                         persistDraftFields()
                                                         scope.launch {
-                                                            proxyManager.testNodesAvailability(ps.nodes, selectedMode)
+                                                            proxyManager.testNodesAvailability(kernelData.nodes, selectedMode)
                                                         }
                                                     }
                                                 },
@@ -715,15 +728,140 @@ fun ProxySettingsScreen(
                                         )
                                         LiquidGlassChip(
                                             text = stringResource(R.string.proxy_raw_config_btn),
-                                            selected = ps.rawCustomConfig.isNotBlank(),
+                                            selected = kernelData.rawCustomConfig.isNotBlank(),
                                             leadingIcon = GlassIcons.Settings,
                                             backdrop = null,
                                             compact = true,
                                             onClick = {
-                                                rawConfigInput = ps.rawCustomConfig
+                                                rawConfigInput = kernelData.rawCustomConfig
                                                 showRawConfigDialog = true
                                             },
                                         )
+                                    }
+
+                                    // 当前内核独立数据说明 + 本内核订阅（刷新/删除只影响本内核，手动节点保留）
+                                    Text(
+                                        text = stringResource(
+                                            R.string.proxy_kernel_data_independent_fmt,
+                                            proxyModeLabel(context, selectedMode),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                    if (kernelData.subscriptionUrl.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.proxy_sub_current_fmt,
+                                                    kernelData.nodes.count {
+                                                        it.origin == ProxyNode.ORIGIN_SUBSCRIPTION
+                                                    },
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            LiquidGlassChip(
+                                                text = stringResource(
+                                                    if (fetchingSub) R.string.proxy_testing_btn
+                                                    else R.string.proxy_sub_refresh_btn,
+                                                ),
+                                                selected = fetchingSub,
+                                                leadingIcon = GlassIcons.Refresh,
+                                                backdrop = null,
+                                                compact = true,
+                                                onClick = {
+                                                    if (!fetchingSub) {
+                                                        fetchingSub = true
+                                                        val targetMode = selectedMode
+                                                        val targetUrl = kernelData.subscriptionUrl
+                                                        scope.launch {
+                                                            proxyManager.fetchSubscription(
+                                                                targetUrl,
+                                                                preferredMode = targetMode,
+                                                            ).onSuccess { fetched ->
+                                                                val subNodes = fetched.map {
+                                                                    it.copy(origin = ProxyNode.ORIGIN_SUBSCRIPTION)
+                                                                }
+                                                                prefs.updateProxySettings { cur ->
+                                                                    cur.withData(targetMode) { data ->
+                                                                        val manual = data.nodes.filter {
+                                                                            it.origin != ProxyNode.ORIGIN_SUBSCRIPTION
+                                                                        }
+                                                                        val merged = (subNodes + manual)
+                                                                            .distinctBy {
+                                                                                "${it.protocol}|${it.server}|${it.port}|${it.name}"
+                                                                            }
+                                                                        val keepSel = merged.any {
+                                                                            it.id == data.selectedNodeId
+                                                                        }
+                                                                        data.copy(
+                                                                            nodes = merged,
+                                                                            selectedNodeId = if (keepSel) {
+                                                                                data.selectedNodeId
+                                                                            } else {
+                                                                                subNodes.firstOrNull()?.id
+                                                                                    ?: merged.firstOrNull()?.id.orEmpty()
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                }
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    context.getString(
+                                                                        R.string.proxy_import_ok_toast,
+                                                                        subNodes.size,
+                                                                    ),
+                                                                    Toast.LENGTH_SHORT,
+                                                                ).show()
+                                                            }.onFailure { err ->
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    err.message ?: context.getString(
+                                                                        R.string.proxy_import_empty_toast,
+                                                                    ),
+                                                                    Toast.LENGTH_LONG,
+                                                                ).show()
+                                                            }
+                                                            fetchingSub = false
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                            LiquidGlassChip(
+                                                text = stringResource(R.string.proxy_sub_delete_btn),
+                                                selected = false,
+                                                leadingIcon = GlassIcons.Delete,
+                                                backdrop = null,
+                                                compact = true,
+                                                onClick = {
+                                                    prefs.updateProxySettings { cur ->
+                                                        cur.withData(selectedMode) { data ->
+                                                            val kept = data.nodes.filter {
+                                                                it.origin != ProxyNode.ORIGIN_SUBSCRIPTION
+                                                            }
+                                                            data.copy(
+                                                                subscriptionUrl = "",
+                                                                nodes = kept,
+                                                                selectedNodeId = if (
+                                                                    kept.any { it.id == data.selectedNodeId }
+                                                                ) {
+                                                                    data.selectedNodeId
+                                                                } else {
+                                                                    kept.firstOrNull()?.id.orEmpty()
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -745,7 +883,7 @@ fun ProxySettingsScreen(
                                         )
                                     }
 
-                                    if (ps.nodes.isEmpty()) {
+                                    if (kernelData.nodes.isEmpty()) {
                                         Text(
                                             text = stringResource(R.string.proxy_nodes_empty_hint),
                                             style = MaterialTheme.typography.bodySmall,
@@ -753,18 +891,20 @@ fun ProxySettingsScreen(
                                         )
                                     } else {
                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            ps.nodes.forEach { node ->
-                                                val isSel = ps.selectedNode?.id == node.id
+                                            kernelData.nodes.forEach { node ->
+                                                val isSel = kernelData.selectedNode?.id == node.id
                                                 val rowShape = RoundedCornerShape(16.dp)
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .jellyClickable(isGlassExpand = false, clipShape = rowShape) {
-                                                            prefs.updateProxySettings {
-                                                                it.copy(
-                                                                    selectedNodeId = node.id,
-                                                                    rawCustomConfig = "",
-                                                                )
+                                                            prefs.updateProxySettings { cur ->
+                                                                cur.withData(selectedMode) { data ->
+                                                                    data.copy(
+                                                                        selectedNodeId = node.id,
+                                                                        rawCustomConfig = "",
+                                                                    )
+                                                                }
                                                             }
                                                         }
                                                         .clip(rowShape)
@@ -819,7 +959,7 @@ fun ProxySettingsScreen(
                                                     }
                                                     Spacer(Modifier.width(6.dp))
                                                     // 单节点可用性 & 实测延迟标注徽章（点击可单独重新测速该节点）
-                                                    val probe = nodeProbeResults[node.id]
+                                                    val probe = nodeProbeResults[ProxyManager.probeKey(selectedMode, node.id)]
                                                     val badgeBg = when {
                                                         probe == null -> cs.surfaceVariant.copy(alpha = 0.65f)
                                                         probe.isTesting -> cs.primary.copy(alpha = 0.14f)
@@ -894,13 +1034,15 @@ fun ProxySettingsScreen(
                                                         iconSize = 16.dp,
                                                         onClick = {
                                                             prefs.updateProxySettings { cur ->
-                                                                val nextList = cur.nodes.filterNot { it.id == node.id }
-                                                                val nextSel = if (cur.selectedNodeId == node.id) {
-                                                                    nextList.firstOrNull()?.id.orEmpty()
-                                                                } else {
-                                                                    cur.selectedNodeId
+                                                                cur.withData(selectedMode) { data ->
+                                                                    val nextList = data.nodes.filterNot { it.id == node.id }
+                                                                    val nextSel = if (data.selectedNodeId == node.id) {
+                                                                        nextList.firstOrNull()?.id.orEmpty()
+                                                                    } else {
+                                                                        data.selectedNodeId
+                                                                    }
+                                                                    data.copy(nodes = nextList, selectedNodeId = nextSel)
                                                                 }
-                                                                cur.copy(nodes = nextList, selectedNodeId = nextSel)
                                                             }
                                                         },
                                                     )
@@ -1112,7 +1254,10 @@ fun ProxySettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.proxy_import_links_hint),
+                        text = stringResource(
+                        R.string.proxy_import_target_fmt,
+                        proxyModeLabel(context, selectedMode),
+                    ) + "\n" + stringResource(R.string.proxy_import_links_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -1141,13 +1286,19 @@ fun ProxySettingsScreen(
                                 Toast.LENGTH_SHORT,
                             ).show()
                         } else {
+                            val manual = parsed.map { it.copy(origin = ProxyNode.ORIGIN_MANUAL) }
                             prefs.updateProxySettings { cur ->
-                                val merged = (parsed + cur.nodes).distinctBy { "${it.protocol}|${it.server}|${it.port}|${it.name}" }
-                                cur.copy(
-                                    nodes = merged,
-                                    selectedNodeId = cur.selectedNodeId.ifBlank { parsed.first().id },
-                                    rawCustomConfig = "",
-                                )
+                                cur.withData(selectedMode) { data ->
+                                    val merged = (manual + data.nodes)
+                                        .distinctBy { "${it.protocol}|${it.server}|${it.port}|${it.name}" }
+                                    data.copy(
+                                        nodes = merged,
+                                        selectedNodeId = data.selectedNodeId
+                                            .takeIf { id -> merged.any { it.id == id } }
+                                            ?: manual.first().id,
+                                        rawCustomConfig = "",
+                                    )
+                                }
                             }
                             Toast.makeText(
                                 context,
@@ -1183,7 +1334,10 @@ fun ProxySettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.proxy_import_sub_hint),
+                        text = stringResource(
+                        R.string.proxy_import_target_fmt,
+                        proxyModeLabel(context, selectedMode),
+                    ) + "\n" + stringResource(R.string.proxy_import_sub_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -1203,16 +1357,33 @@ fun ProxySettingsScreen(
                     onClick = {
                         if (fetchingSub) return@LiquidGlassDialogButton
                         fetchingSub = true
+                        val targetMode = selectedMode
+                        val targetUrl = subUrlInput.trim()
                         scope.launch {
-                            proxyManager.fetchSubscription(subUrlInput, preferredMode = selectedMode)
-                                .onSuccess { nodes ->
+                            proxyManager.fetchSubscription(targetUrl, preferredMode = targetMode)
+                                .onSuccess { fetched ->
+                                    val nodes = fetched.map {
+                                        it.copy(origin = ProxyNode.ORIGIN_SUBSCRIPTION)
+                                    }
                                     prefs.updateProxySettings { cur ->
-                                        cur.copy(
-                                            subscriptionUrl = subUrlInput.trim(),
-                                            nodes = nodes,
-                                            selectedNodeId = nodes.first().id,
-                                            rawCustomConfig = "",
-                                        )
+                                        cur.withData(targetMode) { data ->
+                                            // 刷新订阅只替换订阅节点，手动导入的节点保留
+                                            val manual = data.nodes.filter {
+                                                it.origin != ProxyNode.ORIGIN_SUBSCRIPTION
+                                            }
+                                            val merged = (nodes + manual)
+                                                .distinctBy {
+                                                    "${it.protocol}|${it.server}|${it.port}|${it.name}"
+                                                }
+                                            data.copy(
+                                                subscriptionUrl = targetUrl,
+                                                nodes = merged,
+                                                selectedNodeId = data.selectedNodeId
+                                                    .takeIf { id -> merged.any { it.id == id } }
+                                                    ?: nodes.first().id,
+                                                rawCustomConfig = "",
+                                            )
+                                        }
                                     }
                                     Toast.makeText(
                                         context,
@@ -1258,7 +1429,10 @@ fun ProxySettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.proxy_raw_config_hint),
+                        text = stringResource(
+                        R.string.proxy_import_target_fmt,
+                        proxyModeLabel(context, selectedMode),
+                    ) + "\n" + stringResource(R.string.proxy_raw_config_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -1278,7 +1452,9 @@ fun ProxySettingsScreen(
                     text = stringResource(R.string.action_save),
                     primary = true,
                     onClick = {
-                        prefs.updateProxySettings { it.copy(rawCustomConfig = rawConfigInput.trim()) }
+                        prefs.updateProxySettings { cur ->
+                            cur.withData(selectedMode) { it.copy(rawCustomConfig = rawConfigInput.trim()) }
+                        }
                         showRawConfigDialog = false
                     },
                 )
@@ -1288,7 +1464,9 @@ fun ProxySettingsScreen(
                     text = stringResource(R.string.action_clear),
                     onClick = {
                         rawConfigInput = ""
-                        prefs.updateProxySettings { it.copy(rawCustomConfig = "") }
+                        prefs.updateProxySettings { cur ->
+                            cur.withData(selectedMode) { it.copy(rawCustomConfig = "") }
+                        }
                         showRawConfigDialog = false
                     },
                 )

@@ -625,6 +625,11 @@
     <string name="proxy_user_optional">使用者名稱（選填）</string>
     <string name="proxy_pass_optional">密碼（選填）</string>
     <string name="proxy_nodes_section_title">代理節點清單（%1$d）</string>
+    <string name="proxy_kernel_data_independent_fmt">%1$s 的節點與訂閱獨立儲存，與另一內核互不影響</string>
+    <string name="proxy_sub_current_fmt">訂閱節點 %1$d 個（重新整理時保留手動節點）</string>
+    <string name="proxy_sub_refresh_btn">重新整理訂閱</string>
+    <string name="proxy_sub_delete_btn">刪除訂閱</string>
+    <string name="proxy_import_target_fmt">將匯入到：%1$s</string>
     <string name="proxy_import_links_btn">匯入節點連結</string>
     <string name="proxy_import_links_hint">貼上節點連結（anytls://、vless://、vmess://、trojan://、ss://、hy2://、tuic://）、Base64、Clash YAML 或 Sing-box JSON：</string>
     <string name="proxy_import_sub_btn">拉取訂閱</string>

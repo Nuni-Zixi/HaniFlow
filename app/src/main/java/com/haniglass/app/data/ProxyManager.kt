@@ -34,6 +34,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 data class NodeProbeResult(
     val nodeId: String,
+    /** 测速所属内核 id（mihomo/singbox）；两内核节点 id 可相同，结果按内核隔离。 */
+    val modeId: String = "",
     val available: Boolean,
     val latencyMs: Long = -1L,
     val isTesting: Boolean = false,
@@ -117,8 +119,14 @@ class ProxyManager(
 
     private fun updateNodeProbe(result: NodeProbeResult) {
         val next = HashMap(_nodeProbeResults.value)
-        next[result.nodeId] = result
+        next[probeKey(result.modeId, result.nodeId)] = result
         _nodeProbeResults.value = next
+    }
+
+    companion object {
+        /** 节点测速结果的隔离键：内核 + 节点 id，避免两内核同 id 节点互相污染。 */
+        fun probeKey(mode: ProxyMode, nodeId: String): String = "${mode.id}:$nodeId"
+        fun probeKey(modeId: String, nodeId: String): String = "$modeId:$nodeId"
     }
 
     /**
@@ -138,7 +146,7 @@ class ProxyManager(
         // 标记所有待测节点为测试中
         val initialMap = HashMap(_nodeProbeResults.value)
         nodes.forEach { n ->
-            initialMap[n.id] = NodeProbeResult(nodeId = n.id, available = false, isTesting = true)
+            initialMap[probeKey(mode, n.id)] = NodeProbeResult(nodeId = n.id, modeId = mode.id, available = false, isTesting = true)
         }
         _nodeProbeResults.value = initialMap
 
@@ -152,8 +160,8 @@ class ProxyManager(
         } catch (err: Exception) {
             val msg = err.message ?: "Probe failed"
             nodes.forEach { n ->
-                if (_nodeProbeResults.value[n.id]?.isTesting == true) {
-                    updateNodeProbe(NodeProbeResult(nodeId = n.id, available = false, error = msg))
+                if (_nodeProbeResults.value[probeKey(mode, n.id)]?.isTesting == true) {
+                    updateNodeProbe(NodeProbeResult(nodeId = n.id, modeId = mode.id, available = false, error = msg))
                 }
             }
         } finally {
@@ -182,7 +190,7 @@ class ProxyManager(
                 tagToNode[tag] = node
                 proxyJsonLines.add("  - $obj")
             } else {
-                updateNodeProbe(NodeProbeResult(node.id, available = false, error = "Unsupported protocol"))
+                updateNodeProbe(NodeProbeResult(node.id, modeId = ProxyMode.MIHOMO.id, available = false, error = "Unsupported protocol"))
             }
         }
         if (proxyJsonLines.isEmpty()) return
@@ -250,14 +258,14 @@ class ProxyManager(
                                     val j = runCatching { JSONObject(body) }.getOrNull()
                                     val d = j?.optLong("delay", -1L) ?: -1L
                                     if (resp.isSuccessful && d > 0L) {
-                                        NodeProbeResult(node.id, available = true, latencyMs = d)
+                                        NodeProbeResult(node.id, modeId = ProxyMode.MIHOMO.id, available = true, latencyMs = d)
                                     } else {
                                         val msg = j?.optString("message").orEmpty().ifBlank { "Timeout" }
-                                        NodeProbeResult(node.id, available = false, error = msg)
+                                        NodeProbeResult(node.id, modeId = ProxyMode.MIHOMO.id, available = false, error = msg)
                                     }
                                 }
                             }.getOrElse { err ->
-                                NodeProbeResult(node.id, available = false, error = err.message ?: "Timeout")
+                                NodeProbeResult(node.id, modeId = ProxyMode.MIHOMO.id, available = false, error = err.message ?: "Timeout")
                             }
                             updateNodeProbe(res)
                         }
@@ -293,7 +301,7 @@ class ProxyManager(
             if (outObj != null) {
                 validNodes.add(node to outObj)
             } else {
-                updateNodeProbe(NodeProbeResult(node.id, available = false, error = "Unsupported protocol"))
+                updateNodeProbe(NodeProbeResult(node.id, modeId = ProxyMode.SINGBOX.id, available = false, error = "Unsupported protocol"))
             }
         }
         if (validNodes.isEmpty()) return
@@ -387,13 +395,13 @@ class ProxyManager(
                                 cli.newCall(req).execute().use { resp ->
                                     val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
                                     if (resp.code in 200..299) {
-                                        NodeProbeResult(node.id, available = true, latencyMs = ms)
+                                        NodeProbeResult(node.id, modeId = ProxyMode.SINGBOX.id, available = true, latencyMs = ms)
                                     } else {
-                                        NodeProbeResult(node.id, available = false, error = "HTTP ${resp.code}")
+                                        NodeProbeResult(node.id, modeId = ProxyMode.SINGBOX.id, available = false, error = "HTTP ${resp.code}")
                                     }
                                 }
                             }.getOrElse { err ->
-                                NodeProbeResult(node.id, available = false, error = err.message ?: "Timeout")
+                                NodeProbeResult(node.id, modeId = ProxyMode.SINGBOX.id, available = false, error = err.message ?: "Timeout")
                             }
                             updateNodeProbe(res)
                         }

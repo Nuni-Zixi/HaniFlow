@@ -139,6 +139,7 @@ import com.haniglass.app.data.DirectConnectMode
 import com.haniglass.app.data.FrameSyncMode
 import com.haniglass.app.data.HanimeNetwork
 import com.haniglass.app.data.PlayerCore
+import com.haniglass.app.data.ProxyManager
 import com.haniglass.app.data.ProxyMode
 import com.haniglass.app.data.ResolvedRouteKind
 import com.haniglass.app.data.UserPlaylist
@@ -442,7 +443,9 @@ fun VideoScreen(
     // 当前代理延迟：优先节点测速结果，其次与当前配置匹配的代理测试结果；未知则不展示
     fun proxyLatencySuffix(): String {
         if (!effectiveProxy.isProxyActive) return ""
-        val probeMs = effectiveProxy.selectedNode?.id?.let { nodeProbes[it] }
+        val probeMs = effectiveProxy.selectedNode?.id?.let {
+            nodeProbes[ProxyManager.probeKey(effectiveProxy.modeEnum, it)]
+        }
             ?.takeIf { it.available && it.latencyMs > 0 }?.latencyMs
         val testMs = proxyTestResult?.takeIf {
             it.success && it.latencyMs > 0 &&
@@ -3049,7 +3052,16 @@ fun VideoScreen(
     if (showTempProxyDialog) {
         var draftEnabled by remember(showTempProxyDialog) { mutableStateOf(effectiveProxy.enabled) }
         var draftMode by remember(showTempProxyDialog) { mutableStateOf(effectiveProxy.modeEnum) }
-        var draftNodeId by remember(showTempProxyDialog) { mutableStateOf(effectiveProxy.selectedNodeId) }
+        // 两内核节点独立：每个内核记住自己在弹窗里选的节点，切内核互不串扰
+        var draftNodeByMode by remember(showTempProxyDialog) {
+            mutableStateOf(
+                mapOf(
+                    ProxyMode.MIHOMO to effectiveProxy.dataFor(ProxyMode.MIHOMO).selectedNodeId,
+                    ProxyMode.SINGBOX to effectiveProxy.dataFor(ProxyMode.SINGBOX).selectedNodeId,
+                ),
+            )
+        }
+        val draftNodeId = draftNodeByMode[draftMode].orEmpty()
         var proxyApplying by remember { mutableStateOf(false) }
         var proxyTesting by remember { mutableStateOf(false) }
         var proxyTestMsg by remember { mutableStateOf<String?>(null) }
@@ -3128,13 +3140,19 @@ fun VideoScreen(
                                 proxyTesting = true
                                 proxyTestMsg = null
                                 scope.launch {
-                                    val draft = effectiveProxy.copy(
-                                        enabled = true,
-                                        mode = draftMode.id,
-                                        selectedNodeId = draftNodeId.ifBlank { effectiveProxy.selectedNodeId },
-                                        // 弹窗内选了节点就以节点为准，避免 raw 自定义配置吞掉所选节点
-                                        rawCustomConfig = if (draftNodeId.isNotBlank()) "" else effectiveProxy.rawCustomConfig,
-                                    )
+                                    val draft = effectiveProxy
+                                        .withData(draftMode) { data ->
+                                            data.copy(
+                                                selectedNodeId = draftNodeId.ifBlank { data.selectedNodeId },
+                                                // 弹窗内选了节点就以节点为准，避免 raw 自定义配置吞掉所选节点
+                                                rawCustomConfig = if (draftNodeId.isNotBlank()) {
+                                                    ""
+                                                } else {
+                                                    data.rawCustomConfig
+                                                },
+                                            )
+                                        }
+                                        .copy(enabled = true, mode = draftMode.id)
                                     val res = network.proxyManager.testCurrentProxy(targetSettings = draft)
                                     proxyTesting = false
                                     proxyTestOk = res.success
@@ -3204,7 +3222,9 @@ fun VideoScreen(
                         }
 
                         if (draftMode.isKernelMode) {
-                            val nodes = effectiveProxy.nodes
+                            // 只列当前所选内核自己的节点
+                            val draftKernelData = effectiveProxy.dataFor(draftMode)
+                            val nodes = draftKernelData.nodes
                             if (nodes.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.player_temp_proxy_no_nodes),
@@ -3221,8 +3241,8 @@ fun VideoScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     nodes.forEach { node ->
                                         val isPicked = node.id == draftNodeId ||
-                                            (draftNodeId.isBlank() && node.id == effectiveProxy.selectedNode?.id)
-                                        val probe = nodeProbes[node.id]
+                                            (draftNodeId.isBlank() && node.id == draftKernelData.selectedNode?.id)
+                                        val probe = nodeProbes[ProxyManager.probeKey(draftMode, node.id)]
                                         val badge = when {
                                             probe == null -> node.protocol.uppercase(Locale.US)
                                             probe.isTesting -> "..."
@@ -3234,7 +3254,8 @@ fun VideoScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .jellyClickable(isGlassExpand = false, clipShape = rowShape) {
-                                                    draftNodeId = node.id
+                                                    draftNodeByMode =
+                                                        draftNodeByMode + (draftMode to node.id)
                                                     proxyTestMsg = null
                                                 }
                                                 .clip(rowShape)
@@ -3334,12 +3355,21 @@ fun VideoScreen(
                         if (proxyApplying) return@LiquidGlassDialogButton
                         scope.launch {
                             proxyApplying = true
-                            val nextTemp = effectiveProxy.copy(
-                                enabled = draftEnabled,
-                                mode = if (draftEnabled) draftMode.id else effectiveProxy.mode,
-                                selectedNodeId = draftNodeId.ifBlank { effectiveProxy.selectedNodeId },
-                                rawCustomConfig = if (draftNodeId.isNotBlank()) "" else effectiveProxy.rawCustomConfig,
-                            )
+                            val nextTemp = effectiveProxy
+                                .withData(draftMode) { data ->
+                                    data.copy(
+                                        selectedNodeId = draftNodeId.ifBlank { data.selectedNodeId },
+                                        rawCustomConfig = if (draftNodeId.isNotBlank()) {
+                                            ""
+                                        } else {
+                                            data.rawCustomConfig
+                                        },
+                                    )
+                                }
+                                .copy(
+                                    enabled = draftEnabled,
+                                    mode = if (draftEnabled) draftMode.id else effectiveProxy.mode,
+                                )
                             prefs.setTempProxyOverride(nextTemp)
                             val res = network.proxyManager.applyCurrentProxy()
                             if (res.isSuccess) {

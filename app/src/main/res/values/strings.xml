@@ -626,6 +626,11 @@
     <string name="proxy_user_optional">Username (optional)</string>
     <string name="proxy_pass_optional">Password (optional)</string>
     <string name="proxy_nodes_section_title">Proxy Nodes (%1$d)</string>
+    <string name="proxy_kernel_data_independent_fmt">%1$s has its own nodes and subscription, separate from the other core</string>
+    <string name="proxy_sub_current_fmt">Subscription nodes: %1$d (manual nodes are kept on refresh)</string>
+    <string name="proxy_sub_refresh_btn">Refresh subscription</string>
+    <string name="proxy_sub_delete_btn">Delete subscription</string>
+    <string name="proxy_import_target_fmt">Importing into: %1$s</string>
     <string name="proxy_import_links_btn">Import Links</string>
     <string name="proxy_import_links_hint">Paste node URIs (anytls://, vless://, vmess://, trojan://, ss://, hy2://, tuic://), Base64, Clash YAML or Sing-box JSON:</string>
     <string name="proxy_import_sub_btn">Import Subscription</string>

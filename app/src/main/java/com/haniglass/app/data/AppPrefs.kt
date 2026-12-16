@@ -194,7 +194,28 @@ data class ProxyNode(
     val rawUri: String = "",
     val clashJson: String = "",
     val singboxJson: String = "",
-)
+    /** 节点来源："manual" 手动导入 / "subscription" 订阅拉取；刷新订阅只替换后者，不误删手动节点。 */
+    val origin: String = ORIGIN_MANUAL,
+) {
+    companion object {
+        const val ORIGIN_MANUAL = "manual"
+        const val ORIGIN_SUBSCRIPTION = "subscription"
+    }
+}
+
+/**
+ * 单个内核（Mihomo / Sing-box）独立的节点与订阅数据。
+ * 两内核各存一份，互不影响：节点列表、选中节点、订阅地址、自定义原始配置全部隔离。
+ */
+data class KernelProxyData(
+    val nodes: List<ProxyNode> = emptyList(),
+    val selectedNodeId: String = "",
+    val subscriptionUrl: String = "",
+    val rawCustomConfig: String = "",
+) {
+    val selectedNode: ProxyNode?
+        get() = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
+}
 
 data class ProxySettings(
     val enabled: Boolean = false,
@@ -209,15 +230,35 @@ data class ProxySettings(
     val socksPassword: String = "",
     val kernelLocalPort: Int = 17890,
     val dnsServer: String = "1.1.1.1",
-    val selectedNodeId: String = "",
-    val nodes: List<ProxyNode> = emptyList(),
-    val rawCustomConfig: String = "",
-    val subscriptionUrl: String = "",
+    /** Mihomo 独立节点/订阅数据（与 Sing-box 完全隔离）。 */
+    val mihomoData: KernelProxyData = KernelProxyData(),
+    /** Sing-box 独立节点/订阅数据（与 Mihomo 完全隔离）。 */
+    val singboxData: KernelProxyData = KernelProxyData(),
     val maskStatusInfo: Boolean = false,
 ) {
     val modeEnum: ProxyMode get() = ProxyMode.fromId(mode)
     val isProxyActive: Boolean get() = enabled && modeEnum != ProxyMode.DIRECT
-    val selectedNode: ProxyNode? get() = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
+
+    /** 指定内核的数据；非内核模式回退 Mihomo（仅供展示/草稿，不参与 HTTP/SOCKS5 运行）。 */
+    fun dataFor(kernel: ProxyMode): KernelProxyData =
+        if (kernel == ProxyMode.SINGBOX) singboxData else mihomoData
+
+    /** 只改指定内核的数据，另一内核原样保留。 */
+    fun withData(kernel: ProxyMode, transform: (KernelProxyData) -> KernelProxyData): ProxySettings =
+        if (kernel == ProxyMode.SINGBOX) {
+            copy(singboxData = transform(singboxData))
+        } else {
+            copy(mihomoData = transform(mihomoData))
+        }
+
+    // 以下为「当前模式对应内核」的只读视图，供运行期（启动内核/测试/线路标签）直接取用；
+    // 写入必须走 withData(kernel) 指明目标内核，避免串数据。
+    val activeKernelData: KernelProxyData get() = dataFor(modeEnum)
+    val nodes: List<ProxyNode> get() = activeKernelData.nodes
+    val selectedNodeId: String get() = activeKernelData.selectedNodeId
+    val subscriptionUrl: String get() = activeKernelData.subscriptionUrl
+    val rawCustomConfig: String get() = activeKernelData.rawCustomConfig
+    val selectedNode: ProxyNode? get() = activeKernelData.selectedNode
 }
 
 data class NetworkSettings(
@@ -575,6 +616,82 @@ class AppPrefs(context: Context) {
             .apply()
     }
 
+    private fun parseProxyNodesJson(nodesRaw: String): List<ProxyNode> = runCatching {
+        val arr = JSONArray(nodesRaw)
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val server = o.optString("server")
+                if (id.isBlank() || server.isBlank()) continue
+                add(
+                    ProxyNode(
+                        id = id,
+                        name = o.optString("name", server),
+                        protocol = o.optString("protocol", "vless"),
+                        server = server,
+                        port = o.optInt("port", 443),
+                        rawUri = o.optString("rawUri", ""),
+                        clashJson = o.optString("clashJson", ""),
+                        singboxJson = o.optString("singboxJson", ""),
+                        origin = o.optString("origin", ProxyNode.ORIGIN_MANUAL)
+                            .takeIf { it == ProxyNode.ORIGIN_SUBSCRIPTION }
+                            ?: ProxyNode.ORIGIN_MANUAL,
+                    ),
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun proxyNodesToJson(nodes: List<ProxyNode>): String {
+        val arr = JSONArray()
+        nodes.take(150).forEach { n ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", n.id)
+                    put("name", n.name)
+                    put("protocol", n.protocol)
+                    put("server", n.server)
+                    put("port", n.port)
+                    put("rawUri", n.rawUri)
+                    put("origin", n.origin)
+                    if (n.clashJson.isNotBlank()) put("clashJson", n.clashJson)
+                    if (n.singboxJson.isNotBlank()) put("singboxJson", n.singboxJson)
+                },
+            )
+        }
+        return arr.toString()
+    }
+
+    /**
+     * 读取单个内核的独立数据。首次升级（尚无分内核键且未迁移）时，
+     * 把旧版共享数据（proxy_nodes_json 等）整份复制进两个内核各一份，
+     * 保证无论用户切到哪个内核都不丢节点/订阅/选中/自定义配置；
+     * 之后两份数据独立演进。迁移只跑一次（proxy_split_migrated_v1 标记），
+     * 旧键保留不删，作为回退备份。
+     */
+    private fun loadKernelProxyData(kernel: ProxyMode): KernelProxyData {
+        val prefix = if (kernel == ProxyMode.SINGBOX) "proxy_singbox" else "proxy_mihomo"
+        if (sp.contains("${prefix}_nodes_json")) {
+            return KernelProxyData(
+                nodes = parseProxyNodesJson(sp.getString("${prefix}_nodes_json", "[]") ?: "[]"),
+                selectedNodeId = sp.getString("${prefix}_selected_node", "") ?: "",
+                subscriptionUrl = sp.getString("${prefix}_sub_url", "") ?: "",
+                rawCustomConfig = sp.getString("${prefix}_raw_config", "") ?: "",
+            )
+        }
+        if (sp.getBoolean("proxy_split_migrated_v1", false)) {
+            return KernelProxyData()
+        }
+        // 旧版共享数据整份复制（两内核各一份）；无旧数据时为空。
+        return KernelProxyData(
+            nodes = parseProxyNodesJson(sp.getString("proxy_nodes_json", "[]") ?: "[]"),
+            selectedNodeId = sp.getString("proxy_selected_node", "") ?: "",
+            subscriptionUrl = sp.getString("proxy_sub_url", "") ?: "",
+            rawCustomConfig = sp.getString("proxy_raw_config", "") ?: "",
+        )
+    }
+
     private fun loadProxySettings(): ProxySettings {
         val legacyHost = sp.getString("net_proxy_host", "") ?: ""
         val legacyPort = sp.getInt("net_proxy_port", 0)
@@ -593,30 +710,6 @@ class AppPrefs(context: Context) {
                 )
         }
         val normalizedMode = if (rawMode == ProxyMode.DIRECT.id) ProxyMode.MIHOMO.id else rawMode
-        val nodesRaw = sp.getString("proxy_nodes_json", "[]") ?: "[]"
-        val parsedNodes = runCatching {
-            val arr = JSONArray(nodesRaw)
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optString("id")
-                    val server = o.optString("server")
-                    if (id.isBlank() || server.isBlank()) continue
-                    add(
-                        ProxyNode(
-                            id = id,
-                            name = o.optString("name", server),
-                            protocol = o.optString("protocol", "vless"),
-                            server = server,
-                            port = o.optInt("port", 443),
-                            rawUri = o.optString("rawUri", ""),
-                            clashJson = o.optString("clashJson", ""),
-                            singboxJson = o.optString("singboxJson", ""),
-                        ),
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
         return ProxySettings(
             enabled = enabled,
             mode = normalizedMode,
@@ -630,10 +723,8 @@ class AppPrefs(context: Context) {
             socksPassword = sp.getString("proxy_socks_pass", "") ?: "",
             kernelLocalPort = sp.getInt("proxy_kernel_port", 17890).coerceIn(1024, 65000),
             dnsServer = sp.getString("proxy_dns", "1.1.1.1") ?: "1.1.1.1",
-            selectedNodeId = sp.getString("proxy_selected_node", "") ?: "",
-            nodes = parsedNodes,
-            rawCustomConfig = sp.getString("proxy_raw_config", "") ?: "",
-            subscriptionUrl = sp.getString("proxy_sub_url", "") ?: "",
+            mihomoData = loadKernelProxyData(ProxyMode.MIHOMO),
+            singboxData = loadKernelProxyData(ProxyMode.SINGBOX),
             maskStatusInfo = sp.getBoolean("proxy_mask_status", false),
         )
     }
@@ -641,21 +732,6 @@ class AppPrefs(context: Context) {
     fun updateProxySettings(transform: (ProxySettings) -> ProxySettings) {
         val next = transform(_proxySettings.value)
         _proxySettings.value = next
-        val arr = JSONArray()
-        next.nodes.take(150).forEach { n ->
-            arr.put(
-                JSONObject().apply {
-                    put("id", n.id)
-                    put("name", n.name)
-                    put("protocol", n.protocol)
-                    put("server", n.server)
-                    put("port", n.port)
-                    put("rawUri", n.rawUri)
-                    if (n.clashJson.isNotBlank()) put("clashJson", n.clashJson)
-                    if (n.singboxJson.isNotBlank()) put("singboxJson", n.singboxJson)
-                },
-            )
-        }
         sp.edit()
             .putBoolean("proxy_enabled", next.enabled)
             .putString("proxy_mode", next.mode)
@@ -669,10 +745,16 @@ class AppPrefs(context: Context) {
             .putString("proxy_socks_pass", next.socksPassword)
             .putInt("proxy_kernel_port", next.kernelLocalPort)
             .putString("proxy_dns", next.dnsServer)
-            .putString("proxy_selected_node", next.selectedNodeId)
-            .putString("proxy_nodes_json", arr.toString())
-            .putString("proxy_raw_config", next.rawCustomConfig)
-            .putString("proxy_sub_url", next.subscriptionUrl)
+            // 两内核独立持久化；写入即视为迁移完成，旧共享键保留作备份不再读取。
+            .putString("proxy_mihomo_nodes_json", proxyNodesToJson(next.mihomoData.nodes))
+            .putString("proxy_mihomo_selected_node", next.mihomoData.selectedNodeId)
+            .putString("proxy_mihomo_sub_url", next.mihomoData.subscriptionUrl)
+            .putString("proxy_mihomo_raw_config", next.mihomoData.rawCustomConfig)
+            .putString("proxy_singbox_nodes_json", proxyNodesToJson(next.singboxData.nodes))
+            .putString("proxy_singbox_selected_node", next.singboxData.selectedNodeId)
+            .putString("proxy_singbox_sub_url", next.singboxData.subscriptionUrl)
+            .putString("proxy_singbox_raw_config", next.singboxData.rawCustomConfig)
+            .putBoolean("proxy_split_migrated_v1", true)
             .putBoolean("proxy_mask_status", next.maskStatusInfo)
             .apply()
     }
