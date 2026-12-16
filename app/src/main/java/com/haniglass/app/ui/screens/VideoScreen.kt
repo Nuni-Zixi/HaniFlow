@@ -4144,7 +4144,7 @@ private fun PlayerLiquidGlassHud(
                 tint = cs.primary,
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
-            return@Box
+            return@BoxWithConstraints
         }
 
         // 长按加速胶囊/错误卡显示时顶栏让位，避免重叠
