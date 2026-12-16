@@ -200,7 +200,7 @@ class ProxyManager(
             appendLine("mixed-port: 0")
             appendLine("allow-lan: false")
             appendLine("mode: rule")
-            appendLine("log-level: silent")
+            appendLine("log-level: warning")
             appendLine("ipv6: false")
             appendLine("external-controller: 127.0.0.1:$ctrlPort")
             appendLine("dns:")
@@ -211,8 +211,10 @@ class ProxyManager(
             appendLine("    - \"119.29.29.29\"")
             appendLine("    - \"1.1.1.1\"")
             appendLine("  nameserver:")
-            appendLine("    - \"$safeDns\"")
-            appendLine("    - \"1.1.1.1\"")
+            // delay 接口会先在本机解析测速域名再经节点拨号；明文 UDP DNS 在外部代理
+            // fake-ip 劫持 / DPI 污染下会拿到假 IP，导致全部节点误报不可用。
+            // 与运行时共用 DoH 优先的 nameserver 列表，保证测速与实际运行一致。
+            mihomoNameserverLines(safeDns, dohOnly = true).forEach { appendLine("    - \"$it\"") }
             appendLine("proxies:")
             proxyJsonLines.forEach { appendLine(it) }
             appendLine("rules:")
@@ -226,6 +228,7 @@ class ProxyManager(
             .redirectErrorStream(true)
         pb.environment()["HOME"] = workDir.absolutePath
         val proc = pb.start()
+        val procLog = drainProcessOutput(proc)
         try {
             var ready = false
             for (i in 0 until 30) {
@@ -236,11 +239,14 @@ class ProxyManager(
                 }
                 delay(100L)
             }
-            require(ready && proc.isAlive) { "Mihomo probe kernel failed to start" }
+            require(ready && proc.isAlive) {
+                val tail = synchronized(procLog) { procLog.takeLast(3).joinToString(" | ") }
+                tail.ifBlank { "Mihomo probe kernel failed to start" }
+            }
 
             val client = OkHttpClient.Builder()
-                .connectTimeout(4, TimeUnit.SECONDS)
-                .readTimeout(8, TimeUnit.SECONDS)
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
                 .build()
             val sem = Semaphore(6)
             val testUrl = "http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204"
@@ -250,7 +256,7 @@ class ProxyManager(
                         sem.withPermit {
                             val res = runCatching {
                                 val req = Request.Builder()
-                                    .url("http://127.0.0.1:$ctrlPort/proxies/$tag/delay?timeout=6000&url=$testUrl")
+                                    .url("http://127.0.0.1:$ctrlPort/proxies/$tag/delay?timeout=10000&url=$testUrl")
                                     .get()
                                     .build()
                                 client.newCall(req).execute().use { resp ->
@@ -337,8 +343,10 @@ class ProxyManager(
                     put(
                         "servers",
                         JSONArray()
-                            .put(buildSingboxDnsServerObject("remote-dns", dnsServer))
-                            .put(buildSingboxDnsServerObject("bootstrap-dns", "223.5.5.5")),
+                            // 测速实例无法像运行时那样把 DNS detour 到单个节点；
+                            // 明文 UDP DNS 易被外部代理 fake-ip 劫持/污染，改用 DoH 直连解析
+                            .put(buildSingboxDnsServerObject("remote-dns", probeDnsServer(dnsServer)))
+                            .put(buildSingboxDnsServerObject("bootstrap-dns", "https://1.1.1.1/dns-query")),
                     )
                     put("final", "remote-dns")
                 },
@@ -362,6 +370,7 @@ class ProxyManager(
             .redirectErrorStream(true)
         pb.environment()["HOME"] = workDir.absolutePath
         val proc = pb.start()
+        val procLog = drainProcessOutput(proc)
         try {
             val firstPort = portToNode.keys.first()
             var ready = false
@@ -373,7 +382,10 @@ class ProxyManager(
                 }
                 delay(100L)
             }
-            require(ready && proc.isAlive) { "Sing-box probe kernel failed to start" }
+            require(ready && proc.isAlive) {
+                val tail = synchronized(procLog) { procLog.takeLast(3).joinToString(" | ") }
+                tail.ifBlank { "Sing-box probe kernel failed to start" }
+            }
 
             val sem = Semaphore(6)
             coroutineScope {
@@ -384,8 +396,8 @@ class ProxyManager(
                                 val cli = OkHttpClient.Builder()
                                     .dns(Dns.SYSTEM)
                                     .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
-                                    .connectTimeout(6, TimeUnit.SECONDS)
-                                    .readTimeout(6, TimeUnit.SECONDS)
+                                    .connectTimeout(10, TimeUnit.SECONDS)
+                                    .readTimeout(10, TimeUnit.SECONDS)
                                     .build()
                                 val startNs = System.nanoTime()
                                 val req = Request.Builder()
@@ -412,6 +424,53 @@ class ProxyManager(
             runCatching { proc.destroy() }
             runCatching { proc.destroyForcibly() }
         }
+    }
+
+    /**
+     * Mihomo nameserver 列表（运行时与节点测速共用，避免两边解析行为不一致）：
+     * DoH 优先——明文 UDP DNS 在外部代理 fake-ip 劫持或 DPI 污染下会返回假 IP，
+     * 使 delay 测速与实际拨号全部失败；用户填写的 DNS 保留在列表中参与竞速。
+     */
+    private fun mihomoNameserverLines(safeDns: String, dohOnly: Boolean = false): List<String> {
+        val list = mutableListOf<String>()
+        if (safeDns.startsWith("https://", ignoreCase = true)) list.add(safeDns)
+        list.add("https://1.1.1.1/dns-query")
+        list.add("https://8.8.8.8/dns-query")
+        // 测速时不放明文 UDP：被劫持的假 IP 响应最快，会在竞速中抢先被采用；
+        // 运行时保留明文作兜底（无外部代理时国内直连解析更快/更可达）。
+        if (!dohOnly) {
+            if (!safeDns.startsWith("https://", ignoreCase = true)) list.add(safeDns)
+            list.add("223.5.5.5")
+        }
+        return list.distinct()
+    }
+
+    /** 测速实例专用 DNS：用户未填 DoH/DoT 时改用 DoH，避免明文 UDP 被劫持/污染。 */
+    private fun probeDnsServer(dnsServer: String): String {
+        val t = dnsServer.trim()
+        return if (t.startsWith("https://", ignoreCase = true) || t.startsWith("tls://", ignoreCase = true)) {
+            t
+        } else {
+            "https://1.1.1.1/dns-query"
+        }
+    }
+
+    /** 持续排空子进程输出（防管道堵塞），保留尾部日志用于启动失败报错。 */
+    private fun drainProcessOutput(proc: Process): ArrayDeque<String> {
+        val tail = ArrayDeque<String>(20)
+        Thread({
+            runCatching {
+                proc.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(tail) {
+                            if (tail.size >= 20) tail.removeFirst()
+                            tail.addLast(line)
+                        }
+                    }
+                }
+            }
+        }, "haniflow-probe-log").apply { isDaemon = true }.start()
+        return tail
     }
 
     private fun allocateUniqueLocalPorts(count: Int): List<Int> {
@@ -1650,9 +1709,7 @@ class ProxyManager(
             appendLine("    - \"119.29.29.29\"")
             appendLine("    - \"1.1.1.1\"")
             appendLine("  nameserver:")
-            appendLine("    - \"$safeDns\"")
-            appendLine("    - \"1.1.1.1\"")
-            appendLine("    - \"223.5.5.5\"")
+            mihomoNameserverLines(safeDns).forEach { appendLine("    - \"$it\"") }
             appendLine("proxies:")
             appendLine("  - $proxyObj")
             appendLine("proxy-groups:")

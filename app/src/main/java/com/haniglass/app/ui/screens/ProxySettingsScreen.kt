@@ -893,6 +893,7 @@ fun ProxySettingsScreen(
                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             kernelData.nodes.forEach { node ->
                                                 val isSel = kernelData.selectedNode?.id == node.id
+                                                val probe = nodeProbeResults[ProxyManager.probeKey(selectedMode, node.id)]
                                                 val rowShape = RoundedCornerShape(16.dp)
                                                 Row(
                                                     modifier = Modifier
@@ -956,10 +957,19 @@ fun ProxySettingsScreen(
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
                                                         )
+                                                        // 测速失败时透出内核返回的真实错误（超时/DNS/TLS 等），便于定位
+                                                        if (probe != null && !probe.isTesting && !probe.available && !probe.error.isNullOrBlank()) {
+                                                            Text(
+                                                                text = stringResource(R.string.proxy_node_error_fmt, probe.error.orEmpty()),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = cs.error,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
                                                     }
                                                     Spacer(Modifier.width(6.dp))
                                                     // 单节点可用性 & 实测延迟标注徽章（点击可单独重新测速该节点）
-                                                    val probe = nodeProbeResults[ProxyManager.probeKey(selectedMode, node.id)]
                                                     val badgeBg = when {
                                                         probe == null -> cs.surfaceVariant.copy(alpha = 0.65f)
                                                         probe.isTesting -> cs.primary.copy(alpha = 0.14f)

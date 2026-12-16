@@ -3272,15 +3272,25 @@ fun VideoScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
-                                            Text(
-                                                text = node.name,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (isPicked) cs.primary else cs.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = node.name,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = if (isPicked) cs.primary else cs.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (probe != null && !probe.isTesting && !probe.available && !probe.error.isNullOrBlank()) {
+                                                    Text(
+                                                        text = stringResource(R.string.proxy_node_error_fmt, probe.error.orEmpty()),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = cs.error,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
                                             Spacer(Modifier.width(8.dp))
                                             Text(
                                                 text = badge,

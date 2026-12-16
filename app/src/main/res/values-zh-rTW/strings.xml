@@ -692,6 +692,7 @@
     <string name="proxy_node_test_single">測速</string>
     <string name="proxy_node_ok_fmt">可用 · %1$dms</string>
     <string name="proxy_node_unavailable">不可用</string>
+    <string name="proxy_node_error_fmt">失敗：%1$s</string>
     <string name="proxy_status_card_off_title">代理未開啟（直連）</string>
     <string name="proxy_switch_on_label">已開啟</string>
     <string name="proxy_switch_off_label">已關閉</string>

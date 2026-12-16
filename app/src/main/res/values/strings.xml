@@ -693,6 +693,7 @@
     <string name="proxy_node_test_single">Test</string>
     <string name="proxy_node_ok_fmt">OK · %1$dms</string>
     <string name="proxy_node_unavailable">Unavailable</string>
+    <string name="proxy_node_error_fmt">Failed: %1$s</string>
     <string name="proxy_status_card_off_title">Proxy Off (Direct)</string>
     <string name="proxy_switch_on_label">Proxy On</string>
     <string name="proxy_switch_off_label">Proxy Off</string>
