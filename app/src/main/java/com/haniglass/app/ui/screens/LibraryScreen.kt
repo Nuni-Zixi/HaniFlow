@@ -227,12 +227,18 @@ fun LibraryScreen(
         else onlinePlaylists.filter { it.title.contains(qFilter, ignoreCase = true) }
     }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    // 固定顶部留白（避免动画逐帧修改 contentPadding 引发 LazyVerticalGrid 全量 relayout 掉帧，并确保不与第2行分类重叠）
-    val contentTopPad = statusBarTop + when {
-        searchExpanded -> 122.dp
-        activeSite.supportsCloudLists -> 174.dp
-        else -> 120.dp
-    }
+    // 顶部留白随分类胶囊收起/展开动画（与 SearchScreen 同款 animateDpAsState）：
+    // 收起后卡片立即上抬填满空位，展开时平滑下推不与胶囊重叠；搜索栏展开时保持搜索留白。
+    val contentTopPad by animateDpAsState(
+        targetValue = statusBarTop + when {
+            searchExpanded -> 122.dp
+            !chipsExpanded -> 68.dp
+            activeSite.supportsCloudLists -> 174.dp
+            else -> 120.dp
+        },
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+        label = "library_content_top_pad",
+    )
 
     LaunchedEffect(tabNavNonce) {
         if (tabNavNonce > 0) {
@@ -417,7 +423,7 @@ fun LibraryScreen(
 
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 148.dp, bottom = 118.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = contentTopPad - 26.dp, bottom = 118.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             // 批量管理栏：全选按钮 + 紧邻其旁的删除记录按钮
