@@ -2,9 +2,9 @@
 
 # HaniFlow
 
-**HaniFlow は非公式のサードパーティ製マルチサイトクライアントであり、ノード／サブスクリプションによるプロキシとマルチコア超解像再生を内蔵しています。**
+**HaniFlow は非公式のサードパーティ製マルチサイトクライアントです。ノード／サブスクリプション対応プロキシと、Anime4K リアルタイム画質向上に対応したマルチコアプレーヤーを内蔵しています。**
 
-マルチサイト独立対応 · 漫画リーダー · 内蔵 Mihomo / Sing-box プロキシ · マルチコア超解像再生 · 直リンク MP4 & HLS スニッフィング
+マルチサイト独立対応 · 漫画リーダー · 内蔵 Mihomo / Sing-box プロキシ · Anime4K 画質向上 · 直リンク MP4 & HLS スニッフィング
 
 [简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · **日本語**
 
@@ -22,18 +22,18 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home-site-switch.jpg" width="180" alt="ホームとサイト切替"><br><sub>ホーム · サイト切替</sub></td>
-    <td align="center"><img src="docs/screenshots/search-discover.jpg" width="180" alt="発見・検索"><br><sub>発見 · ジャンルと並び替え</sub></td>
-    <td align="center"><img src="docs/screenshots/library-history.jpg" width="180" alt="ライブラリ履歴"><br><sub>ライブラリ · 履歴と再開</sub></td>
-    <td align="center"><img src="docs/screenshots/library-followed-authors.jpg" width="180" alt="フォロー中の作者"><br><sub>ライブラリ · フォロー中の作者</sub></td>
-    <td align="center"><img src="docs/screenshots/privacy-mask.jpg" width="180" alt="全体カバープライバシーマスク"><br><sub>カバープライバシーマスク</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/home-site-switch.jpg" width="180" height="393" alt="ホームとサイト切替"><br><sub>ホーム · サイト</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/search-discover.jpg" width="180" height="393" alt="発見・検索"><br><sub>発見 · 検索</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/library-history.jpg" width="180" height="393" alt="ライブラリ履歴"><br><sub>ライブラリ · 履歴</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/library-followed-authors.jpg" width="180" height="393" alt="フォロー中の作者"><br><sub>ライブラリ · 作者</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/privacy-mask.jpg" width="180" height="393" alt="全体カバープライバシーマスク"><br><sub>プライバシー</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/settings-account.jpg" width="180" alt="アカウント設定"><br><sub>設定 · アカウント</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-anime4k.jpg" width="180" alt="Anime4K プリセット"><br><sub>設定 · Anime4K</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-mpv.jpg" width="180" alt="MPV デコードとレンダリング"><br><sub>設定 · MPV</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-network.jpg" width="180" alt="プロキシとネットワーク設定"><br><sub>設定 · プロキシとネットワーク</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-update.jpg" width="180" alt="アプリ内更新"><br><sub>設定 · 更新</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-account.jpg" width="180" height="393" alt="アカウント設定"><br><sub>設定 · アカウント</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-anime4k.jpg" width="180" height="393" alt="Anime4K プリセット"><br><sub>設定 · Anime4K</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-mpv.jpg" width="180" height="393" alt="MPV デコードとレンダリング"><br><sub>設定 · MPV</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-network.jpg" width="180" height="393" alt="プロキシとネットワーク設定"><br><sub>設定 · プロキシ</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-update.jpg" width="180" height="393" alt="アプリ内更新"><br><sub>設定 · 更新</sub></td>
   </tr>
 </table>
 

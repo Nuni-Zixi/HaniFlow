@@ -2,9 +2,9 @@
 
 # HaniFlow
 
-**HaniFlow 是一个非官方第三方多站点客户端，内置节点/订阅代理与多内核超分播放。**
+**HaniFlow 是一个非官方第三方多站点客户端，内置节点/订阅代理与多内核播放器，支持 Anime4K 实时画质增强。**
 
-多站点独立适配 · 漫画阅读器 · 内置 Mihomo / Sing-box 代理内核 · 多内核超分播放 · 直链 MP4 与嗅探 HLS
+多站点独立适配 · 漫画阅读器 · 内置 Mihomo / Sing-box 代理内核 · Anime4K 画质增强 · 直链 MP4 与嗅探 HLS
 
 **简体中文** · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -22,18 +22,18 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home-site-switch.jpg" width="180" alt="首页五站切换"><br><sub>首页 · 五站切换</sub></td>
-    <td align="center"><img src="docs/screenshots/search-discover.jpg" width="180" alt="发现搜索页"><br><sub>发现 · 分类与排序</sub></td>
-    <td align="center"><img src="docs/screenshots/library-history.jpg" width="180" alt="片库历史"><br><sub>片库 · 历史续播</sub></td>
-    <td align="center"><img src="docs/screenshots/library-followed-authors.jpg" width="180" alt="关注的作者"><br><sub>片库 · 关注的作者</sub></td>
-    <td align="center"><img src="docs/screenshots/privacy-mask.jpg" width="180" alt="全局封面隐私遮罩"><br><sub>全局封面隐私遮罩</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/home-site-switch.jpg" width="180" height="393" alt="首页五站切换"><br><sub>首页 · 五站</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/search-discover.jpg" width="180" height="393" alt="发现搜索页"><br><sub>发现 · 搜索</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/library-history.jpg" width="180" height="393" alt="片库历史"><br><sub>片库 · 历史</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/library-followed-authors.jpg" width="180" height="393" alt="关注的作者"><br><sub>片库 · 作者</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/privacy-mask.jpg" width="180" height="393" alt="全局封面隐私遮罩"><br><sub>隐私遮罩</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/settings-account.jpg" width="180" alt="设置账号"><br><sub>设置 · 账号</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-anime4k.jpg" width="180" alt="Anime4K 超分档位"><br><sub>设置 · Anime4K 档位</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-mpv.jpg" width="180" alt="MPV 解码与渲染"><br><sub>设置 · MPV 解码渲染</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-network.jpg" width="180" alt="代理与网络"><br><sub>设置 · 代理与网络</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-update.jpg" width="180" alt="在线更新"><br><sub>设置 · 在线更新</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-account.jpg" width="180" height="393" alt="设置账号"><br><sub>设置 · 账号</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-anime4k.jpg" width="180" height="393" alt="Anime4K 超分档位"><br><sub>设置 · Anime4K</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-mpv.jpg" width="180" height="393" alt="MPV 解码与渲染"><br><sub>设置 · MPV</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-network.jpg" width="180" height="393" alt="代理与网络"><br><sub>设置 · 代理</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-update.jpg" width="180" height="393" alt="在线更新"><br><sub>设置 · 更新</sub></td>
   </tr>
 </table>
 

@@ -2,9 +2,9 @@
 
 # HaniFlow
 
-**HaniFlow is an unofficial third-party multi-site client with built-in node/subscription proxy and multi-core upscaling playback.**
+**HaniFlow is an unofficial third-party multi-site client with a built-in node/subscription proxy and a multi-core player featuring real-time Anime4K picture enhancement.**
 
-Multi-Site Adapters · Manga Reader · Built-in Mihomo / Sing-box Proxy · Multi-Core Upscaling · Direct MP4 & Sniffed HLS
+Multi-Site Adapters · Manga Reader · Built-in Mihomo / Sing-box Proxy · Anime4K Picture Enhancement · Direct MP4 & Sniffed HLS
 
 [简体中文](README.md) · **English** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -22,18 +22,18 @@ Multi-Site Adapters · Manga Reader · Built-in Mihomo / Sing-box Proxy · Multi
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home-site-switch.jpg" width="180" alt="Home with site switcher"><br><sub>Home · Site switcher</sub></td>
-    <td align="center"><img src="docs/screenshots/search-discover.jpg" width="180" alt="Discover and search"><br><sub>Discover · Genres & sorting</sub></td>
-    <td align="center"><img src="docs/screenshots/library-history.jpg" width="180" alt="Library history"><br><sub>Library · History & resume</sub></td>
-    <td align="center"><img src="docs/screenshots/library-followed-authors.jpg" width="180" alt="Followed authors"><br><sub>Library · Followed authors</sub></td>
-    <td align="center"><img src="docs/screenshots/privacy-mask.jpg" width="180" alt="Global cover privacy mask"><br><sub>Cover privacy mask</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/home-site-switch.jpg" width="180" height="393" alt="Home with site switcher"><br><sub>Home · Sites</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/search-discover.jpg" width="180" height="393" alt="Discover and search"><br><sub>Discover · Search</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/library-history.jpg" width="180" height="393" alt="Library history"><br><sub>Library · History</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/library-followed-authors.jpg" width="180" height="393" alt="Followed authors"><br><sub>Library · Authors</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/privacy-mask.jpg" width="180" height="393" alt="Global cover privacy mask"><br><sub>Privacy mask</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/settings-account.jpg" width="180" alt="Account settings"><br><sub>Settings · Account</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-anime4k.jpg" width="180" alt="Anime4K presets"><br><sub>Settings · Anime4K</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-mpv.jpg" width="180" alt="MPV decoding and rendering"><br><sub>Settings · MPV</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-network.jpg" width="180" alt="Proxy and network settings"><br><sub>Settings · Proxy & network</sub></td>
-    <td align="center"><img src="docs/screenshots/settings-update.jpg" width="180" alt="In-app updates"><br><sub>Settings · Updates</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-account.jpg" width="180" height="393" alt="Account settings"><br><sub>Settings · Account</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-anime4k.jpg" width="180" height="393" alt="Anime4K presets"><br><sub>Settings · Anime4K</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-mpv.jpg" width="180" height="393" alt="MPV decoding and rendering"><br><sub>Settings · MPV</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-network.jpg" width="180" height="393" alt="Proxy and network settings"><br><sub>Settings · Proxy</sub></td>
+    <td width="20%" align="center" valign="top"><img src="docs/screenshots/settings-update.jpg" width="180" height="393" alt="In-app updates"><br><sub>Settings · Updates</sub></td>
   </tr>
 </table>
 
