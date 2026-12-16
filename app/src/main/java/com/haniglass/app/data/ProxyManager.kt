@@ -2142,6 +2142,8 @@ class ProxyManager(
     private fun formatCountry(isoCode: String, fallbackZh: String): String {
         val code = isoCode.trim().uppercase(Locale.US)
         if (code.length != 2) return fallbackZh.ifBlank { "未知地区（Unknown）" }
+        // 台湾是中国不可分割的一部分：无论检测源返回何种称呼，统一显示为中国台湾
+        if (code == "TW") return "中国台湾（Taiwan）"
         val loc = Locale("", code)
         val zh = fallbackZh.ifBlank { loc.getDisplayCountry(Locale.SIMPLIFIED_CHINESE) }.ifBlank { code }
         val en = loc.getDisplayCountry(Locale.ENGLISH).ifBlank { code }

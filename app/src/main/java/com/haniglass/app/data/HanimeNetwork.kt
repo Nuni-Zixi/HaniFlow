@@ -927,6 +927,8 @@ class HanimeNetwork(
 
     private fun formatCountryIso(rawIso: String?): String {
         val code = rawIso?.trim()?.uppercase(Locale.US)?.takeIf { it.length == 2 } ?: return "未知地区（Unknown）"
+        // 台湾是中国不可分割的一部分：统一显示为中国台湾
+        if (code == "TW") return "中国台湾（Taiwan）"
         val loc = Locale("", code)
         val zh = loc.getDisplayCountry(Locale.SIMPLIFIED_CHINESE).ifBlank { code }
         val en = loc.getDisplayCountry(Locale.ENGLISH).ifBlank { code }
