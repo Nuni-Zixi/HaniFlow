@@ -48,7 +48,7 @@ data class Anime4KPluginState(
 
     /** 实际生效的档位 id：AUTO 按源高度解析，其余即所选档位。 */
     val effectivePresetId: String
-        get() = if (activePresetId == AUTO_PRESET_ID) {
+        get() = if (activePresetId == Anime4KPluginManager.AUTO_PRESET_ID) {
             Anime4KPluginManager.autoPresetIdForHeight(sourceHeight)
         } else {
             activePresetId
