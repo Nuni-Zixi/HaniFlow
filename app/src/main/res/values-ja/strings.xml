@@ -120,15 +120,20 @@
 
     <!-- Anime4K Presets -->
     <string name="a4k_preset_off_name">オフ</string>
-    <string name="a4k_preset_off_desc">オリジナル画質出力（追加 GPU 負荷ゼロ）</string>
-    <string name="a4k_preset_eco_name">超軽量 (ECO)</string>
-    <string name="a4k_preset_eco_desc">ハイライト保護 + CNN-S 修復で低発熱・高フレームレート</string>
-    <string name="a4k_preset_lite_name">バランス (Mode A+A)</string>
-    <string name="a4k_preset_lite_desc">モバイル推奨の輪郭強調＆2倍超解像パイプライン</string>
-    <string name="a4k_preset_hq_name">最高画質アンチエイリアス (Mode B+B)</string>
-    <string name="a4k_preset_hq_desc">デュアル Soft-VL 最高画質パイプライン。ジャギーゼロの滑らかな輪郭</string>
-    <string name="a4k_preset_custom_name">カスタムチェーン</string>
-    <string name="a4k_preset_custom_desc">内蔵・外部 .glsl プラグインを自由に組み合わせ</string>
+    <string name="a4k_auto_current_fmt">自動：ソース %1$dp、%2$s 使用中</string>
+    <string name="cons_a4k_auto">1080pではVLノイズ除去（Mode C）で負荷が高め。省電力なら軽量復元かオフを手動選択。</string>
+    <string name="pros_a4k_auto">動画ごとに切り替え不要。低解像度は復元、高解像度はノイズ除去を自動選択。</string>
+    <string name="a4k_preset_auto_desc">480p以下はMode A+A、720pはMode B、1080p以上はMode C。不明時はMode B</string>
+    <string name="a4k_preset_auto_name">自動（ソース解像度別）</string>
+    <string name="a4k_preset_off_desc">処理なし、ネイティブ出力。GPU負荷：なし</string>
+    <string name="a4k_preset_eco_name">軽量復元（超解像なし）</string>
+    <string name="a4k_preset_eco_desc">ハイライト保護 + CNN-S 軽復元、拡大なし。1080pソースや低性能端末向け。GPU負荷：低</string>
+    <string name="a4k_preset_lite_name">復元 + 超解像 (Mode A+A)</string>
+    <string name="a4k_preset_lite_desc">2段階復元 + 2x超解像、シャープ化強め。480p/低ビットレート向け。GPU負荷：中</string>
+    <string name="a4k_preset_hq_name">ソフト復元 + 超解像 (Mode B+B)</string>
+    <string name="a4k_preset_hq_desc">2段階Soft-VL復元 + 超解像、アンチエイリアス最強。480p/720pで電力不問の場合。GPU負荷：非常に高（低性能端末ではコマ落ちの可能性）</string>
+    <string name="a4k_preset_custom_name">カスタムシェーダーチェーン</string>
+    <string name="a4k_preset_custom_desc">内蔵とインポートした .glsl を組み合わせ。負荷は構成次第</string>
 
     <!-- Settings -->
     <string name="settings_title">設定とプラグイン</string>
@@ -237,16 +242,16 @@
     <string name="pros_profile_hq">高精度スケーラー (Spline36) とアンチリンギングを有効化し、非常に滑らかな映像になります。</string>
     <string name="cons_profile_hq">GPU 負荷・発熱・消費電力が大きく増加し、重い Anime4K と併用すると中位機種でコマ落ちしやすくなります。</string>
 
-    <string name="pros_a4k_off">追加の GPU 負荷ゼロ。最も省電力・低発熱でネイティブ最高フレームレートを維持します。</string>
-    <string name="cons_a4k_off">元の映像をそのまま再生し、輪郭補正や超解像アップスケールは行いません。</string>
-    <string name="pros_a4k_lite">モバイル GPU 向けに軽量化した輪郭シャープ化＆鮮明化で、負荷を抑えつつ見やすくなります。</string>
-    <string name="cons_a4k_lite">GPU 負荷が少し増え、シェーダー実行のためコピーバック硬解へ自動切替されます。</string>
-    <string name="pros_a4k_fast">強化ライン復元 + CNN 2x 超解像により、720P/1080P アニメがくっきり鮮明になります。</string>
-    <string name="cons_a4k_fast">GPU 使用率と発熱が明確に上がり、60fps 動画では一部端末でコマ落ちする可能性があります。</string>
-    <string name="pros_a4k_hq">ジャギーやリンギングを排除した最高峰の滑らか・高精細アニメ画質</string>
-    <string name="cons_a4k_hq">GPU負荷が最も高いため、ハイエンド端末での使用を推奨</string>
-    <string name="pros_a4k_custom">内蔵および外部インポートした .glsl シェーダーを自由な順序で組み合わせられます。</string>
-    <string name="cons_a4k_custom">負荷と安定性は有効化したシェーダー次第となり、非対応シェーダーではコマ落ちや失敗が起きる場合があります。</string>
+    <string name="pros_a4k_off">追加GPU負荷ゼロ、最も省電力・低発熱。</string>
+    <string name="cons_a4k_off">輪郭復元も超解像もなし。低解像度はそのまま。</string>
+    <string name="pros_a4k_lite">軽復元のみで低負荷、1080pにも使える。</string>
+    <string name="cons_a4k_lite">拡大しないため480pへの効果は限定的。有効時はコピーバック硬解を使用。</string>
+    <string name="pros_a4k_fast">2段階復元 + 2x超解像で480p/低ビットレートに効果大。</string>
+    <string name="cons_a4k_fast">シャープ化が強く素材によっては不自然。GPU負荷は中。</string>
+    <string name="pros_a4k_hq">アンチエイリアス最強、輪郭が最もきれい。</string>
+    <string name="cons_a4k_hq">全プリセット中GPU負荷が最高。低性能端末ではコマ落ち・発熱の可能性。</string>
+    <string name="pros_a4k_custom">シェーダーの選択と順序を自由に決められる。</string>
+    <string name="cons_a4k_custom">負荷と安定性は構成次第。非対応シェーダーは失敗やカクつきの原因に。</string>
 
     <!-- JavChu ジャンル・プライバシー・国表示・動画アクション・投稿者ページ -->
     <string name="genre_jav_jp">日本AV</string>
@@ -480,20 +485,20 @@
     <string name="gesture_sens_high">高（160秒/画面）</string>
 
     <!-- v3.5.0 Multi-Core, Anti-Aliased Anime4K, Previews Timeline, Live Search & Library -->
-    <string name="a4k_preset_denoise_c_desc">1080p 高画質ソース向けの VL ノイズ除去超解像パイプライン</string>
-    <string name="a4k_preset_denoise_c_name">高画質ノイズ除去 (Mode C)</string>
+    <string name="a4k_preset_denoise_c_desc">VLノイズ除去 + 2x超解像。1080p向け。GPU負荷：高（VLモデル、発熱・消費電力大）</string>
+    <string name="a4k_preset_denoise_c_name">ノイズ除去超解像 (Mode C)</string>
     <string name="a4k_preset_detail_ca_desc">VL 降噪超解像 + ソフト二次復元でセル画の細部を保持</string>
     <string name="a4k_preset_detail_ca_name">ディテール強化 (Mode C+A)</string>
-    <string name="a4k_preset_line_art_desc">線画の引き締め・細線化 + ソフト超解像で2D作画を鮮明に</string>
-    <string name="a4k_preset_line_art_name">繊細ライン強調 (Art HQ)</string>
-    <string name="a4k_preset_soft_b_desc">ソフト CNN 復元 + 2x 超解像でジャギーのない滑らかな線画</string>
-    <string name="a4k_preset_soft_b_name">滑らかアンチエイリアス (Mode B)</string>
+    <string name="a4k_preset_line_art_desc">線の太さを変えてソフト超解像。画質向上ではなく好みの問題、3DCGには不向き。GPU負荷：中</string>
+    <string name="a4k_preset_line_art_name">線を濃く細く（スタイル）</string>
+    <string name="a4k_preset_soft_b_desc">ソフト復元 + 2x超解像、輪郭滑らかで控えめ。720p向け。GPU負荷：中</string>
+    <string name="a4k_preset_soft_b_name">ソフト復元 + 超解像 (Mode B)</string>
     <string name="comic_mode_rtl_off">右開き(日漫)：OFF</string>
     <string name="comic_mode_rtl_on">右開き(日漫)：ON</string>
-    <string name="cons_a4k_denoise_c">VLモデルのためGPU負荷が高め。中〜ハイエンドSoC推奨</string>
+    <string name="cons_a4k_denoise_c">VLモデルでGPU負荷が高く、発熱・消費電力が目立つ。</string>
     <string name="cons_a4k_detail_ca">GPU負荷が大きく、旧機種では発熱しやすい場合があります</string>
-    <string name="cons_a4k_line_art">線の太さがわずかに変化するため、3DCGより2Dアニメ向け</string>
-    <string name="cons_a4k_soft_b">極端にぼやけた480p映像ではMode Aより輪郭強調が控えめ</string>
+    <string name="cons_a4k_line_art">元の線の太さを変える好みの設定。3DCGには不向き。</string>
+    <string name="cons_a4k_soft_b">ぼやけた480pではMode A+Aより復元が弱い。</string>
     <string name="core_active_badge">使用中</string>
     <string name="core_cap_a4k">Anime4K 超解像</string>
     <string name="core_cap_deband">デバンド</string>
@@ -544,10 +549,10 @@
     <string name="previews_month_fmt">%1$d月</string>
     <string name="previews_timeline_title">新作予告タイムライン</string>
     <string name="previews_year_fmt">%1$d年</string>
-    <string name="pros_a4k_denoise_c">1080pソースに最適で、ジャギーを生まず圧縮ノイズを除去</string>
+    <string name="pros_a4k_denoise_c">1080pの圧縮ノイズをジャギーなく除去。</string>
     <string name="pros_a4k_detail_ca">VLノイズ除去とソフト二次復元を両立し、繊細な描画を再現</string>
-    <string name="pros_a4k_line_art">輪郭線を繊細かつくっきり際立たせ、ジャギーを抑えます</string>
-    <string name="pros_a4k_soft_b">線のジャギーとリンギングを抑えつつ鮮明な2x超解像を実現</string>
+    <string name="pros_a4k_line_art">線が細く濃くなり、線画感が強まる。</string>
+    <string name="pros_a4k_soft_b">輪郭が滑らかで控えめ、720pで自然。</string>
     <string name="search_suggestions_empty">一致候補なし — 検索ボタンまたはEnterで全体検索</string>
     <string name="search_suggestions_header">%1$s リアルタイム候補（%2$d件）</string>
     <string name="settings_about_title">HaniFlow について</string>

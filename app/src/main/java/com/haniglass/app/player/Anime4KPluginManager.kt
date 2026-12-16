@@ -40,15 +40,29 @@ data class Anime4KPluginState(
     val customChain: List<ShaderPluginNode>,
     val installedCustomFiles: List<ShaderPluginNode>,
     val lastInjectedCount: Int = 0,
+    /** 当前播放源的高度（px），0 = 未知。仅 AUTO 档用它选链。 */
+    val sourceHeight: Int = 0,
 ) {
     val activePreset: Anime4KPreset
         get() = presets.firstOrNull { it.id == activePresetId } ?: presets.first()
+
+    /** 实际生效的档位 id：AUTO 按源高度解析，其余即所选档位。 */
+    val effectivePresetId: String
+        get() = if (activePresetId == AUTO_PRESET_ID) {
+            Anime4KPluginManager.autoPresetIdForHeight(sourceHeight)
+        } else {
+            activePresetId
+        }
+
+    val effectivePreset: Anime4KPreset
+        get() = presets.firstOrNull { it.id == effectivePresetId } ?: activePreset
 }
 
 /**
  * Anime4K GLSL 插件注入管理器：
  * - 自动释放内置官方 Anime4K v4 GLSL 着色器与 TLS 根证书
- * - 支持多档性能预设（关闭 / 超轻量极速 / 效率均衡 A+A / 高画质 A / 自定义插件链）
+ * - 预设：自动（按源分辨率）/ 关闭 / 轻量修复 / Mode A+A / Mode B / Mode C / Mode B+B / 线条风格 / 自定义
+ * - 旧档位 detail_ca（Mode C+A）与 denoise_c 近重复，已下架并映射到 denoise_c
  * - 支持从设备存储导入第三方 `.glsl` 插件、排序、开关、实时热注入到 MPV 渲染管线
  */
 class Anime4KPluginManager(
@@ -61,41 +75,34 @@ class Anime4KPluginManager(
 
     val presets: List<Anime4KPreset> = listOf(
         Anime4KPreset(
+            id = AUTO_PRESET_ID,
+            name = "自动（按源分辨率）",
+            badge = "AUTO",
+            description = "480p 及以下用 Mode A+A，720p 用 Mode B，1080p 及以上用 Mode C；源高度未知时用 Mode B",
+            shaderFiles = emptyList(),
+        ),
+        Anime4KPreset(
             id = "off",
-            name = "关闭超分",
+            name = "关闭",
             badge = "OFF",
-            description = "原生画面直出，零额外 GPU 开销",
+            description = "不做任何处理，原生画面直出。GPU 开销：无",
             shaderFiles = emptyList(),
         ),
         Anime4KPreset(
             id = "ultralite",
-            name = "极速轻量 (ECO)",
-            badge = "ECO",
-            description = "高光保护 + 柔顺 CNN-S 轻修复，极低功耗高帧率",
+            name = "轻量修复（无超分）",
+            badge = "S",
+            description = "高光保护 + CNN-S 轻修复，不放大画面。适合 1080p 源或弱机型。GPU 开销：低",
             shaderFiles = listOf(
                 "Anime4K_Clamp_Highlights.glsl",
                 "Anime4K_Restore_CNN_Soft_S.glsl",
             ),
         ),
         Anime4KPreset(
-            id = "soft_b",
-            name = "柔顺无锯齿 (Mode B)",
-            badge = "B",
-            description = "柔和抗锯齿修复 + 2x 超分，边缘平滑自然无锯齿",
-            shaderFiles = listOf(
-                "Anime4K_Clamp_Highlights.glsl",
-                "Anime4K_Restore_CNN_Soft_M.glsl",
-                "Anime4K_Upscale_CNN_x2_M.glsl",
-                "Anime4K_AutoDownscalePre_x2.glsl",
-                "Anime4K_AutoDownscalePre_x4.glsl",
-                "Anime4K_Upscale_CNN_x2_S.glsl",
-            ),
-        ),
-        Anime4KPreset(
             id = "lite",
-            name = "均衡锐化 (Mode A+A)",
+            name = "修复 + 超分 (Mode A+A)",
             badge = "A+A",
-            description = "移动均衡双级修复，适合低码率 720p 动漫源",
+            description = "双级修复 + 2x 超分，锐化力度较强。适合 480p/低码率源。GPU 开销：中",
             shaderFiles = listOf(
                 "Anime4K_Clamp_Highlights.glsl",
                 "Anime4K_Restore_CNN_M.glsl",
@@ -107,10 +114,24 @@ class Anime4KPluginManager(
             ),
         ),
         Anime4KPreset(
+            id = "soft_b",
+            name = "柔和修复 + 超分 (Mode B)",
+            badge = "B",
+            description = "柔和修复 + 2x 超分，边缘更平滑、锐化较克制。适合 720p 源。GPU 开销：中",
+            shaderFiles = listOf(
+                "Anime4K_Clamp_Highlights.glsl",
+                "Anime4K_Restore_CNN_Soft_M.glsl",
+                "Anime4K_Upscale_CNN_x2_M.glsl",
+                "Anime4K_AutoDownscalePre_x2.glsl",
+                "Anime4K_AutoDownscalePre_x4.glsl",
+                "Anime4K_Upscale_CNN_x2_S.glsl",
+            ),
+        ),
+        Anime4KPreset(
             id = "denoise_c",
-            name = "高清去噪 (Mode C)",
+            name = "降噪超分 (Mode C)",
             badge = "C",
-            description = "专为 1080p 高清源优化：降噪保真 + 2x 超分，通透干净",
+            description = "VL 降噪 + 2x 超分。适合 1080p 源。GPU 开销：高（VL 大模型，发热耗电明显）",
             shaderFiles = listOf(
                 "Anime4K_Clamp_Highlights.glsl",
                 "Anime4K_Upscale_Denoise_CNN_x2_VL.glsl",
@@ -121,9 +142,9 @@ class Anime4KPluginManager(
         ),
         Anime4KPreset(
             id = "quality",
-            name = "最优无锯齿旗舰 (Mode B+B)",
-            badge = "HQ+",
-            description = "双级 Soft-VL 抗锯齿旗舰管线，彻底消除线条锯齿与振铃，画质最优",
+            name = "柔和修复 + 超分 (Mode B+B)",
+            badge = "B+B",
+            description = "双级 Soft-VL 修复 + 超分，抗锯齿最强。适合 480p/720p 且不在意功耗。GPU 开销：很高（VL 大模型，弱机型可能掉帧）",
             shaderFiles = listOf(
                 "Anime4K_Clamp_Highlights.glsl",
                 "Anime4K_Restore_CNN_Soft_VL.glsl",
@@ -135,24 +156,10 @@ class Anime4KPluginManager(
             ),
         ),
         Anime4KPreset(
-            id = "detail_ca",
-            name = "细节降噪增强 (Mode C+A)",
-            badge = "C+A",
-            description = "VL 降噪超分 + 柔顺二次精修，保留赛璐璐细节与纯净色块",
-            shaderFiles = listOf(
-                "Anime4K_Clamp_Highlights.glsl",
-                "Anime4K_Upscale_Denoise_CNN_x2_VL.glsl",
-                "Anime4K_AutoDownscalePre_x2.glsl",
-                "Anime4K_AutoDownscalePre_x4.glsl",
-                "Anime4K_Restore_CNN_Soft_M.glsl",
-                "Anime4K_Upscale_CNN_x2_M.glsl",
-            ),
-        ),
-        Anime4KPreset(
             id = "line_art",
-            name = "精致线条精修 (Art HQ)",
+            name = "线条加深变细（风格）",
             badge = "ART",
-            description = "线条加深与微细化 + 柔顺超分，提升二次元线稿层次感",
+            description = "Darken + Thin 改线条粗细再柔和超分，是风格选择、不是画质提升，不适合 3DCG。GPU 开销：中",
             shaderFiles = listOf(
                 "Anime4K_Clamp_Highlights.glsl",
                 "Anime4K_Darken_HQ.glsl",
@@ -163,16 +170,16 @@ class Anime4KPluginManager(
         ),
         Anime4KPreset(
             id = "custom",
-            name = "自定义插件链",
+            name = "自定义着色器链",
             badge = "PLUG",
-            description = "自由组合内置与外部导入的 .glsl 插件管线",
+            description = "自己组合内置与导入的 .glsl 着色器，开销取决于所选组合",
             shaderFiles = emptyList(),
         ),
     )
 
     private val _state = MutableStateFlow(
         Anime4KPluginState(
-            activePresetId = prefs.anime4kPresetId,
+            activePresetId = normalizePresetId(prefs.anime4kPresetId),
             presets = presets,
             customChain = emptyList(),
             installedCustomFiles = emptyList(),
@@ -213,16 +220,35 @@ class Anime4KPluginManager(
             _state.value = _state.value.copy(activePresetId = "off")
             return
         }
-        if (presets.none { it.id == presetId }) return
-        prefs.anime4kPresetId = presetId
-        _state.value = _state.value.copy(activePresetId = presetId)
+        val normalized = normalizePresetId(presetId)
+        if (presets.none { it.id == normalized }) return
+        prefs.anime4kPresetId = normalized
+        _state.value = _state.value.copy(activePresetId = normalized)
     }
 
     /**
      * 切换站点时同步当前站点的 Anime4K 状态（不支持超分的站点自动强制关闭并置灰）。
      */
     fun syncWithActiveSite() {
-        _state.value = _state.value.copy(activePresetId = prefs.anime4kPresetId)
+        _state.value = _state.value.copy(activePresetId = normalizePresetId(prefs.anime4kPresetId))
+    }
+
+    /**
+     * 更新当前源高度（播放器拿到真实分辨率或切画质时调用）。
+     * 返回实际生效档位是否变化——变化时调用方应重新注入着色器。
+     */
+    fun updateSourceHeight(height: Int): Boolean {
+        if (height <= 0 || height == _state.value.sourceHeight) return false
+        val before = _state.value.effectivePresetId
+        _state.value = _state.value.copy(sourceHeight = height)
+        return _state.value.effectivePresetId != before
+    }
+
+    /** 源高度未知（新视频/本地文件起播前）时清掉旧高度，避免 AUTO 沿用上个视频的档位。 */
+    fun clearSourceHeight() {
+        if (_state.value.sourceHeight != 0) {
+            _state.value = _state.value.copy(sourceHeight = 0)
+        }
     }
 
     /**
@@ -310,12 +336,12 @@ class Anime4KPluginManager(
             ensureAssetsExtracted()
         }
         val current = _state.value
-        val files: List<String> = when (current.activePresetId) {
+        val files: List<String> = when (current.effectivePresetId) {
             "off" -> emptyList()
             "custom" -> current.customChain
                 .filter { it.enabled && File(it.absolutePath).exists() }
                 .map { it.absolutePath }
-            else -> current.activePreset.shaderFiles
+            else -> current.effectivePreset.shaderFiles
                 .map { File(builtInDir, it) }
                 .filter { it.exists() }
                 .map { it.absolutePath }
@@ -340,7 +366,7 @@ class Anime4KPluginManager(
         }
 
         _state.value = _state.value.copy(
-            activePresetId = prefs.anime4kPresetId,
+            activePresetId = normalizePresetId(prefs.anime4kPresetId),
             customChain = chain,
             installedCustomFiles = customFiles,
         )
@@ -416,5 +442,27 @@ class Anime4KPluginManager(
                     if (cursor.moveToFirst()) cursor.getString(0) else null
                 }
         }.getOrNull()
+    }
+
+    companion object {
+        const val AUTO_PRESET_ID = "auto"
+
+        /** 已下架档位到现存档位的映射，保证旧存档不重置、不崩溃。 */
+        private val LEGACY_PRESET_ALIASES = mapOf(
+            "detail_ca" to "denoise_c",
+        )
+
+        fun normalizePresetId(id: String): String = LEGACY_PRESET_ALIASES[id] ?: id
+
+        /**
+         * AUTO 选链：低清源需要修复+超分（A+A），720p 柔和修复即可（B），
+         * 1080p 以上以去压缩噪声为主（C）；高度未知时用中间档 B 兜底。
+         */
+        fun autoPresetIdForHeight(height: Int): String = when {
+            height <= 0 -> "soft_b"
+            height <= 540 -> "lite"
+            height <= 900 -> "soft_b"
+            else -> "denoise_c"
+        }
     }
 }

@@ -222,6 +222,7 @@ fun videoLayoutLabelRes(mode: VideoLayoutMode): Int = when (mode) {
 }
 
 fun anime4kPresetLabelRes(presetId: String): Int = when (presetId) {
+    "auto" -> R.string.a4k_preset_auto_name
     "off" -> R.string.a4k_preset_off_name
     "ultralite" -> R.string.a4k_preset_eco_name
     "soft_b" -> R.string.a4k_preset_soft_b_name
@@ -240,6 +241,7 @@ fun preparingLabelRes(core: PlayerCore): Int = when (core) {
 }
 
 fun anime4kPresetDescRes(presetId: String): Int = when (presetId) {
+    "auto" -> R.string.a4k_preset_auto_desc
     "off" -> R.string.a4k_preset_off_desc
     "ultralite" -> R.string.a4k_preset_eco_desc
     "soft_b" -> R.string.a4k_preset_soft_b_desc
@@ -476,6 +478,12 @@ fun VideoScreen(
                 context.getString(R.string.toast_playback_route_fmt, routeText, countryText + proxyLatencySuffix()),
                 Toast.LENGTH_LONG,
             ).show()
+            // 起播前用所选流的高度给 AUTO 定档，mpv 拿到真实高度后还会再校正
+            if (stream.height > 0) {
+                anime4kManager.updateSourceHeight(stream.height)
+            } else {
+                anime4kManager.clearSourceHeight()
+            }
             engine.prepare(playableUrl, headers, startPositionMs = startPositionMs)
         }
     }
@@ -899,6 +907,7 @@ fun VideoScreen(
 
     fun loadVideoDetail() {
         if (isLocalPlayback) {
+            anime4kManager.clearSourceHeight()
             engine.prepare(launchTarget.localUri!!, emptyMap(), startPositionMs = 0L)
             return
         }
@@ -1451,7 +1460,7 @@ fun VideoScreen(
                         activeQuality = if (isLocalPlayback) "LOCAL" else (selectedStream?.quality ?: "AUTO"),
                         netSpeedText = netSpeedText,
                         showAnime4KButton = canUseAnime4K,
-                        activeAnime4KBadge = pluginState.activePreset.badge,
+                        activeAnime4KBadge = pluginState.effectivePreset.badge,
                         showFrameSyncButton = activeCore.supportsFrameInterpolation,
                         activeFrameSyncLabel = stringResource(frameSyncShortLabelRes(playerSettings.frameSyncEnum)),
                         frameSyncActive = playerSettings.frameSyncEnum != FrameSyncMode.NATIVE,
@@ -1664,7 +1673,15 @@ fun VideoScreen(
                                                 }
                                                 Spacer(Modifier.height(3.dp))
                                                 Text(
-                                                    text = stringResource(anime4kPresetDescRes(preset.id)),
+                                                    text = if (preset.id == "auto" && pluginState.sourceHeight > 0) {
+                                                        stringResource(
+                                                            R.string.a4k_auto_current_fmt,
+                                                            pluginState.sourceHeight,
+                                                            stringResource(anime4kPresetLabelRes(pluginState.effectivePresetId)),
+                                                        )
+                                                    } else {
+                                                        stringResource(anime4kPresetDescRes(preset.id))
+                                                    },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = cs.onSurfaceVariant,
                                                 )

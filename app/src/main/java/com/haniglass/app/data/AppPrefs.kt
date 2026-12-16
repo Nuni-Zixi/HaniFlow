@@ -326,12 +326,13 @@ class AppPrefs(context: Context) {
             val site = _activeSite.value
             if (!site.supportsAnime4K) return "off"
             val siteKey = "site_${site.id}_anime4k_preset"
+            // 无存档选择时默认 AUTO（按源分辨率选链）；用户手动选过（含关闭）则尊重存档
             return if (sp.contains(siteKey)) {
-                sp.getString(siteKey, "off") ?: "off"
-            } else if (site == SiteSource.HANIME1) {
-                sp.getString("anime4k_preset_v2", "off") ?: "off"
+                sp.getString(siteKey, "auto") ?: "auto"
+            } else if (site == SiteSource.HANIME1 && sp.contains("anime4k_preset_v2")) {
+                sp.getString("anime4k_preset_v2", "auto") ?: "auto"
             } else {
-                "off"
+                "auto"
             }
         }
         set(value) {

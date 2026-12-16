@@ -147,7 +147,13 @@ class MpvPlayerEngine(
         override fun eventProperty(property: String, value: Long) {
             when (property) {
                 "video-params/w", "dwidth" -> if (value > 0) updateState { it.copy(videoWidth = value.toInt()) }
-                "video-params/h", "dheight" -> if (value > 0) updateState { it.copy(videoHeight = value.toInt()) }
+                "video-params/h", "dheight" -> if (value > 0) {
+                    updateState { it.copy(videoHeight = value.toInt()) }
+                    // AUTO 档按真实源高度选链；档位变了就热重注入（切画质/本地文件都走这里）
+                    if (pluginManager.updateSourceHeight(value.toInt())) {
+                        injectCurrentAnime4KShaders()
+                    }
+                }
             }
         }
 

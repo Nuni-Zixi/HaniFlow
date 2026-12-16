@@ -120,21 +120,26 @@
 
     <!-- Anime4K Presets -->
     <string name="a4k_preset_off_name">Off</string>
-    <string name="a4k_preset_off_desc">Native output with zero extra GPU load</string>
-    <string name="a4k_preset_eco_name">Ultra-Lite (Eco)</string>
-    <string name="a4k_preset_eco_desc">Clamp Highlights + CNN-S restore for low power &amp; high FPS</string>
-    <string name="a4k_preset_lite_name">Balanced (Mode A+A)</string>
-    <string name="a4k_preset_lite_desc">Recommended mobile pipeline balancing sharpness &amp; 2x upscale</string>
-    <string name="a4k_preset_hq_name">Ultimate Anti-Aliased HQ (Mode B+B)</string>
-    <string name="a4k_preset_hq_desc">Dual Soft-VL anti-aliased flagship pipeline — zero jagged lines, crispest anime quality</string>
-    <string name="a4k_preset_custom_name">Custom Pipeline</string>
-    <string name="a4k_preset_custom_desc">Mix built-in and imported external .glsl shaders</string>
+    <string name="a4k_auto_current_fmt">Auto: source %1$dp, using %2$s</string>
+    <string name="cons_a4k_auto">At 1080p it enables VL denoise (Mode C) with high GPU cost; pick Light Restore or Off manually to save power.</string>
+    <string name="pros_a4k_auto">No manual switching per video; restore for low-res, denoise for high-res.</string>
+    <string name="a4k_preset_auto_desc">Mode A+A at 480p and below, Mode B at 720p, Mode C at 1080p and above; Mode B when height is unknown</string>
+    <string name="a4k_preset_auto_name">Auto (by source resolution)</string>
+    <string name="a4k_preset_off_desc">No processing, native output. GPU cost: none</string>
+    <string name="a4k_preset_eco_name">Light Restore (no upscale)</string>
+    <string name="a4k_preset_eco_desc">Clamp Highlights + CNN-S restore, no upscaling. For 1080p sources or weak devices. GPU cost: low</string>
+    <string name="a4k_preset_lite_name">Restore + Upscale (Mode A+A)</string>
+    <string name="a4k_preset_lite_desc">Two-stage restore + 2x upscale, stronger sharpening. For 480p/low-bitrate sources. GPU cost: medium</string>
+    <string name="a4k_preset_hq_name">Soft Restore + Upscale (Mode B+B)</string>
+    <string name="a4k_preset_hq_desc">Two-stage Soft-VL restore + upscale, strongest anti-aliasing. For 480p/720p if power is no concern. GPU cost: very high (may drop frames on weak devices)</string>
+    <string name="a4k_preset_custom_name">Custom Shader Chain</string>
+    <string name="a4k_preset_custom_desc">Combine built-in and imported .glsl shaders; cost depends on your chain</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings &amp; Plugins</string>
     <string name="settings_sec_anime4k">Anime4K Shader Plugin Injector</string>
     <string name="settings_anime4k_preset">Active Anime4K Preset</string>
-    <string name="settings_anime4k_desc">Real-time libmpv GLSL pipeline supporting Anime4K v4 presets and custom external .glsl shader plugins.</string>
+    <string name="settings_anime4k_desc">libmpv GLSL shader pipeline. Defaults to Auto by source resolution; manual presets and external .glsl imports also available.</string>
     <string name="settings_import_glsl">Import External .glsl Plugin</string>
     <string name="settings_reset_chain">Reset Chain</string>
     <string name="settings_custom_chain_title">Custom Shader Chain (%1$d nodes)</string>
@@ -238,16 +243,16 @@
     <string name="pros_profile_hq">Enables high-precision scalers (Spline36), anti-ringing, and smoother color gradients for top visual fidelity.</string>
     <string name="cons_profile_hq">Noticeably higher GPU load, heat, and power draw; stacking with heavy Anime4K presets may drop frames on mid-range phones.</string>
 
-    <string name="pros_a4k_off">Zero extra GPU shader overhead — coolest temperatures, longest battery life, and maximum native FPS.</string>
-    <string name="cons_a4k_off">Plays original video stream as-is without anime line restoration or super-resolution upscaling.</string>
-    <string name="pros_a4k_lite">Lightweight line sharpening &amp; clarity boost designed for mobile GPUs, with modest power impact.</string>
-    <string name="cons_a4k_lite">Moderate GPU load increase; automatically uses copy-back hardware decoding so shaders execute.</string>
-    <string name="pros_a4k_fast">Stronger anime line restoration + CNN 2x upscaling, noticeably crisper 720P/1080P animation.</string>
-    <string name="cons_a4k_fast">Higher GPU usage and device warmth; older phones may drop frames on 60fps videos.</string>
-    <string name="pros_a4k_hq">Best anti-aliased anime quality (Mode B+B Soft-VL): razor-clean lines with zero jaggedness or ringing</string>
-    <string name="cons_a4k_hq">Highest GPU workload among presets; recommended for flagship/mid-high SoCs</string>
-    <string name="pros_a4k_custom">Runs your own ordered chain of built-in and imported external .glsl shaders for complete control.</string>
-    <string name="cons_a4k_custom">Performance and stability depend on the shaders you enable; incompatible shaders may fail or drop frames.</string>
+    <string name="pros_a4k_off">Zero extra GPU cost, coolest and most battery-friendly.</string>
+    <string name="cons_a4k_off">No line restoration or upscaling; low-res sources stay low-res.</string>
+    <string name="pros_a4k_lite">Light restore only, low cost, fine for 1080p sources.</string>
+    <string name="cons_a4k_lite">No upscaling, limited gain on 480p; uses copy-back decoding when enabled.</string>
+    <string name="pros_a4k_fast">Two-stage restore + 2x upscale; clear gain on 480p/low-bitrate sources.</string>
+    <string name="cons_a4k_fast">Sharpening is strong and can look artificial on some sources; medium GPU cost.</string>
+    <string name="pros_a4k_hq">Strongest anti-aliasing, cleanest line edges.</string>
+    <string name="cons_a4k_hq">Highest GPU cost of all presets; may drop frames and heat up weaker devices.</string>
+    <string name="pros_a4k_custom">Full control over shader selection and order.</string>
+    <string name="cons_a4k_custom">Cost and stability depend on your chain; incompatible shaders may fail or stutter.</string>
 
     <!-- JavChu Genres, Privacy, Country, Video Actions & Artist Profile -->
     <string name="genre_jav_jp">Japan AV</string>
@@ -481,20 +486,20 @@
     <string name="gesture_sens_high">High (160s / screen)</string>
 
     <!-- v3.5.0 Multi-Core, Anti-Aliased Anime4K, Previews Timeline, Live Search & Library -->
-    <string name="a4k_preset_denoise_c_desc">Upscale+Denoise VL pipeline ideal for clean 1080p anime streams</string>
-    <string name="a4k_preset_denoise_c_name">Clean Denoise (Mode C)</string>
+    <string name="a4k_preset_denoise_c_desc">VL denoise + 2x upscale. For 1080p sources. GPU cost: high (VL model, noticeable heat/battery)</string>
+    <string name="a4k_preset_denoise_c_name">Denoise Upscale (Mode C)</string>
     <string name="a4k_preset_detail_ca_desc">VL denoise upscale + soft secondary restore for crisp cel detail</string>
     <string name="a4k_preset_detail_ca_name">Detail Refine (Mode C+A)</string>
-    <string name="a4k_preset_line_art_desc">Subtle line darkening &amp; thinning + soft restore for crisp 2D art</string>
-    <string name="a4k_preset_line_art_name">Fine Line Art (Art HQ)</string>
-    <string name="a4k_preset_soft_b_desc">Soft CNN restore + 2x upscale with clean anti-aliased linework</string>
-    <string name="a4k_preset_soft_b_name">Smooth Anti-Aliased (Mode B)</string>
+    <string name="a4k_preset_line_art_desc">Changes line thickness, then soft upscale. A style choice, not a quality gain; not for 3DCG. GPU cost: medium</string>
+    <string name="a4k_preset_line_art_name">Darker, Thinner Lines (style)</string>
+    <string name="a4k_preset_soft_b_desc">Soft restore + 2x upscale, smoother edges, restrained sharpening. For 720p sources. GPU cost: medium</string>
+    <string name="a4k_preset_soft_b_name">Soft Restore + Upscale (Mode B)</string>
     <string name="comic_mode_rtl_off">RTL Manga: OFF</string>
     <string name="comic_mode_rtl_on">RTL Manga: ON</string>
-    <string name="cons_a4k_denoise_c">Higher GPU usage due to VL neural network; best on mid-to-high SoCs</string>
+    <string name="cons_a4k_denoise_c">VL model: high GPU cost, noticeable heat and battery drain.</string>
     <string name="cons_a4k_detail_ca">Heavy GPU load; may warm up older devices during long sessions</string>
-    <string name="cons_a4k_line_art">Stylizes original line thickness slightly; not suited for 3DCG</string>
-    <string name="cons_a4k_soft_b">Slightly softer than aggressive Mode A sharpening on very blurry 480p</string>
+    <string name="cons_a4k_line_art">Alters original line thickness; a style choice, not suited to 3DCG.</string>
+    <string name="cons_a4k_soft_b">Weaker restoration than Mode A+A on very blurry 480p.</string>
     <string name="core_active_badge">Active</string>
     <string name="core_cap_a4k">Anime4K GLSL</string>
     <string name="core_cap_deband">Deband</string>
@@ -545,10 +550,10 @@
     <string name="previews_month_fmt">M%1$d</string>
     <string name="previews_timeline_title">New Anime Previews Timeline</string>
     <string name="previews_year_fmt">%1$d</string>
-    <string name="pros_a4k_denoise_c">Best fidelity for clean 1080p sources; removes compression noise without jaggies</string>
+    <string name="pros_a4k_denoise_c">Removes compression noise from 1080p sources without jaggies.</string>
     <string name="pros_a4k_detail_ca">Combines VL denoising with soft secondary line restoration for rich detail</string>
-    <string name="pros_a4k_line_art">Makes anime outlines crisper and darker without staircase aliasing</string>
-    <string name="pros_a4k_soft_b">Eliminates line aliasing and ringing while keeping sharp 2x upscale</string>
+    <string name="pros_a4k_line_art">Thinner, darker outlines with a stronger line-art look.</string>
+    <string name="pros_a4k_soft_b">Smooth edges and restrained sharpening; natural on 720p.</string>
     <string name="search_suggestions_empty">No instant match — press Search for full results</string>
     <string name="search_suggestions_header">%1$s Live Matches (%2$d)</string>
     <string name="settings_about_title">About HaniFlow</string>

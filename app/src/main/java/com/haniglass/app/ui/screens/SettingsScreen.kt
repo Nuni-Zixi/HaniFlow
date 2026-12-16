@@ -3030,6 +3030,7 @@ private fun profileProsConsRes(profile: String): Pair<Int, Int> = when (profile)
 }
 
 private fun anime4kProsConsRes(presetId: String): Pair<Int, Int> = when (presetId) {
+    "auto" -> R.string.pros_a4k_auto to R.string.cons_a4k_auto
     "off" -> R.string.pros_a4k_off to R.string.cons_a4k_off
     "ultralite" -> R.string.pros_a4k_lite to R.string.cons_a4k_lite
     "soft_b" -> R.string.pros_a4k_soft_b to R.string.cons_a4k_soft_b

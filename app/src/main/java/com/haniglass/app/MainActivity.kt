@@ -571,7 +571,7 @@ class MainActivity : ComponentActivity() {
                                                 prefs = app.prefs,
                                                 pageCache = app.pageCache,
                                                 sharedBackdrop = sharedContentBackdrop,
-                                                activeAnime4KBadge = pluginState.activePreset.badge,
+                                                activeAnime4KBadge = pluginState.effectivePreset.badge,
                                                 userProfile = userProfile,
                                                 onOpenDrawer = { scope.launch { drawerState.open() } },
                                                 onSwitchSite = { site -> switchSite(site) },
