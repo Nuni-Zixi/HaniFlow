@@ -1,6 +1,12 @@
-<!-- 发布规范：今后每次推送正式 Release 时，本文件须在「📦 安装包架构说明」正上方设 Fix 栏汇总本版修复与更新，并同步更新安装包文件名中的版本号。 -->
+<!-- 发布规范：今后每次推送正式 Release 时，本文件须在「📦 安装包架构说明」正上方设 Fix 栏汇总本版修复与更新，并同步更新安装包文件名中的版本号；大标题下方、简介句上方保留横幅图（docs/assets/header.svg 的 raw 链接，Release 正文里相对路径不渲染）。 -->
 
 # HaniFlow v3.14.10
+
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/Nuni-Zixi/HaniFlow/main/docs/assets/header.svg" alt="HaniFlow" width="100%">
+
+</div>
 
 **HaniFlow 是一个非官方第三方多站点客户端，支持节点 / 订阅代理播放。**
 

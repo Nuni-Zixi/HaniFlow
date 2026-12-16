@@ -2,6 +2,8 @@
 
 <img src="docs/assets/header.svg" alt="HaniFlow" width="100%">
 
+<h1>HaniFlow</h1>
+
 **HaniFlow は非公式のサードパーティ製マルチサイトクライアントです。ノード／サブスクリプション対応プロキシと、Anime4K リアルタイム画質向上に対応したマルチコアプレーヤーを内蔵しています。**
 
 マルチサイト独立対応 · 漫画リーダー · 内蔵 Mihomo / Sing-box プロキシ · Anime4K 画質向上 · 直リンク MP4 & HLS スニッフィング

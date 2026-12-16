@@ -2,6 +2,8 @@
 
 <img src="docs/assets/header.svg" alt="HaniFlow" width="100%">
 
+<h1>HaniFlow</h1>
+
 **HaniFlow is an unofficial third-party multi-site client with a built-in node/subscription proxy and a multi-core player featuring real-time Anime4K picture enhancement.**
 
 Multi-Site Adapters · Manga Reader · Built-in Mihomo / Sing-box Proxy · Anime4K Picture Enhancement · Direct MP4 & Sniffed HLS

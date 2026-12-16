@@ -2,6 +2,8 @@
 
 <img src="docs/assets/header.svg" alt="HaniFlow" width="100%">
 
+<h1>HaniFlow</h1>
+
 **HaniFlow 是一個非官方第三方多站點客戶端，內建節點/訂閱代理與多核心播放器，支援 Anime4K 即時畫質增強。**
 
 多站點獨立適配 · 漫畫閱讀器 · 內建 Mihomo / Sing-box 代理核心 · Anime4K 畫質增強 · 直連 MP4 與嗅探 HLS
