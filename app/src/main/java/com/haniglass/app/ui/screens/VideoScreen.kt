@@ -32,7 +32,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +54,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -505,7 +505,6 @@ fun VideoScreen(
     // 抽屉退场动画期间保留上一抽屉内容，避免空壳
     var lastDrawer by remember(launchTarget) { mutableStateOf(PlayerDrawer.NONE) }
     val detailsListState = remember(launchTarget) { LazyListState() }
-    val hudTopBarScrollState = remember(launchTarget) { ScrollState(0) }
 
     fun bumpControlsInteraction() {
         controlsInteractionSeq++
@@ -1465,7 +1464,6 @@ fun VideoScreen(
                             dragMode != DragMode.NONE || isPinching,
                         hideTopBar = isLongPressBoosting || hasPriorityError,
                         canSwitchQuality = !isLocalPlayback && activeStreams.size > 1,
-                        topBarScrollState = hudTopBarScrollState,
                         onInteraction = { bumpControlsInteraction() },
                         onScrubbingChanged = { scrubbing ->
                             isScrubbing = scrubbing
@@ -4048,7 +4046,7 @@ fun VideoScreen(
 /**
  * 极简超通透播放器 HUD：
  * 全部控件采用轻盈通透的无雾化暗透玻璃，严格按响应优先级显隐（杜绝与缓冲圈/手势胶囊/错误卡重叠），
- * 右上角自动按站点+内核能力显隐 Anime4K 按钮并在其右侧提供画面布局切换，进度条上方支持「还原默认尺寸」与全屏横竖屏切换。
+ * 顶栏仅保留返回/标题/网速/Anime4K/帧率（窄宽时先隐藏网速，杜绝半截裁切）；底栏按正常播放器布局排布：时间+进度条后依次为倍速、画质、画面裁切、全屏。
  */
 @Composable
 private fun PlayerLiquidGlassHud(
@@ -4069,7 +4067,6 @@ private fun PlayerLiquidGlassHud(
     suppressCenterControls: Boolean,
     hideTopBar: Boolean,
     canSwitchQuality: Boolean,
-    topBarScrollState: ScrollState,
     onInteraction: () -> Unit,
     onScrubbingChanged: (Boolean) -> Unit,
     isZoomedOrPanned: Boolean,
@@ -4110,13 +4107,17 @@ private fun PlayerLiquidGlassHud(
             1.0f to Color(0x3D000000),
         )
     }
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(hudScrimBrush)
             .then(cutoutSafeModifier)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
+        // 响应式阈值：窄宽（竖屏小窗）优先保标题与底栏按钮完整，信息型网速胶囊先让位
+        val hudWidth = maxWidth
+        val showNetSpeed = hudWidth >= 600.dp
+        val compactBottomBar = hudWidth < 560.dp
         if (isLocked) {
             PlayerGlassCircleButton(
                 icon = GlassIcons.Lock,
@@ -4170,15 +4171,11 @@ private fun PlayerLiquidGlassHud(
             Spacer(Modifier.width(6.dp))
 
             Row(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .widthIn(max = 340.dp)
-                    .horizontalScroll(topBarScrollState),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Anime4K 按钮左侧：当前网络实时上行·下行速度（纯展示，不可点，plain 样式）
-                PlayerGlassPill(onClick = null, plain = true) {
+                // 网速为纯信息展示：宽度不足时优先隐藏，绝不出现半截裁切的胶囊
+                if (showNetSpeed) PlayerGlassPill(onClick = null, plain = true) {
                     Text(
                         text = netSpeedText,
                         style = MaterialTheme.typography.labelSmall,
@@ -4230,47 +4227,6 @@ private fun PlayerLiquidGlassHud(
                     }
                 }
 
-                // 仅全屏模式显示画面布局（适应 / 裁切 / 填充 / 16:9 / 4:3），非全屏自动隐藏保持顶栏简洁
-                if (isFullscreen) {
-                    PlayerGlassPill(onClick = onOpenLayout) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = GlassIcons.AspectRatio,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Spacer(Modifier.width(3.dp))
-                            Text(
-                                text = activeLayoutLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
-
-                // 无可切换画质（本地/单流）时置灰不可点，不打开空抽屉
-                PlayerGlassPill(onClick = if (canSwitchQuality) onOpenQuality else null) {
-                    Text(
-                        text = activeQuality,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (canSwitchQuality) Color.White else Color.White.copy(alpha = 0.45f),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-
-                PlayerGlassPill(onClick = onOpenSpeed) {
-                    Text(
-                        text = "${playerState.speed}x",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                    )
-                }
             }
         }
         }
@@ -4359,7 +4315,10 @@ private fun PlayerLiquidGlassHud(
 
         // 右侧控制栏（已移至右侧并适配挖孔屏安全距边 displayCutoutPadding，彻底避免摄像头遮挡）
         Column(
-            modifier = Modifier.align(Alignment.CenterEnd),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                // 上移避开底栏（含底栏右侧按钮组），矮屏横屏/竖屏小窗均不重叠
+                .padding(bottom = if (isFullscreen) 64.dp else 52.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PlayerGlassCircleButton(
@@ -4446,6 +4405,7 @@ private fun PlayerLiquidGlassHud(
                         text = formatTimeMs(if (isDragging) (dragFraction * duration).toLong() else playerState.positionMs),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
+                        maxLines = 1,
                     )
                     LiquidPlayerProgressBar(
                         progress = currentFraction,
@@ -4474,15 +4434,74 @@ private fun PlayerLiquidGlassHud(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 10.dp)
+                            .padding(horizontal = if (compactBottomBar) 6.dp else 10.dp)
                             .height(48.dp),
                     )
-                    Text(
-                        text = formatTimeMs(playerState.durationMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.85f),
-                    )
-                    Spacer(Modifier.width(8.dp))
+                    // 窄宽时隐藏总时长（拖动气泡仍显示），给进度条留足拖动宽度
+                    if (!compactBottomBar) {
+                        Text(
+                            text = formatTimeMs(playerState.durationMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.width(if (compactBottomBar) 4.dp else 8.dp))
+                    // 底栏右侧按钮组（正常播放器布局）：倍速 → 画质 → 画面裁切 → 全屏
+                    PlayerGlassPill(onClick = onOpenSpeed) {
+                        Text(
+                            text = "${playerState.speed}x",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.padding(
+                                horizontal = if (compactBottomBar) 7.dp else 9.dp,
+                                vertical = 6.dp,
+                            ),
+                        )
+                    }
+                    Spacer(Modifier.width(5.dp))
+                    // 无可切换画质（本地/单流）时置灰不可点，不打开空抽屉
+                    PlayerGlassPill(onClick = if (canSwitchQuality) onOpenQuality else null) {
+                        Text(
+                            text = activeQuality,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (canSwitchQuality) Color.White else Color.White.copy(alpha = 0.45f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(
+                                horizontal = if (compactBottomBar) 7.dp else 10.dp,
+                                vertical = 6.dp,
+                            ),
+                        )
+                    }
+                    // 画面裁切仅全屏显示（适应 / 裁切 / 填充 / 16:9 / 4:3），紧贴全屏键左侧
+                    if (isFullscreen) {
+                        Spacer(Modifier.width(5.dp))
+                        PlayerGlassPill(onClick = onOpenLayout) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = if (compactBottomBar) 7.dp else 9.dp,
+                                    vertical = 6.dp,
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = GlassIcons.AspectRatio,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = activeLayoutLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(if (compactBottomBar) 4.dp else 8.dp))
                     PlayerGlassCircleButton(
                         icon = if (isFullscreen) GlassIcons.FullscreenExit else GlassIcons.Fullscreen,
                         contentDescription = "Fullscreen",
