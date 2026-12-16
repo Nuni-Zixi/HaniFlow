@@ -6,6 +6,8 @@ import android.os.Looper
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -50,6 +52,7 @@ class ExoPlayerEngine(
     private var exoPlayer: ExoPlayer? = null
     private var currentSurface: Surface? = null
     private var released = false
+    private var ended = false
 
     // 专用于连接本地 127.0.0.1 LocalMediaProxy 的零代理纯净客户端，
     // 防止用户开启外部代理或自定义 DNS 时把环回流误转到远端代理导致无限卡在准备中
@@ -89,18 +92,22 @@ class ExoPlayerEngine(
                     _state.value = _state.value.copy(isBuffering = true)
                 }
                 Player.STATE_READY -> {
+                    ended = false
                     _state.value = _state.value.copy(
                         isPreparing = false,
                         isBuffering = false,
                         durationMs = p.duration.takeIf { it > 0L } ?: _state.value.durationMs,
                         isPlaying = p.isPlaying,
                         error = null,
+                        isEnded = false,
                     )
                 }
                 Player.STATE_ENDED -> {
+                    ended = true
                     _state.value = _state.value.copy(
                         isPlaying = false,
                         isBuffering = false,
+                        isEnded = true,
                     )
                 }
                 Player.STATE_IDLE -> Unit
@@ -121,10 +128,12 @@ class ExoPlayerEngine(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            ended = false
             _state.value = _state.value.copy(
                 isPreparing = false,
                 isBuffering = false,
                 isPlaying = false,
+                isEnded = false,
                 error = "Media3: ${error.errorCodeName} (${error.cause?.message ?: error.message ?: "stream failed"})",
             )
         }
@@ -158,6 +167,14 @@ class ExoPlayerEngine(
         return ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                // 交给 ExoPlayer 处理音频焦点（来电/其他 App 抢占时自动暂停或压低）
+                true,
+            )
             .build()
             .also { p ->
                 p.addListener(listener)
@@ -170,10 +187,20 @@ class ExoPlayerEngine(
     override fun prepare(url: String, headers: Map<String, String>, startPositionMs: Long) {
         mainHandler.post {
             if (released) return@post
+            ended = false
             _state.value = _state.value.copy(
                 isPreparing = true,
                 isBuffering = true,
+                isPlaying = false,
+                positionMs = startPositionMs.coerceAtLeast(0L),
+                durationMs = 0L,
+                videoWidth = 0,
+                videoHeight = 0,
+                bufferedPercent = 0,
+                fps = 0.0,
+                speed = prefs.playerSettings.value.defaultSpeed.coerceIn(0.5f, 4.0f),
                 error = null,
+                isEnded = false,
                 activeHwdec = "Media3 HW",
                 activeShaderCount = 0,
             )
@@ -206,6 +233,11 @@ class ExoPlayerEngine(
     }
 
     override fun togglePlayPause(): Boolean {
+        if (ended) {
+            seekTo(0L)
+            setPaused(false)
+            return true
+        }
         val nextPlaying = !_state.value.isPlaying
         _state.value = _state.value.copy(isPlaying = nextPlaying)
         mainHandler.post {
@@ -216,7 +248,7 @@ class ExoPlayerEngine(
     }
 
     override fun setPaused(paused: Boolean) {
-        _state.value = _state.value.copy(isPlaying = !paused)
+        _state.value = _state.value.copy(isPlaying = !paused && !ended)
         mainHandler.post {
             val p = exoPlayer ?: return@post
             if (paused) p.pause() else p.play()
@@ -224,15 +256,23 @@ class ExoPlayerEngine(
     }
 
     override fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
-        _state.value = _state.value.copy(positionMs = clamped)
+        val durationMs = _state.value.durationMs
+        val clamped = if (durationMs > 0L) {
+            positionMs.coerceIn(0L, durationMs)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
+        ended = false
+        _state.value = _state.value.copy(positionMs = clamped, isEnded = false)
         mainHandler.post {
             exoPlayer?.seekTo(clamped)
         }
     }
 
     override fun seekRelative(deltaMs: Long) {
-        seekTo((_state.value.positionMs + deltaMs).coerceIn(0L, _state.value.durationMs.coerceAtLeast(1L)))
+        val durationMs = _state.value.durationMs
+        val target = _state.value.positionMs + deltaMs
+        seekTo(if (durationMs > 0L) target.coerceIn(0L, durationMs) else target.coerceAtLeast(0L))
     }
 
     override fun setSpeed(speed: Float) {

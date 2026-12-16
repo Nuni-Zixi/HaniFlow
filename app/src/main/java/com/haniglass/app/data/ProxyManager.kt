@@ -677,7 +677,12 @@ class ProxyManager(
      * - HTTP / SOCKS5：通过临时 OkHttpClient 直接连向目标代理测速；
      * - Mihomo / Sing-box：启动独立临时一次性测速进程在随机空闲端口测完即销毁，绝不自动启用全局代理！
      */
-    suspend fun testCurrentProxy(targetSettings: ProxySettings? = null): ProxyTestResult = withContext(Dispatchers.IO) {
+    suspend fun testCurrentProxy(
+        targetSettings: ProxySettings? = null,
+        // 草稿配置（临时代理弹窗）测试默认不写全局结果，避免污染线路延迟标签；
+        // 全局代理页测试的是当前生效配置草稿，由调用方显式要求发布
+        publishResult: Boolean = targetSettings == null,
+    ): ProxyTestResult = withContext(Dispatchers.IO) {
         _isTesting.value = true
         val ps = targetSettings ?: prefs.proxySettings.value
         val nodeName = when (ps.modeEnum) {
@@ -890,7 +895,9 @@ class ProxyManager(
         runCatching { tempProbeProcess?.destroy() }
         runCatching { tempProbeProcess?.destroyForcibly() }
 
-        _lastTestResult.value = res
+        if (publishResult) {
+            _lastTestResult.value = res
+        }
         _isTesting.value = false
         res
     }

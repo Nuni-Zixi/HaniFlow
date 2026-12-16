@@ -3,6 +3,8 @@ package com.haniglass.app.ui.glass
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +55,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -66,6 +71,7 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import kotlinx.coroutines.delay
 
 /**
  * 纯净无着色真实光学液态玻璃容器（Kyant0/AndroidLiquidGlass）：
@@ -287,30 +293,36 @@ fun LiquidGlassIconButton(
     )
     val washTint = if (forceDarkSurface) Color(0x520D1016) else null
 
-    LiquidGlassSurface(
+    // 视觉尺寸不变，命中区至少 48dp（透明外圈）
+    Box(
         modifier = modifier
-            .size(size)
+            .size(maxOf(size, 48.dp))
             .jellyClickable(isGlassExpand = true, clipShape = CircleShape, onClick = onClick),
-        shape = CircleShape,
-        backdrop = backdrop,
-        elevated = true,
-        tint = washTint,
-        refractionHeight = 12.dp,
-        refractionAmount = 20.dp,
-        blurRadius = 6.dp,
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = iconTint,
-            modifier = Modifier
-                .size(iconSize)
-                .graphicsLayer {
-                    scaleX = pulseScale
-                    scaleY = pulseScale
-                },
-        )
+        LiquidGlassSurface(
+            modifier = Modifier.size(size),
+            shape = CircleShape,
+            backdrop = backdrop,
+            elevated = true,
+            tint = washTint,
+            refractionHeight = 12.dp,
+            refractionAmount = 20.dp,
+            blurRadius = 6.dp,
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                    },
+            )
+        }
     }
 }
 
@@ -451,13 +463,45 @@ fun LiquidGlassDialog(
         )
     }
 
+    // 入场果冻动画（fade + scale，与抽屉同一弹簧规格）；点外部/返回时先退场再真正关闭，
+    // 调用方若拒绝关闭（如应用中禁止 dismiss）则自动恢复显示
+    var entered by remember { mutableStateOf(false) }
+    var exiting by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    LaunchedEffect(exiting) {
+        if (exiting) {
+            delay(170L)
+            onDismissRequest()
+            delay(60L)
+            exiting = false
+        }
+    }
+    val dialogScale by animateFloatAsState(
+        targetValue = if (entered && !exiting) 1f else 0.92f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "dialog_scale",
+    )
+    val dialogAlpha by animateFloatAsState(
+        targetValue = if (entered && !exiting) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+        label = "dialog_alpha",
+    )
+    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
+
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (!exiting) exiting = true },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
             modifier = Modifier
+                .widthIn(max = 480.dp)
                 .fillMaxWidth(0.90f)
+                .heightIn(max = maxDialogHeight)
+                .graphicsLayer {
+                    scaleX = dialogScale
+                    scaleY = dialogScale
+                    alpha = dialogAlpha
+                }
                 .shadow(
                     elevation = 24.dp,
                     shape = dialogShape,
@@ -470,11 +514,20 @@ fun LiquidGlassDialog(
                 .padding(horizontal = 22.dp, vertical = 22.dp),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+                    ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 title()
-                Box(modifier = Modifier.fillMaxWidth()) {
+                // 内容区可收缩（内部列表自行滚动），标题与按钮始终可见
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                ) {
                     text()
                 }
                 FlowRow(
@@ -753,7 +806,10 @@ fun LiquidGlassSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+        ) {
             Box(
                 modifier = Modifier
                     .size(width = 4.dp, height = 18.dp)
@@ -766,6 +822,9 @@ fun LiquidGlassSectionHeader(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = cs.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         }
         if (actionText != null && onActionClick != null) {

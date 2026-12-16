@@ -102,6 +102,12 @@ class VideoDownloader(
         coverUrl: String,
         stream: VideoStream,
     ): DownloadRecord {
+        // 同视频同画质已在下载/已完成时直接返回已有记录，避免重复任务与同名文件互踩
+        _downloads.value.firstOrNull {
+            it.videoCode == videoCode &&
+                (it.quality == stream.quality || it.quality == "${stream.quality} · HLS") &&
+                (it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.COMPLETED)
+        }?.let { return it }
         val isHls = isHlsStream(stream.url)
         val id = "${videoCode}_${stream.quality}_${System.currentTimeMillis()}"
         val safeTitle = sanitizeFileName(title, "hanime_$videoCode")

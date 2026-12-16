@@ -68,10 +68,16 @@ object MultiSiteParser {
                 foundUrls.add(u)
             }
         }
+        val hlsCount = foundUrls.count { it.contains(".m3u8", ignoreCase = true) }
         val streams = foundUrls.mapIndexed { idx, url ->
             val isHls = url.contains(".m3u8", ignoreCase = true)
             VideoStream(
-                quality = if (isHls) "HD (HLS)" else "MP4 #${idx + 1}",
+                // 同名流加序号后缀，避免画质列表重名混淆
+                quality = when {
+                    isHls && hlsCount > 1 -> "HD (HLS) #${idx + 1}"
+                    isHls -> "HD (HLS)"
+                    else -> "MP4 #${idx + 1}"
+                },
                 height = if (isHls) 1080 else 720,
                 url = url,
             )
@@ -350,8 +356,9 @@ object MultiSiteParser {
                 mp4Urls.add(u)
             }
         }
-        mp4Urls.forEach { url ->
-            streams.add(VideoStream(quality = "MP4", height = 480, url = url))
+        mp4Urls.forEachIndexed { idx, url ->
+            val label = if (mp4Urls.size > 1) "MP4 #${idx + 1}" else "MP4"
+            streams.add(VideoStream(quality = label, height = 480, url = url))
         }
 
         val tags = doc.select("a[href*=/tags/video/]").mapNotNull {

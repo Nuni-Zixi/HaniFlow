@@ -213,7 +213,7 @@ fun ProxySettingsScreen(
         if (isTesting) return
         val draft = buildDraftSettings(enabledOverride = false)
         scope.launch {
-            val res = proxyManager.testCurrentProxy(targetSettings = draft)
+            val res = proxyManager.testCurrentProxy(targetSettings = draft, publishResult = true)
             Toast.makeText(
                 context,
                 if (res.success) {

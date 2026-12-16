@@ -36,6 +36,8 @@ class SystemMediaPlayerEngine(
     private var prepared = false
     private var released = false
     private var pendingSeekMs = 0L
+    private var pendingPaused = false
+    private var ended = false
 
     private val progressPoller = object : Runnable {
         override fun run() {
@@ -59,12 +61,22 @@ class SystemMediaPlayerEngine(
             if (released) return@post
             destroyPlayerLocked()
             prepared = false
-            pendingSeekMs = startPositionMs
+            ended = false
+            pendingPaused = false
+            pendingSeekMs = startPositionMs.coerceAtLeast(0L)
             _state.value = _state.value.copy(
                 isPreparing = true,
                 isBuffering = true,
                 isPlaying = false,
+                positionMs = startPositionMs.coerceAtLeast(0L),
+                durationMs = 0L,
+                videoWidth = 0,
+                videoHeight = 0,
+                bufferedPercent = 0,
+                fps = 0.0,
+                speed = prefs.playerSettings.value.defaultSpeed.coerceIn(0.5f, 4.0f),
                 error = null,
+                isEnded = false,
                 activeHwdec = "System MediaPlayer",
                 activeShaderCount = 0,
             )
@@ -80,21 +92,30 @@ class SystemMediaPlayerEngine(
                 mp.setOnPreparedListener { readyPlayer ->
                     if (released) return@setOnPreparedListener
                     prepared = true
-                    if (pendingSeekMs > 1500L) {
+                    ended = false
+                    if (pendingSeekMs > 0L) {
                         runCatching { readyPlayer.seekTo(pendingSeekMs.toInt()) }
                     }
                     runCatching {
                         readyPlayer.playbackParams = PlaybackParams().setSpeed(_state.value.speed)
                     }
-                    readyPlayer.start()
+                    // 准备期间用户已暂停（如切后台）则不自动开播
+                    // （setPlaybackParams 在部分机型会顺带开播，故暂停态再补一次 pause）
+                    if (!pendingPaused) {
+                        readyPlayer.start()
+                    } else {
+                        runCatching { readyPlayer.pause() }
+                    }
                     _state.value = _state.value.copy(
                         isPreparing = false,
                         isBuffering = false,
-                        isPlaying = true,
+                        isPlaying = !pendingPaused,
+                        positionMs = pendingSeekMs,
                         durationMs = readyPlayer.duration.toLong().coerceAtLeast(0L),
                         videoWidth = readyPlayer.videoWidth,
                         videoHeight = readyPlayer.videoHeight,
                         error = null,
+                        isEnded = false,
                     )
                     mainHandler.removeCallbacks(progressPoller)
                     mainHandler.postDelayed(progressPoller, 250L)
@@ -121,14 +142,26 @@ class SystemMediaPlayerEngine(
                     }
                 }
                 mp.setOnCompletionListener {
-                    _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+                    ended = true
+                    _state.value = _state.value.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        isEnded = true,
+                        positionMs = if (_state.value.durationMs > 0L) {
+                            _state.value.durationMs
+                        } else {
+                            _state.value.positionMs
+                        },
+                    )
                 }
                 mp.setOnErrorListener { _, what, extra ->
                     prepared = false
+                    ended = false
                     _state.value = _state.value.copy(
                         isPreparing = false,
                         isBuffering = false,
                         isPlaying = false,
+                        isEnded = false,
                         error = "System MediaPlayer error ($what/$extra). Try switching player core.",
                     )
                     true
@@ -171,7 +204,19 @@ class SystemMediaPlayerEngine(
     }
 
     override fun togglePlayPause(): Boolean {
+        if (ended) {
+            seekTo(0L)
+            setPaused(false)
+            return true
+        }
+        if (!prepared) {
+            // 准备完成前先记下意图，onPrepared 时兑现
+            pendingPaused = !pendingPaused
+            _state.value = _state.value.copy(isPlaying = !pendingPaused)
+            return !pendingPaused
+        }
         val nextPlaying = !_state.value.isPlaying
+        pendingPaused = !nextPlaying
         _state.value = _state.value.copy(isPlaying = nextPlaying)
         mainHandler.post {
             val p = player ?: return@post
@@ -182,7 +227,8 @@ class SystemMediaPlayerEngine(
     }
 
     override fun setPaused(paused: Boolean) {
-        _state.value = _state.value.copy(isPlaying = !paused)
+        pendingPaused = paused
+        _state.value = _state.value.copy(isPlaying = !paused && !ended)
         mainHandler.post {
             val p = player ?: return@post
             if (!prepared) return@post
@@ -191,17 +237,29 @@ class SystemMediaPlayerEngine(
     }
 
     override fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
-        _state.value = _state.value.copy(positionMs = clamped)
+        val durationMs = _state.value.durationMs
+        val clamped = if (durationMs > 0L) {
+            positionMs.coerceIn(0L, durationMs)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
+        ended = false
+        _state.value = _state.value.copy(positionMs = clamped, isEnded = false)
         mainHandler.post {
+            if (!prepared) {
+                // 准备完成前 seek 先记下，onPrepared 时兑现
+                pendingSeekMs = clamped
+                return@post
+            }
             val p = player ?: return@post
-            if (!prepared) return@post
             runCatching { p.seekTo(clamped, MediaPlayer.SEEK_CLOSEST) }
         }
     }
 
     override fun seekRelative(deltaMs: Long) {
-        seekTo((_state.value.positionMs + deltaMs).coerceIn(0L, _state.value.durationMs.coerceAtLeast(1L)))
+        val durationMs = _state.value.durationMs
+        val target = _state.value.positionMs + deltaMs
+        seekTo(if (durationMs > 0L) target.coerceIn(0L, durationMs) else target.coerceAtLeast(0L))
     }
 
     override fun setSpeed(speed: Float) {

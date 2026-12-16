@@ -113,6 +113,9 @@
     <string name="video_comments_empty">暫無評論</string>
     <string name="video_comments_loading">載入評論中…</string>
     <string name="video_comments_load_more">載入更多評論</string>
+    <string name="video_comments_failed">評論載入失敗，點按重試</string>
+    <string name="player_local_file">本機檔案</string>
+    <string name="player_local_info_fmt">%1$s · %2$s</string>
     <string name="video_replies_fmt">%1$d 則回覆</string>
 
     <!-- Anime4K Presets -->

@@ -113,6 +113,9 @@
     <string name="video_comments_empty">コメントはまだありません</string>
     <string name="video_comments_loading">コメントを読み込み中…</string>
     <string name="video_comments_load_more">さらにコメントを読み込む</string>
+    <string name="video_comments_failed">コメントの読み込みに失敗しました。タップして再試行</string>
+    <string name="player_local_file">ローカルファイル</string>
+    <string name="player_local_info_fmt">%1$s · %2$s</string>
     <string name="video_replies_fmt">%1$d 件の返信</string>
 
     <!-- Anime4K Presets -->

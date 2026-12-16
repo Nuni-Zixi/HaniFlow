@@ -113,6 +113,9 @@
     <string name="video_comments_empty">No comments yet</string>
     <string name="video_comments_loading">Loading comments…</string>
     <string name="video_comments_load_more">Load more comments</string>
+    <string name="video_comments_failed">Failed to load comments. Tap to retry</string>
+    <string name="player_local_file">Local file</string>
+    <string name="player_local_info_fmt">%1$s · %2$s</string>
     <string name="video_replies_fmt">%1$d replies</string>
 
     <!-- Anime4K Presets -->

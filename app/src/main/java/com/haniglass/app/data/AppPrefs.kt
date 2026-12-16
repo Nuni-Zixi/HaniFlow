@@ -116,6 +116,7 @@ data class PlayerSettings(
     val cacheSecs: Int = 30,
     val defaultQuality: String = "1080P",
     val longPressSpeed: Float = 2.0f,
+    val defaultSpeed: Float = 1.0f,
 ) {
     val coreEnum: PlayerCore get() = PlayerCore.fromId(playerCore)
     val frameSyncEnum: FrameSyncMode get() = FrameSyncMode.fromId(frameSyncMode)
@@ -448,6 +449,7 @@ class AppPrefs(context: Context) {
         cacheSecs = sp.getInt("mpv_cache_secs", 30),
         defaultQuality = sp.getString("default_quality", "1080P") ?: "1080P",
         longPressSpeed = sp.getFloat("long_press_speed", 2.0f),
+        defaultSpeed = sp.getFloat("default_speed", 1.0f),
     )
 
     fun updatePlayerSettings(transform: (PlayerSettings) -> PlayerSettings) {
@@ -465,6 +467,7 @@ class AppPrefs(context: Context) {
             .putInt("mpv_cache_secs", next.cacheSecs)
             .putString("default_quality", next.defaultQuality)
             .putFloat("long_press_speed", next.longPressSpeed)
+            .putFloat("default_speed", next.defaultSpeed)
             .apply()
     }
 
@@ -853,6 +856,14 @@ class AppPrefs(context: Context) {
     ) {
         val site = _activeSite.value
         val current = _history.value.toMutableList()
+        val previous = current.firstOrNull { it.videoCode == videoCode }
+        // 刚打开就退出（<2s）不要覆盖已有续播点；接近片尾则下次从头播
+        val effectivePositionMs = when {
+            durationMs > 0L && positionMs > durationMs - 10_000L -> 0L
+            positionMs < 2_000L -> previous?.positionMs ?: 0L
+            else -> positionMs
+        }
+        val effectiveDurationMs = if (durationMs > 0L) durationMs else previous?.durationMs ?: 0L
         current.removeAll { it.videoCode == videoCode }
         current.add(
             0,
@@ -861,8 +872,8 @@ class AppPrefs(context: Context) {
                 title = title,
                 coverUrl = coverUrl,
                 artist = artist,
-                positionMs = positionMs,
-                durationMs = durationMs,
+                positionMs = effectivePositionMs,
+                durationMs = effectiveDurationMs,
                 watchedAt = System.currentTimeMillis(),
             ),
         )

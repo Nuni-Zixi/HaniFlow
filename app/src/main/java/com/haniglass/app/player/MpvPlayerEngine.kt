@@ -39,6 +39,7 @@ data class PlayerState(
     val activeHwdec: String = "",
     val activeShaderCount: Int = 0,
     val error: String? = null,
+    val isEnded: Boolean = false,
 )
 
 /**
@@ -115,6 +116,29 @@ class MpvPlayerEngine(
     private var pendingLoad = false
 
     @Volatile
+    private var released = false
+
+    @Volatile
+    private var ended = false
+
+    // prepare 后旧文件 END_FILE 先到、START_FILE 后到，期间的 END_FILE 不是加载失败
+    @Volatile
+    private var awaitingStartFile = false
+
+    @Volatile
+    private var currentSpeed = 1.0f
+
+    // time-pos UI 节流：内部精度保留在 mpvTimePosSec，状态最多约 5 次/秒
+    @Volatile
+    private var lastTimePosUiMs = 0L
+
+    @Volatile
+    private var lastTimePosUiSec = -1.0
+
+    @Volatile
+    private var lastFpsUi = 0.0
+
+    @Volatile
     private var openPfd: ParcelFileDescriptor? = null
 
     private val observer = object : MPVLib.EventObserver {
@@ -136,6 +160,27 @@ class MpvPlayerEngine(
                 "paused-for-cache" -> {
                     updateState { it.copy(isBuffering = value) }
                 }
+                "eof-reached" -> {
+                    // keep-open 时播完停在片尾，以此标记 ended（与 END_FILE 互为兜底，先到者生效）
+                    if (value && fileActive && !pendingLoad) {
+                        fileActive = false
+                        ended = true
+                        val endedEarly = mpvDurationSec > 0.0 &&
+                            mpvTimePosSec < mpvDurationSec - 2.0
+                        updateState {
+                            it.copy(
+                                isPlaying = false,
+                                isBuffering = false,
+                                isEnded = true,
+                                error = if (endedEarly) {
+                                    "Stream ended unexpectedly. Try switching quality, mirror, or player core."
+                                } else {
+                                    it.error
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -151,7 +196,13 @@ class MpvPlayerEngine(
             when (property) {
                 "time-pos" -> {
                     mpvTimePosSec = value
-                    updateState { it.copy(positionMs = (value * 1000.0).toLong().coerceAtLeast(0L)) }
+                    val nowMs = System.currentTimeMillis()
+                    val secondChanged = value.toLong() != lastTimePosUiSec.toLong()
+                    if (secondChanged || nowMs - lastTimePosUiMs >= 200L) {
+                        lastTimePosUiMs = nowMs
+                        lastTimePosUiSec = value
+                        updateState { it.copy(positionMs = (value * 1000.0).toLong().coerceAtLeast(0L)) }
+                    }
                 }
                 "duration" -> {
                     mpvDurationSec = value
@@ -166,7 +217,10 @@ class MpvPlayerEngine(
                     }
                 }
                 "estimated-vf-fps" -> {
-                    updateState { it.copy(fps = value) }
+                    if (kotlin.math.abs(value - lastFpsUi) >= 1.0) {
+                        lastFpsUi = value
+                        updateState { it.copy(fps = value) }
+                    }
                 }
             }
         }
@@ -176,16 +230,19 @@ class MpvPlayerEngine(
                 if (myGeneration != generationCounter.get()) return@post
                 when (eventId) {
                     MPVLib.mpvEventId.MPV_EVENT_START_FILE -> {
+                        awaitingStartFile = false
                         pendingLoad = true
+                        ended = false
                         fileActive = false
                         mpvTimePosSec = 0.0
                         mpvDurationSec = 0.0
                         updateState {
-                            it.copy(isPreparing = true, isBuffering = true, error = null)
+                            it.copy(isPreparing = true, isBuffering = true, error = null, isEnded = false)
                         }
                     }
                     MPVLib.mpvEventId.MPV_EVENT_FILE_LOADED -> {
                         pendingLoad = false
+                        ended = false
                         fileActive = true
                         updateState {
                             it.copy(
@@ -193,6 +250,7 @@ class MpvPlayerEngine(
                                 isBuffering = false,
                                 isPlaying = !corePaused,
                                 error = null,
+                                isEnded = false,
                             )
                         }
                         injectCurrentAnime4KShaders()
@@ -209,19 +267,39 @@ class MpvPlayerEngine(
                         }
                     }
                     MPVLib.mpvEventId.MPV_EVENT_END_FILE -> {
-                        if (pendingLoad) {
+                        if (awaitingStartFile) {
+                            // 切换流时旧文件的结束事件，忽略，等新文件 START_FILE
+                            Unit
+                        } else if (pendingLoad) {
                             pendingLoad = false
+                            ended = false
                             updateState {
                                 it.copy(
                                     isPreparing = false,
                                     isBuffering = false,
                                     isPlaying = false,
+                                    isEnded = false,
                                     error = "Stream failed. Try switching quality, mirror, or player core.",
                                 )
                             }
                         } else if (fileActive) {
                             fileActive = false
-                            updateState { it.copy(isPlaying = false, isBuffering = false) }
+                            ended = true
+                            // 中途断流（远未播完就结束）走现有错误卡，而不是假装正常播完
+                            val endedEarly = mpvDurationSec > 0.0 &&
+                                mpvTimePosSec < mpvDurationSec - 2.0
+                            updateState {
+                                it.copy(
+                                    isPlaying = false,
+                                    isBuffering = false,
+                                    isEnded = true,
+                                    error = if (endedEarly) {
+                                        "Stream ended unexpectedly. Try switching quality, mirror, or player core."
+                                    } else {
+                                        it.error
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -230,13 +308,32 @@ class MpvPlayerEngine(
     }
 
     override fun prepare(url: String, headers: Map<String, String>, startPositionMs: Long) {
+        if (released) return
         val gen = generationCounter.incrementAndGet()
         myGeneration = gen
         pendingStartPosMs = startPositionMs
         lastSurfaceSize = null
+        ended = false
+        corePaused = false
+        awaitingStartFile = true
+        currentSpeed = prefs.playerSettings.value.defaultSpeed.coerceIn(0.5f, 4.0f)
+        lastTimePosUiSec = -1.0
 
         updateState {
-            it.copy(isPreparing = true, isBuffering = true, error = null)
+            it.copy(
+                isPreparing = true,
+                isBuffering = true,
+                isPlaying = false,
+                positionMs = startPositionMs.coerceAtLeast(0L),
+                durationMs = 0L,
+                videoWidth = 0,
+                videoHeight = 0,
+                bufferedPercent = 0,
+                fps = 0.0,
+                speed = currentSpeed,
+                error = null,
+                isEnded = false,
+            )
         }
 
         controlExecutor.execute {
@@ -344,6 +441,8 @@ class MpvPlayerEngine(
         safeOption("hwdec", effectiveHwdec)
         safePropString("hwdec", effectiveHwdec)
         safeOption("force-window", "yes")
+        // 播完停留在片尾而非卸载文件，点播放可 seek 回开头重播
+        safeOption("keep-open", "yes")
         safeOption("ytdl", "no")
         safeOption("hls-bitrate", "max")
         safeOption("cache", "yes")
@@ -441,6 +540,7 @@ class MpvPlayerEngine(
         MPVLib.observeProperty("duration", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty("pause", MPVLib.mpvFormat.MPV_FORMAT_FLAG)
         MPVLib.observeProperty("paused-for-cache", MPVLib.mpvFormat.MPV_FORMAT_FLAG)
+        MPVLib.observeProperty("eof-reached", MPVLib.mpvFormat.MPV_FORMAT_FLAG)
         MPVLib.observeProperty("demuxer-cache-duration", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty("video-params/w", MPVLib.mpvFormat.MPV_FORMAT_INT64)
         MPVLib.observeProperty("video-params/h", MPVLib.mpvFormat.MPV_FORMAT_INT64)
@@ -458,7 +558,7 @@ class MpvPlayerEngine(
             } else {
                 safeOption("start", "none")
             }
-            MPVLib.setPropertyDouble("speed", _state.value.speed.toDouble())
+            MPVLib.setPropertyDouble("speed", currentSpeed.toDouble())
             safeCommand(arrayOf("loadfile", source, "replace"))
         }.onFailure { err ->
             Log.e(TAG, "issueLoadFile failed", err)
@@ -525,6 +625,12 @@ class MpvPlayerEngine(
     }
 
     override fun togglePlayPause(): Boolean {
+        if (ended) {
+            // 播完后点播放：回到开头重播
+            seekTo(0L)
+            setPaused(false)
+            return true
+        }
         val nextPause = !corePaused
         corePaused = nextPause
         updateState { it.copy(isPlaying = !nextPause) }
@@ -537,7 +643,7 @@ class MpvPlayerEngine(
 
     override fun setPaused(paused: Boolean) {
         corePaused = paused
-        updateState { it.copy(isPlaying = !paused) }
+        updateState { it.copy(isPlaying = !paused && !ended) }
         controlExecutor.execute {
             if (myGeneration != generationCounter.get()) return@execute
             runCatching { MPVLib.setPropertyBoolean("pause", paused) }
@@ -545,8 +651,17 @@ class MpvPlayerEngine(
     }
 
     override fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
-        updateState { it.copy(positionMs = clamped) }
+        val durationMs = _state.value.durationMs
+        val clamped = if (durationMs > 0L) {
+            positionMs.coerceIn(0L, durationMs)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
+        if (ended) fileActive = true
+        ended = false
+        mpvTimePosSec = clamped / 1000.0
+        lastTimePosUiSec = mpvTimePosSec
+        updateState { it.copy(positionMs = clamped, isEnded = false) }
         controlExecutor.execute {
             if (myGeneration != generationCounter.get()) return@execute
             safeCommand(arrayOf("seek", (clamped / 1000.0).toString(), "absolute", "exact"))
@@ -554,11 +669,14 @@ class MpvPlayerEngine(
     }
 
     override fun seekRelative(deltaMs: Long) {
-        seekTo((_state.value.positionMs + deltaMs).coerceIn(0L, _state.value.durationMs.coerceAtLeast(1L)))
+        val durationMs = _state.value.durationMs
+        val target = _state.value.positionMs + deltaMs
+        seekTo(if (durationMs > 0L) target.coerceIn(0L, durationMs) else target.coerceAtLeast(0L))
     }
 
     override fun setSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 4.0f)
+        currentSpeed = clamped
         updateState { it.copy(speed = clamped) }
         controlExecutor.execute {
             if (myGeneration != generationCounter.get()) return@execute
@@ -648,11 +766,14 @@ class MpvPlayerEngine(
     }
 
     override fun release() {
+        released = true
         val gen = myGeneration
         myGeneration = 0L
         pendingSource = null
         fileActive = false
         pendingLoad = false
+        ended = false
+        awaitingStartFile = false
         currentSurface = null
 
         controlExecutor.execute {
