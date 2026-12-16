@@ -31,6 +31,9 @@
     <string name="search_placeholder">搜尋番劇、作者、標籤…</string>
     <string name="search_empty">找不到符合的影片</string>
     <string name="search_load_more">載入更多（第 %1$d / %2$d 頁）</string>
+    <string name="search_no_more">已載入全部結果</string>
+    <string name="search_clear_filters">清除篩選</string>
+    <string name="search_suggestions_failed">聯想載入失敗，可直接點擊搜尋</string>
     <string name="genre_all">全部</string>
     <string name="genre_hentai">裏番</string>
     <string name="genre_short">泡麵番</string>

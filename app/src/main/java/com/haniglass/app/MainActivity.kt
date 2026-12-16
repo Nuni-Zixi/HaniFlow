@@ -288,6 +288,7 @@ class MainActivity : ComponentActivity() {
                 val settingsListState = rememberLazyListState()
 
                 var searchFilter by remember { mutableStateOf(SearchFilter()) }
+                var searchNonce by remember { mutableIntStateOf(0) }
                 var requestedLibraryTab by remember { mutableIntStateOf(LibraryTabs.FAVORITES) }
                 var libraryTabNonce by remember { mutableIntStateOf(0) }
 
@@ -581,6 +582,7 @@ class MainActivity : ComponentActivity() {
                                                 onOpenPreviews = { activePreviewsPage = true },
                                                 onOpenGenreSearch = { genre ->
                                                     searchFilter = SearchFilter(genre = genre)
+                                                    searchNonce++
                                                     navigateToTab(MainTab.SEARCH)
                                                 },
                                                 onOpenSearch = { navigateToTab(MainTab.SEARCH) },
@@ -592,6 +594,7 @@ class MainActivity : ComponentActivity() {
                                                 pageCache = app.pageCache,
                                                 sharedBackdrop = sharedContentBackdrop,
                                                 initialFilter = searchFilter,
+                                                searchNonce = searchNonce,
                                                 onOpenVideo = { code ->
                                                     videoBackStack.add(VideoLaunchTarget(videoCode = code))
                                                 },
@@ -827,6 +830,7 @@ class MainActivity : ComponentActivity() {
                                 onSearchTag = { tag ->
                                     videoBackStack.clear()
                                     searchFilter = SearchFilter(tag = tag)
+                                    searchNonce++
                                     navigateToTab(MainTab.SEARCH)
                                 },
                             )
@@ -866,6 +870,7 @@ class MainActivity : ComponentActivity() {
                                 onSearchTag = { tag ->
                                     videoBackStack.clear()
                                     searchFilter = SearchFilter(tag = tag)
+                                    searchNonce++
                                     navigateToTab(MainTab.SEARCH)
                                 },
                                 onOpenPluginSettings = {

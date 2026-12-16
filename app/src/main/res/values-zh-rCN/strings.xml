@@ -31,6 +31,9 @@
     <string name="search_placeholder">搜索番剧、作者、标签…</string>
     <string name="search_empty">未找到匹配视频</string>
     <string name="search_load_more">加载更多（第 %1$d / %2$d 页）</string>
+    <string name="search_no_more">已加载全部结果</string>
+    <string name="search_clear_filters">清除筛选</string>
+    <string name="search_suggestions_failed">联想加载失败，可直接点击搜索</string>
     <string name="genre_all">全部</string>
     <string name="genre_hentai">里番</string>
     <string name="genre_short">泡面番</string>

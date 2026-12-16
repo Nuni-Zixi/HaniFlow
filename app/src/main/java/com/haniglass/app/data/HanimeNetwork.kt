@@ -474,35 +474,48 @@ class HanimeNetwork(
         }
     }
 
+    /**
+     * 五站统一搜索。请求在提交时绑定站点（[site]），切站后旧请求不会拿旧筛选
+     * 去打新站点；结果统一去重，避免重复 videoCode 撞 LazyGrid key。
+     */
     suspend fun searchVideos(
         filter: SearchFilter,
         page: Int = 1,
+        site: SiteSource = activeSite(),
     ): Result<SearchResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val site = activeSite()
-            val baseUrl = currentBaseUrl()
+            val baseUrl = prefs.getSiteBaseUrl(site)
             val safePage = page.coerceAtLeast(1)
-            when (site) {
+            // 入参统一去空白：首尾空格进 URL 只会让各站搜出空结果或多一层编码
+            val query = filter.query.trim()
+            val genre = filter.genre.trim()
+            val tag = filter.tag.trim()
+            val result = when (site) {
                 SiteSource.HANIME1, SiteSource.JAVCHU -> {
+                    // OkHttp addQueryParameter 负责编码（空格/中文/&/+ 均安全）
                     val urlBuilder = "${baseUrl}search".toHttpUrl().newBuilder()
                         .addQueryParameter("page", safePage.toString())
-                    if (filter.query.isNotBlank()) urlBuilder.addQueryParameter("query", filter.query)
-                    if (filter.genre.isNotBlank()) urlBuilder.addQueryParameter("genre", filter.genre)
-                    if (filter.sort.isNotBlank()) urlBuilder.addQueryParameter("sort", filter.sort)
-                    if (filter.duration.isNotBlank()) urlBuilder.addQueryParameter("duration", filter.duration)
-                    if (filter.tag.isNotBlank()) urlBuilder.addQueryParameter("tags[]", filter.tag)
+                    if (query.isNotBlank()) urlBuilder.addQueryParameter("query", query)
+                    if (genre.isNotBlank()) urlBuilder.addQueryParameter("genre", genre)
+                    // 排序/时长词表为 Hanime1 专用，JavChu 是否接受未验证，不发送
+                    if (site == SiteSource.HANIME1) {
+                        if (filter.sort.isNotBlank()) urlBuilder.addQueryParameter("sort", filter.sort.trim())
+                        if (filter.duration.isNotBlank()) urlBuilder.addQueryParameter("duration", filter.duration.trim())
+                    }
+                    if (tag.isNotBlank()) urlBuilder.addQueryParameter("tags[]", tag)
                     val html = executeGet(urlBuilder.build().toString())
                     HanimeParser.parseSearchResult(html, baseUrl, safePage, ::rewriteMediaCdn)
                 }
                 SiteSource.PORNBEST -> {
                     val targetUrl = when {
-                        filter.query.isNotBlank() ->
-                            "${baseUrl}s/${android.net.Uri.encode(filter.query)}?page=$safePage"
+                        query.isNotBlank() ->
+                            "${baseUrl}s/${android.net.Uri.encode(query)}?page=$safePage"
                         // 无标签端点：标签点击落到站内关键词搜索，避免假装按标签筛选却回首页
-                        filter.tag.isNotBlank() ->
-                            "${baseUrl}s/${android.net.Uri.encode(filter.tag)}?page=$safePage"
-                        filter.genre.isNotBlank() ->
-                            "${baseUrl}c/${filter.genre}?page=$safePage"
+                        tag.isNotBlank() ->
+                            "${baseUrl}s/${android.net.Uri.encode(tag)}?page=$safePage"
+                        // 分类 id 为纯数字；非数字多半是切站残留的他站 genre，回首页而非拼错路径
+                        genre.isNotBlank() && genre.all { it.isDigit() } ->
+                            "${baseUrl}c/$genre?page=$safePage"
                         else ->
                             "${baseUrl}?page=$safePage"
                     }
@@ -510,12 +523,12 @@ class HanimeNetwork(
                     MultiSiteParser.parsePornbestSearch(html, baseUrl, safePage)
                 }
                 SiteSource.HENTAICLUB -> {
-                    if (filter.genre == "r15rand" || filter.genre == "r18rand") {
+                    if (genre == "r15rand" || genre == "r18rand") {
                         // /r15rand 和 /r18rand 会 302 跳转至单个随机图集详情页，解析该图集 + 关联推荐形成随机列表
-                        val randUrl = "${baseUrl}${filter.genre}"
+                        val randUrl = "${baseUrl}$genre"
                         val (finalUrl, html) = executeGetWithFinalUrl(randUrl)
                         val itemPath = finalUrl.removePrefix(baseUrl).trimStart('/')
-                            .ifBlank { filter.genre }
+                            .ifBlank { genre }
                         val detail = MultiSiteParser.parseHentaiClubDetail(html, itemPath, baseUrl)
                         val pickedCard = if (detail.coverUrl.isNotBlank()) {
                             listOf(
@@ -524,7 +537,7 @@ class HanimeNetwork(
                                     title = detail.title,
                                     coverUrl = detail.coverUrl,
                                     duration = "${detail.galleryImages.size}P",
-                                    artist = if (filter.genre == "r18rand") "R-18" else "R-15",
+                                    artist = if (genre == "r18rand") "R-18" else "R-15",
                                 ),
                             )
                         } else {
@@ -534,13 +547,13 @@ class HanimeNetwork(
                         SearchResult(items = merged, maxPage = 1, currentPage = 1)
                     } else {
                         val targetUrl = when {
-                            filter.query.isNotBlank() ->
-                                "${baseUrl}search/?q=${android.net.Uri.encode(filter.query)}&page=$safePage"
-                            filter.tag.isNotBlank() ->
-                                "${baseUrl}search/?q=${android.net.Uri.encode(filter.tag)}&page=$safePage"
-                            filter.genre == "r18" ->
+                            query.isNotBlank() ->
+                                "${baseUrl}search/?q=${android.net.Uri.encode(query)}&page=$safePage"
+                            tag.isNotBlank() ->
+                                "${baseUrl}search/?q=${android.net.Uri.encode(tag)}&page=$safePage"
+                            genre == "r18" ->
                                 if (safePage <= 1) "${baseUrl}sort/r18.html" else "${baseUrl}sort/r18/$safePage.html"
-                            filter.genre == "r15" ->
+                            genre == "r15" ->
                                 if (safePage <= 1) "${baseUrl}sort/r15.html" else "${baseUrl}sort/r15/$safePage.html"
                             else ->
                                 if (safePage <= 1) baseUrl else "${baseUrl}page/$safePage.html"
@@ -550,29 +563,37 @@ class HanimeNetwork(
                     }
                 }
                 SiteSource.HENTAICITY -> {
-                    // 关键词：/search/video/{query}/[{page}/]（站内搜索表单同款路径）；
-                    // 标签：/tags/video/{tag}；分类按钮：/videos/straight/{cat}-popular.html，
+                    // 关键词：/search/video/{query}/[{page}/]（样本页分页链接同款形态）；
+                    // 标签：/tags/video/{tag}，站内 href 以字面 + 连词（love+potion），
+                    // 故逐词编码后以 + 拼接，不能整体 encode 把 + 变成 %2B；
+                    // 分类按钮：/videos/straight/{cat}-popular.html，
                     // 首页分区 genre 为 all-popular / all-recent 时直达对应排序列表。
                     // 分类/标签页的分页 URL 形态未经样本验证，仅加载第一页，避免拼错路径报错。
+                    val genreSlug = genre.takeIf { it.matches(Regex("[a-z0-9][a-z0-9-]*")) }.orEmpty()
                     val (targetUrl, paged) = when {
-                        filter.query.isNotBlank() -> {
-                            val q = android.net.Uri.encode(filter.query)
+                        query.isNotBlank() -> {
+                            val q = android.net.Uri.encode(query)
                             (if (safePage <= 1) "${baseUrl}search/video/$q/" else "${baseUrl}search/video/$q/$safePage/") to true
                         }
-                        filter.tag.isNotBlank() ->
-                            "${baseUrl}tags/video/${android.net.Uri.encode(filter.tag.replace(' ', '+'))}" to false
-                        filter.genre.startsWith("all-") ->
-                            "${baseUrl}videos/straight/${filter.genre}.html" to false
-                        filter.genre.isNotBlank() ->
-                            "${baseUrl}videos/straight/${filter.genre}-popular.html" to false
+                        tag.isNotBlank() -> {
+                            val t = tag.split(Regex("\\s+"))
+                                .filter { it.isNotBlank() }
+                                .joinToString("+") { android.net.Uri.encode(it) }
+                            "${baseUrl}tags/video/$t" to false
+                        }
+                        genreSlug.startsWith("all-") ->
+                            "${baseUrl}videos/straight/$genreSlug.html" to false
+                        genreSlug.isNotBlank() ->
+                            "${baseUrl}videos/straight/$genreSlug-popular.html" to false
                         else ->
                             "${baseUrl}videos/straight/all-popular.html" to false
                     }
                     val html = executeGet(targetUrl)
-                    val result = MultiSiteParser.parseHentaiCitySearch(html, baseUrl, safePage)
-                    if (paged) result else result.copy(maxPage = safePage)
+                    val parsed = MultiSiteParser.parseHentaiCitySearch(html, baseUrl, safePage)
+                    if (paged) parsed else parsed.copy(maxPage = safePage)
                 }
             }
+            result.copy(items = result.items.distinctBy { it.videoCode })
         }
     }
 
@@ -638,10 +659,11 @@ class HanimeNetwork(
     suspend fun fetchSearchSuggestions(
         query: String,
         limit: Int = 10,
+        site: SiteSource = activeSite(),
     ): Result<List<VideoItem>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
-        searchVideos(SearchFilter(query = trimmed), page = 1).map { res ->
+        searchVideos(SearchFilter(query = trimmed), page = 1, site = site).map { res ->
             res.items.take(limit)
         }
     }

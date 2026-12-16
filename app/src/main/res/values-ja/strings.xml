@@ -31,6 +31,9 @@
     <string name="search_placeholder">作品名・作者・タグを検索…</string>
     <string name="search_empty">一致する動画が見つかりませんでした</string>
     <string name="search_load_more">さらに読み込む（%1$d / %2$d ページ）</string>
+    <string name="search_no_more">すべての結果を表示しました</string>
+    <string name="search_clear_filters">フィルターをクリア</string>
+    <string name="search_suggestions_failed">候補の読み込みに失敗しました。そのまま検索できます</string>
     <string name="genre_all">すべて</string>
     <string name="genre_hentai">裏番</string>
     <string name="genre_short">ショート</string>

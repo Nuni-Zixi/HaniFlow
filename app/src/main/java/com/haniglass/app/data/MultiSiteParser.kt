@@ -309,11 +309,16 @@ object MultiSiteParser {
     fun parseHentaiCitySearch(html: String, baseUrl: String, page: Int): SearchResult {
         val doc = Jsoup.parse(html, baseUrl)
         val items = extractHentaiCityCards(doc.body())
-        val maxPage = doc.select(".pagination a[href]").mapNotNull { a ->
-            Regex("""(?:/(\d+)/?|[-_](\d+)\.html)(?:\?.*)?$""")
-                .find(a.attr("href").trim())
-                ?.let { it.groupValues[1].ifBlank { it.groupValues[2] }.toIntOrNull() }
-        }.maxOrNull()?.coerceAtLeast(page) ?: page
+        // 样本页分页区自带总页数 <span id="maxpage" class="total_pages">18</span>，优先取它；
+        // 从链接猜页码会被 ALL/HD 切换链接（?min_width=1280）或纯数字关键词路径误导。
+        val declaredMax = doc.selectFirst("#maxpage, .total_pages")?.text()?.trim()?.toIntOrNull()
+        val maxPage = declaredMax?.coerceAtLeast(page)
+            ?: doc.select(".pagination a[href]").mapNotNull { a ->
+                Regex("""(?:/(\d+)/?|[-_](\d+)\.html)(?:\?.*)?$""")
+                    .find(a.attr("href").trim())
+                    ?.let { it.groupValues[1].ifBlank { it.groupValues[2] }.toIntOrNull() }
+            }.maxOrNull()?.coerceAtLeast(page)
+            ?: page
         return SearchResult(items = items, maxPage = maxPage, currentPage = page)
     }
 

@@ -19,6 +19,9 @@ class PageCacheStore {
     var lastSearchItems: List<VideoItem> = emptyList()
     var lastSearchPage: Int = 1
     var lastSearchMaxPage: Int = 1
+    // 缓存归属：切站/换镜像后旧结果不得冒充当前站点的搜索结果
+    var lastSearchSiteId: String? = null
+    var lastSearchBaseUrl: String? = null
 
     fun updateHome(data: HomePageData) {
         _homeData.value = data
@@ -32,5 +35,7 @@ class PageCacheStore {
         lastSearchItems = emptyList()
         lastSearchPage = 1
         lastSearchMaxPage = 1
+        lastSearchSiteId = null
+        lastSearchBaseUrl = null
     }
 }
